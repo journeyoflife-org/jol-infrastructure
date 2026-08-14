@@ -26,6 +26,10 @@
 # Scripts — operational tooling
 /scripts/                           @journeyoflife-org/devops
 
+# Security tooling — remediation, hardening, and audit scripts
+# ISO 27001 A.8.2 / SOC 2 CC6.1 — privileged-access tooling needs security sign-off
+/scripts/security/                  @journeyoflife-org/security
+
 # Documentation
 /docs/                              @journeyoflife-org/devops
 
