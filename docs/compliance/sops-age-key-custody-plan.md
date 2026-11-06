@@ -55,7 +55,7 @@ introduced a secret whose loss now destroys data rather than an empty container.
 
 | Secret | Held where (class only) | Verified to open the volume? | Custodian | Status |
 |---|---|---|---|---|
-| LUKS recovery passphrase, volume `jolhome` (header UUID `4fc2ae29-3dd3-43c7-b43b-325ba9ed2690`, slot created 2026-11-05T14:17:39Z) | to be placed in Vaultwarden `SOPS-Custody` (the same folder the 2026-08-27 closure used for LUKS passphrases) | **NO — never tested.** Two keyslots exist; no evidence the second one opens the volume | owner | ⚠ **PENDING — blocks Phase 2** |
+| LUKS recovery passphrase, volume `jolhome` (header UUID `4fc2ae29-3dd3-43c7-b43b-325ba9ed2690`, slot created 2026-11-05T14:17:39Z) | to be placed in Vaultwarden `SOPS-Custody` (the same folder the 2026-08-27 closure used for LUKS passphrases) | **NO — never tested.** Two keyslots exist; no evidence the second one opens the volume. Since 2026-11-06 the gate additionally requires the secret to be **readable with `/home` unmounted** | owner | ⚠ **PENDING — blocks Phase 2** |
 
 The 2026-08-27 custody closure below covers the age identities and the LUKS
 passphrases that existed then. This volume did not exist then, so it is **not**
@@ -69,6 +69,17 @@ fiction. `scripts/maintenance/record-jolhome-custody.sh` exists to make that
 distinction a measurement: it has cryptsetup verify the slot on the operator's own
 terminal (the script never sees the passphrase) and writes an attestation that
 `migrate-home-to-jolhome.sh` refuses the cutover without.
+
+A **second** question became mandatory on 2026-11-06, and the recorder now asks it:
+is the secret readable when `/home` is not? After the cutover the passphrase is
+typed at a boot prompt with no `/home` mounted, so a secret whose only copy lives
+under `/home` — a Vaultwarden cache, a browser profile, a note in `~/Documents` —
+is unreachable at precisely the moment it would be needed, while the attestation
+still reads PASS. The artifact therefore carries `reachable_without_home=yes`, and
+`custody_verdict` returns `OFFLINE_UNATTESTED` for anything else, **including an
+artifact that predates the field**: absence is not an affirmative answer, and an
+old attestation cannot grandfather a cutover. Re-running the recorder re-verifies
+the keyslot as well, so the expiry is a feature rather than a cost.
 
 ⚠ Ordering: this row must reach a completed state **before** the Phase 2 cutover.
 Before it, a lost passphrase costs an empty volume. After it, a lost passphrase
@@ -99,6 +110,7 @@ well.
 
 | Date | Change | Evidence |
 |------|--------|----------|
+| 2026-11-06 | Custody gate extended: the attestation must carry `reachable_without_home=yes`, and `custody_verdict` returns `OFFLINE_UNATTESTED` when it is absent, blank, `no`, or predates the field. Rationale recorded in §3b — after the Phase 2 cutover the passphrase is consumed at a boot prompt with no `/home` mounted, so a location inside `/home` is not a recovery path even though every other field reads PASS. No passphrase was seen, written or transmitted by this change; the recorder asks the operator and cryptsetup still reads the secret from the terminal alone. | branch `docs/cc81-offline-fsck-all-three-vmids`; issue #150; migration fixtures 153 passed, 0 failed (`tests/test-home-migration.sh` groups 8–11 cover the new branch and the recorder↔gate field contract) |
 | 2026-11-05 | Phase 1 created LUKS volume `jolhome` on the workstation with two keyslots; §3b added to record it as a secret under this regime. Its custody status is PENDING and **not** covered by the 2026-08-27 closure, which predates the volume. Enforcement added: `record-jolhome-custody.sh` verifies the recovery slot opens the volume and writes a 600 attestation; `migrate-home-to-jolhome.sh` now refuses Phase 2 without one. No passphrase was seen, written or transmitted by this change — the artifact records locations and metadata only. | branch `docs/cc81-offline-fsck-all-three-vmids`; issue #150; custody gate fixtures 46 passing, 10 mutants proven red |
 | 2026-08-26 | Plan drafted — DRAFT, all D1–D6 decisions pending owner sign-off; Gate 5 remains blocked | ADR-003 amendment C4; issue #36 |
 | 2026-08-26 | APPROVED — owner directive accepts all architect recommendations (D1–D6) + single-custodian residual risk; C4 CLOSED; Gate 5 gated on C5 only | chat directive 2026-08-26; PR #38 (fc5056e) |

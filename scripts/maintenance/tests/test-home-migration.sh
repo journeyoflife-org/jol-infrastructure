@@ -166,9 +166,14 @@ FRESH_UTC="2026-11-05T15:00:00Z"
 
 # Builds a complete, valid artifact; each fixture mutates exactly one field so a
 # red fixture names the branch that broke instead of the whole gate.
-att() { # att <utc> <luks_uuid> <slots> <verify> <location> <secret_recorded>
-    printf 'schema=1\nutc=%s\nhost=ubuntu\nmapper=jolhome_crypt\nluks_uuid=%s\nkeyslot=1\nslots_total=%s\nverify=%s\nverify_cmd=cryptsetup luksOpen --test-passphrase\ncustody_location=%s\nattested_by=jol\nsecret_recorded=%s\n' \
-        "$1" "$2" "$3" "$4" "$5" "$6"
+att() { # att <utc> <luks_uuid> <slots> <verify> <location> <secret_recorded> [reachable]
+    # `${7-yes}` and NOT `${7:-yes}`. The colon form replaces an explicitly passed
+    # EMPTY string with the default too, which silently turned the "blank answer is
+    # unattested" fixture into a PASS for the wrong reason: the helper had answered
+    # the question on the operator's behalf. An empty answer has to stay empty.
+    local reach="${7-yes}"
+    printf 'schema=1\nutc=%s\nhost=ubuntu\nmapper=jolhome_crypt\nluks_uuid=%s\nkeyslot=1\nslots_total=%s\nverify=%s\nverify_cmd=cryptsetup luksOpen --test-passphrase\ncustody_location=%s\nreachable_without_home=%s\nattested_by=jol\nsecret_recorded=%s\n' \
+        "$1" "$2" "$3" "$4" "$5" "$reach" "$6"
 }
 check "a complete fresh attestation PASSES" "PASS" \
     "$(att "$FRESH_UTC" "$REF_UUID" 2 PASS vaultwarden:sops-custody no | custody_verdict "$REF_UUID" "$NOW" 90)"
@@ -194,6 +199,16 @@ check "a non-numeric slot count is refused, not read as zero" "BAD_SLOTS" \
     "$(att "$FRESH_UTC" "$REF_UUID" two PASS vaultwarden:sops-custody no | custody_verdict "$REF_UUID" "$NOW" 90)"
 check "empty custody location -> NO_LOCATION" "NO_LOCATION" \
     "$(att "$FRESH_UTC" "$REF_UUID" 2 PASS '' no | custody_verdict "$REF_UUID" "$NOW" 90)"
+# The credential has to survive the state it would be needed in. After the
+# cutover the passphrase is typed at a boot prompt with no /home mounted, so a
+# secret readable only from under /home is not a recovery path at all — and an
+# artifact that never answered the question must not be read as an answer.
+check "reachable_without_home=no -> OFFLINE_UNATTESTED" "OFFLINE_UNATTESTED" \
+    "$(att "$FRESH_UTC" "$REF_UUID" 2 PASS vaultwarden:sops-custody no no | custody_verdict "$REF_UUID" "$NOW" 90)"
+check "a blank answer is unattested, not assumed yes" "OFFLINE_UNATTESTED" \
+    "$(att "$FRESH_UTC" "$REF_UUID" 2 PASS vaultwarden:sops-custody no '' | custody_verdict "$REF_UUID" "$NOW" 90)"
+check "an artifact written before the field existed is refused, not grandfathered" "OFFLINE_UNATTESTED" \
+    "$(printf 'utc=%s\nluks_uuid=%s\nslots_total=2\nverify=PASS\ncustody_location=x\nsecret_recorded=no\n' "$FRESH_UTC" "$REF_UUID" | custody_verdict "$REF_UUID" "$NOW" 90)"
 check "a tz-hybrid stamp (no Z) -> BAD_STAMP" "BAD_STAMP" \
     "$(att '2026-11-05 15:00' "$REF_UUID" 2 PASS vaultwarden:sops-custody no | custody_verdict "$REF_UUID" "$NOW" 90)"
 check "an attestation dated in the future -> FUTURE_STAMP" "FUTURE_STAMP" \
@@ -223,9 +238,9 @@ else
     # placeholder sed pattern pass as a working rewrite.
     PARSED="$(printf '%s\n' "$CFUNC" | awk '/^[ \t]*[a-z_]+\)[ \t]+v_/{ sub(/^[ \t]*/,""); sub(/\).*/,""); print }' | sort -u | tr '\n' ' ')"
     WRITTEN="$(grep -oE "printf '[a-z_]+=" "$REC" | sed "s/printf '//; s/=//" | sort -u | tr '\n' ' ')"
-    check "the gate parses exactly the six intended fields" \
-        "custody_location luks_uuid secret_recorded slots_total utc verify " "$PARSED"
-    check "the gate parses no accidental seventh field" "6" "$(printf '%s' "$PARSED" | wc -w)"
+    check "the gate parses exactly the seven intended fields" \
+        "custody_location luks_uuid reachable_without_home secret_recorded slots_total utc verify " "$PARSED"
+    check "the gate parses no accidental eighth field" "7" "$(printf '%s' "$PARSED" | wc -w)"
     check "the recorder writes at least as many fields as the gate parses" "1" \
         "$(( $(printf '%s' "$WRITTEN" | wc -w) >= $(printf '%s' "$PARSED" | wc -w) ))"
     MISSING=''
@@ -306,6 +321,378 @@ check "comment-only file reads as unset" "unset" "$(auto_reboot_setting)"
 rm -rf "$CFG"; mkdir -p "$CFG"
 check "an empty config dir reads as unset, not false" "unset" "$(auto_reboot_setting)"
 check "and no reboot time is invented" "" "$(auto_reboot_time)"
+
+echo ""
+echo "=== fixture group 14: fstab_source_uuid — the two forms this host uses at once ==="
+SU="$(awk '/^fstab_source_uuid\(\) \{/,/^\}/' "$TARGET")"
+if [[ -z "$SU" ]] || ! grep -q 'by-uuid' <<<"$SU"; then
+    echo "extraction failed: fstab_source_uuid not found in $TARGET"; exit 2
+fi
+eval "$SU"
+REAL_OLD="/dev/disk/by-uuid/cfe5c075-9637-4b8d-9912-d8e6acdc2472"
+REAL_NEW="UUID=15325864-4913-4983-a8cb-d214aa33f516"
+check "the curtin path form resolves" "cfe5c075-9637-4b8d-9912-d8e6acdc2472" "$(fstab_source_uuid "$REAL_OLD")"
+check "the systemd UUID= form resolves" "15325864-4913-4983-a8cb-d214aa33f516" "$(fstab_source_uuid "$REAL_NEW")"
+check "a bare uuid resolves to itself" "15325864-4913-4983-a8cb-d214aa33f516" "$(fstab_source_uuid '15325864-4913-4983-a8cb-d214aa33f516')"
+# POSITIVE CONTROLS ABOVE, NEGATIVES BELOW. The first draft of this helper unrolled
+# the character class by hand and the last group came out 10 characters instead of
+# 12, which rejected EVERY real UUID on this host while accepting nothing at all —
+# a gate that fails closed is still a gate that never lets the migration run.
+check "a 10-char final group must be refused, not silently accepted" "REFUSED" \
+    "$(fstab_source_uuid 'UUID=15325864-4913-4983-a8cb-d214aa33f5' >/dev/null 2>&1 && echo ACCEPTED || echo REFUSED)"
+check "a 13-char final group must be refused" "REFUSED" \
+    "$(fstab_source_uuid 'UUID=15325864-4913-4983-a8cb-d214aa33f5161' >/dev/null 2>&1 && echo ACCEPTED || echo REFUSED)"
+check "a 12-char final group must be accepted" "ACCEPTED" \
+    "$(fstab_source_uuid "$REAL_NEW" >/dev/null 2>&1 && echo ACCEPTED || echo REFUSED)"
+for bad in 'LABEL=home' 'PARTUUID=12345678' '/dev/nvme1n1p7' '/dev/sda1' '' 'UUID=not-a-uuid'; do
+    check "refuses the non-identity form [$bad]" "REFUSED" \
+        "$(fstab_source_uuid "$bad" >/dev/null 2>&1 && echo ACCEPTED || echo REFUSED)"
+done
+
+echo "=== fixture group 15: the awk norm() inside rewrite_fstab must agree with bash ==="
+# The rule is written twice because awk cannot call bash. That duplication is the
+# risk this group exists to close: if the two drift, rewrite_fstab silently stops
+# matching the very lines the resolver claims to have resolved.
+NORM_AWK="$(awk '/^rewrite_fstab\(\) \{/,/^\}/' "$TARGET" | sed -n '/function norm(t)/,/^        }/p')"
+ISUUID_AWK="$(awk '/^rewrite_fstab\(\) \{/,/^\}/' "$TARGET" | sed -n '/function is_uuid(t)/,/^        }/p')"
+if [[ -z "$NORM_AWK" ]] || [[ -z "$ISUUID_AWK" ]]; then
+    echo "extraction failed: norm()/is_uuid() not found inside rewrite_fstab"; exit 2
+fi
+# The two extracted functions and the main rule are joined with NEWLINES, not
+# spaces. Joined with a space, line 5 becomes `} function is_uuid(t) {` — one
+# rule's closing brace and a function definition on the same line, which mawk
+# rejects. A rejected program prints nothing and exits, so the fixture would read
+# as "awk disagrees" rather than "the harness never compiled".
+AWK_NORM_PROG="$NORM_AWK
+$ISUUID_AWK
+{ normed = norm(\$1); if (is_uuid(normed)) { print normed } else { print \"REFUSED\" } }"
+awk_norm() { # <token> — the same normalisation, run through the real awk source
+    printf '%s\n' "$1" | awk "$AWK_NORM_PROG"
+}
+# The probe must be shown able to say NO before its NOs mean anything: an awk
+# program that failed to compile returns empty for every input, which would have
+# made all five "agree" checks below pass on garbage.
+check "PROBE ALIVE: a non-identity token is refused by the awk path too" "REFUSED" "$(awk_norm '/dev/nvme1n1p7')"
+check "PROBE ALIVE: awk norm() resolves the UUID= form" "15325864-4913-4983-a8cb-d214aa33f516" "$(awk_norm "$REAL_NEW")"
+check "PROBE ALIVE: awk norm() resolves the by-uuid path form" "cfe5c075-9637-4b8d-9912-d8e6acdc2472" "$(awk_norm "$REAL_OLD")"
+for tok in "$REAL_OLD" "$REAL_NEW" 'LABEL=home' '/dev/nvme1n1p7' 'UUID=15325864-4913-4983-a8cb-d214aa33f5'; do
+    a="$(fstab_source_uuid "$tok" 2>/dev/null || echo REFUSED)"
+    b="$(awk_norm "$tok")"
+    check "bash and awk agree on [$tok]" "$a" "$b"
+done
+
+echo "=== fixture group 16: fstab_line_token against the real host shape ==="
+FLT="$(awk '/^fstab_line_token\(\) \{/,/^\}/' "$TARGET")"
+if [[ -z "$FLT" ]] || ! grep -q 'return 4' <<<"$FLT"; then
+    echo "extraction failed: fstab_line_token not found in $TARGET"; exit 2
+fi
+eval "$FLT"
+# Reproduces /etc/fstab lines 13-14 and 28 verbatim in shape, including the
+# curtin COMMENT that names /home — the line that must never be counted.
+curtin_fstab() { cat <<EOF
+# /home was on /dev/nvme0n1p7 during curtin installation
+$REAL_OLD /home ext4 defaults 0 1
+$REAL_NEW /mnt/jolhome-staging ext4 defaults,noatime,errors=remount-ro 0 2
+EOF
+}
+TOK="$(curtin_fstab | fstab_line_token /home)"; FRC=$?
+check "the by-uuid /home line IS found (rc=0, not the old 0-match refusal)" "0" "$FRC"
+check "and its token is the path form, unchanged" "$REAL_OLD" "$TOK"
+check "the curtin comment naming /home is not counted as a mount" "1" \
+    "$(curtin_fstab | awk -v m=/home '/^[[:space:]]*#/{next} $2==m{c++} END{print c+0}')"
+check "the staging line resolves too" "$REAL_NEW" "$(curtin_fstab | fstab_line_token /mnt/jolhome-staging)"
+check "a mount point with no line returns 3 (absent)" "3" \
+    "$( (curtin_fstab | fstab_line_token /nope) >/dev/null 2>&1; echo $?)"
+DUP_FSTAB="$(curtin_fstab; printf '%s\n' 'UUID=99999999-9999-9999-9999-999999999999 /home ext4 defaults 0 1')"
+check "two live lines at /home return 4 (ambiguous), never a silent pick" "4" \
+    "$( (printf '%s\n' "$DUP_FSTAB" | fstab_line_token /home) >/dev/null 2>&1; echo $?)"
+# The stdin-exhaustion bug this suite caught on its first run: the helper reads
+# the input twice, so buffering is load-bearing, not style.
+check "reading stdin twice still yields the token, not an empty success" "$REAL_OLD" "$(curtin_fstab | fstab_line_token /home)"
+
+echo "=== fixture group 17: rewrite against the mixed-form fstab — the shipped regression ==="
+STAGING="/mnt/jolhome-staging"
+OLD_UUID="cfe5c075-9637-4b8d-9912-d8e6acdc2472"
+NEW_UUID="15325864-4913-4983-a8cb-d214aa33f516"
+CHL="$(awk '/^count_home_lines\(\) \{/,/^\}/' "$TARGET")"
+if [[ -z "$CHL" ]]; then echo "extraction failed: count_home_lines"; exit 2; fi
+eval "$CHL"
+MOUT="$(rewrite_fstab "$OLD_UUID" "$NEW_UUID" < <(curtin_fstab))"
+check "exactly ONE live line mounts /home, counted across both source forms" "1" \
+    "$(printf '%s\n' "$MOUT" | count_home_lines /home)"
+check "nothing still mounts the staging path" "0" "$(printf '%s\n' "$MOUT" | count_home_lines /mnt/jolhome-staging)"
+check "the retired by-uuid line is COMMENTED, not left live" "1" \
+    "$(printf '%s\n' "$MOUT" | grep -c "^# $REAL_OLD /home")"
+check "a rollback marker was written (absent means nothing matched)" "1" \
+    "$(printf '%s\n' "$MOUT" | grep -c 'PHASE2-CUTOVER')"
+check "the new live /home line carries the staging uuid" "$REAL_NEW" \
+    "$(printf '%s\n' "$MOUT" | awk '$2=="/home" && !/^#/{print $1}')"
+check "the new line kept noatime and errors=remount-ro from the staging line" "1" \
+    "$(printf '%s\n' "$MOUT" | awk '$2=="/home" && !/^#/' | grep -c 'noatime,errors=remount-ro')"
+MOUT2="$(printf '%s\n' "$MOUT" | rewrite_fstab "$OLD_UUID" "$NEW_UUID")"
+check "re-running is byte-identical (the commented line must not be re-matched)" "$MOUT" "$MOUT2"
+
+echo "=== fixture group 18: the OLD post-condition's blind spot is now impossible ==="
+# Measured on the real host before the fix: rewrite_fstab fed the by-uuid token
+# left TWO live lines mounting /home, and the guard counted only /^UUID=/ lines,
+# saw exactly 1, and PASSED. A fix to the resolver alone would have shipped a
+# shadowed mount behind a green gate. This fixture builds the broken output
+# directly and asserts the new counter sees it.
+BLIND="$(cat <<EOF
+$REAL_OLD /home ext4 defaults 0 1
+UUID=$NEW_UUID /home ext4 defaults,noatime 0 2
+EOF
+)"
+check "the old /^UUID=/ filter would have said 1 (proving the blind spot was real)" "1" \
+    "$(printf '%s\n' "$BLIND" | awk '$2=="/home" && $1 ~ /^UUID=/{c++} END{print c+0}')"
+check "count_home_lines says 2 and the cutover must abort" "2" \
+    "$(printf '%s\n' "$BLIND" | count_home_lines /home)"
+
+echo "=== fixture group 19: quiescence_verdict — every branch, one input at a time ==="
+QV="$(awk '/^quiescence_verdict\(\) \{/,/^\}/' "$TARGET")"
+if [[ -z "$QV" ]] || ! grep -q 'BUSY_PROCS_BOUND' <<<"$QV"; then
+    echo "extraction failed: quiescence_verdict not found in $TARGET"; exit 2
+fi
+eval "$QV"
+check "the correct shape: no bound procs, no sessions, rescue, read-only offline" "OK_OFFLINE_RO" \
+    "$(quiescence_verdict 0 0 0 true offline-ro)"
+check "a remounted read-write /home with nothing open is still a live source" "LIVE_RW_SOURCE" \
+    "$(quiescence_verdict 0 0 0 true live-rw)"
+check "remounted ro at /home is acceptable" "OK_READONLY_MOUNT" \
+    "$(quiescence_verdict 0 0 0 true live-ro)"
+check "one process bound to the source blocks the copy" "BUSY_PROCS_BOUND" \
+    "$(quiescence_verdict 1 0 0 true live-ro)"
+check "139 bound procs (today's real reading) blocks it too" "BUSY_PROCS_BOUND" \
+    "$(quiescence_verdict 139 0 0 true live-rw)"
+check "a login session blocks it even with zero bound procs" "SESSIONS_ACTIVE" \
+    "$(quiescence_verdict 0 1 0 true live-ro)"
+check "not being in rescue blocks it — the count alone is not enough" "NOT_RESCUE" \
+    "$(quiescence_verdict 0 0 0 false live-ro)"
+check "a nested mount outranks busyness" "NESTED_MOUNTS" \
+    "$(quiescence_verdict 50 4 2 true live-rw)"
+check "no source at all is its own finding, not a zero" "SRC_ABSENT" \
+    "$(quiescence_verdict 0 0 0 true absent)"
+check "an unmeasurable proc count is UNMEASURED, never read as 0" "UNMEASURED_PROCS" \
+    "$(quiescence_verdict '' 0 0 true live-ro)"
+check "'unknown' from a missing systemctl is UNMEASURED, not false" "UNMEASURED_PROCS" \
+    "$(quiescence_verdict unknown 0 0 true live-ro)"
+check "an unmeasurable session count is UNMEASURED, not zero" "UNMEASURED_SESSIONS" \
+    "$(quiescence_verdict 0 UNMEASURED 0 true live-ro)"
+check "an unmeasurable nested count is UNMEASURED, not zero" "UNMEASURED_NESTED" \
+    "$(quiescence_verdict 0 0 UNMEASURED true live-ro)"
+check "an unrecognised source state is refused, not defaulted" "UNKNOWN_SOURCE_STATE" \
+    "$(quiescence_verdict 0 0 0 true weird)"
+
+echo "=== fixture group 20: destination_verdict — resume, orphan, and foreign data ==="
+DV="$(awk '/^destination_verdict\(\) \{/,/^\}/' "$TARGET")"
+if [[ -z "$DV" ]] || ! grep -q 'ORPHAN_PARTIAL' <<<"$DV"; then
+    echo "extraction failed: destination_verdict not found in $TARGET"; exit 2
+fi
+eval "$DV"
+check "an empty destination receives the copy" "OK_EMPTY" "$(destination_verdict 0 0 absent 0)"
+check "a partial copy WITH a marker and RESUME=1 resumes" "OK_RESUME" "$(destination_verdict 0 2 present 1)"
+check "the same partial copy WITHOUT RESUME=1 is refused, not silently merged" "RESUME_NOT_AUTHORIZED" \
+    "$(destination_verdict 0 2 present 0)"
+check "a partial copy with NO marker cannot be attributed to this script" "ORPHAN_PARTIAL" \
+    "$(destination_verdict 0 2 absent 1)"
+check "RESUME=1 does not license foreign data" "FOREIGN_DATA" "$(destination_verdict 1 0 present 1)"
+check "one foreign entry outranks everything else" "FOREIGN_DATA" "$(destination_verdict 1 9 present 1)"
+check "a corrupt marker is its own finding, not 'absent'" "MARKER_CORRUPT" "$(destination_verdict 0 3 corrupt 1)"
+check "a marker with nothing behind it is just an empty tree" "OK_EMPTY" "$(destination_verdict 0 0 present 0)"
+check "a non-numeric foreign count is refused, not read as zero" "BAD_FOREIGN_COUNT" "$(destination_verdict x 0 absent 0)"
+
+echo "=== fixture group 21: count_verdict — the exactness the old 'dst >= src' lacked ==="
+CVF="$(awk '/^count_verdict\(\) \{/,/^\}/' "$TARGET")"
+if [[ -z "$CVF" ]] || ! grep -q 'SHORT' <<<"$CVF"; then
+    echo "extraction failed: count_verdict not found in $TARGET"; exit 2
+fi
+eval "$CVF"
+# The counts handed in are normalised AT THE PROBE, so the expectation is exact
+# equality. An earlier draft of count_verdict ALSO added one for a destination-only
+# lost+found — double-counting the entry the probe had already removed. That made a
+# perfect copy of a source with no lost+found read as SHORT and abort. Group 22
+# proves the exclusion happens; this group proves the decision no longer re-does it.
+check "exact match passes" "PASS|5|5" "$(count_verdict 5 5)"
+check "one missing destination entry is SHORT" "SHORT|4|5" "$(count_verdict 5 4)"
+check "a zero destination after a claimed copy is SHORT" "SHORT|0|10" "$(count_verdict 10 0)"
+check "one extra destination entry is EXTRA, never excused" "EXTRA|6|5" "$(count_verdict 5 6)"
+# The old rule, reproduced on the tree that defeated it: half the source missing,
+# one stray directory gained. dst >= src held, so the gate PASSED.
+check "OLD RULE WOULD PASS this: dst>=src while entries were lost AND gained" "1" \
+    "$(( 3 >= 2 ))"
+check "NEW RULE catches it as EXTRA (3 against 2)" "EXTRA|3|2" "$(count_verdict 2 3)"
+check "a non-numeric source count is refused" "BAD_SRC_COUNT" "$(count_verdict '' 5)"
+check "a non-numeric destination count is refused" "BAD_DST_COUNT" "$(count_verdict 5 x)"
+
+echo "=== fixture group 22: structure manifest — lost+found, hard links, symlinks ==="
+# The metadata comparison this replaces refused a byte-perfect copy because
+# lost+found is generated by mkfs and exists on one side only (measured: 1 diff
+# line, 2-directory fixture). It was fixed by excluding the entry at the probe
+# rather than by excusing it in a decision function — so this group tests the
+# PROBE, and group 21 then only has to decide about real entries.
+# shellcheck disable=SC2034  # read by the eval'd builders below
+STATE_MARKER_NAME=".jol-home-migration-state"
+BSM="$(awk '/^build_structure_manifest\(\) \{/,/^\}/' "$TARGET")"
+# The sentinel is a string that MUST be in the function, checked so a failed
+# extraction aborts rather than testing nothing. It must be chosen from what the
+# code actually says: an earlier needle here looked for the word "link", which the
+# function spells as the printf field %n, so a perfectly good extraction was
+# reported as "not found" — a harness that fails for the wrong reason teaches the
+# reader to distrust every failure it prints.
+if [[ -z "$BSM" ]] || ! grep -q -- '-printf' <<<"$BSM" || ! grep -q 'lost+found' <<<"$BSM"; then
+    echo "extraction failed: build_structure_manifest not found in $TARGET"; exit 2
+fi
+eval "$BSM"
+SL=$(mktemp -d); trap 'rm -rf "$SL" "${CM:-}" "${MDIR:-}"' EXIT
+mkdir -p "$SL/src/jol" "$SL/dst/jol" "$SL/dst/lost+found"
+chmod 700 "$SL/dst/lost+found"
+echo same > "$SL/src/jol/a"; echo same > "$SL/dst/jol/a"
+sm="$(build_structure_manifest "$SL/src" | sort)"
+dm="$(build_structure_manifest "$SL/dst" | sort)"
+check "PROBE ALIVE: the source manifest lists its one entry" "1" "$(printf '%s\n' "$sm" | grep -c 'jol/a')"
+check "a destination-only lost+found does NOT appear in its manifest" "0" "$(printf '%s\n' "$dm" | grep -c 'lost+found')"
+check "so a byte-perfect copy with a destination-only lost+found now compares equal" "0" \
+    "$(diff <(printf '%s\n' "$sm") <(printf '%s\n' "$dm") | grep -c '^[<>]' || true)"
+mkdir -p "$SL/dst/stray"
+check "…and one unexpected destination directory IS seen" "1" \
+    "$(diff <(printf '%s\n' "$sm") <(build_structure_manifest "$SL/dst" | sort) | grep -c '^> .*stray')"
+rm -rf "$SL/dst/stray"
+
+# Hard links: the failure NO other check in this script can see. Same path set,
+# same modes, same owners, same contents, same entry count — only the link count
+# differs, and -H collapsed it into two independent files.
+ln "$SL/src/jol/a" "$SL/src/jol/b"          # two names, one inode on the source
+echo same > "$SL/dst/jol/b"                   # two inodes on the destination
+sm="$(build_structure_manifest "$SL/src" | sort)"
+dm="$(build_structure_manifest "$SL/dst" | sort)"
+check "PROBE ALIVE: source jol/b carries link count 2" "1" "$(printf '%s\n' "$sm" | grep -c 'jol/b.*2')"
+check "a COLLAPSED HARD LINK is detected by the structure manifest" "2" \
+    "$(diff <(printf '%s\n' "$sm") <(printf '%s\n' "$dm") | grep -c '^[<>].*jol/b')"
+check "…while the entry count is IDENTICAL on both sides (so 2/6 alone would pass)" "equal" \
+    "$([[ $(printf '%s\n' "$sm" | grep -c .) == $(printf '%s\n' "$dm" | grep -c .) ]] && echo equal || echo differs)"
+ln -sf ../elsewhere "$SL/dst/jol/b" 2>/dev/null; rm -f "$SL/src/jol/b" "$SL/dst/jol/b"
+
+# Symlink targets are compared without following them.
+ln -s /nowhere "$SL/src/jol/link"; ln -s /elsewhere "$SL/dst/jol/link"
+check "a changed symlink TARGET is a structure difference (one row each side)" "2" \
+    "$(diff <(build_structure_manifest "$SL/src" | sort) <(build_structure_manifest "$SL/dst" | sort) | grep -c 'link')"
+check "a missing directory is an error, not an empty manifest that matches" "1" \
+    "$(build_structure_manifest "$SL/nonexistent" >/dev/null 2>&1; echo $?)"
+
+echo "=== fixture group 22b: ACLs and xattrs are MEASURED, not assumed ==="
+DVF="$(awk '/^diff_verdict\(\) \{/,/^\}/' "$TARGET")"
+if [[ -z "$DVF" ]]; then echo "extraction failed: diff_verdict"; exit 2; fi
+eval "$DVF"
+BAM="$(awk '/^build_acl_manifest\(\) \{/,/^\}/' "$TARGET")"
+BXM="$(awk '/^build_xattr_manifest\(\) \{/,/^\}/' "$TARGET")"
+if [[ -z "$BAM" ]] || [[ -z "$BXM" ]]; then
+    echo "extraction failed: build_acl_manifest/build_xattr_manifest"; exit 2
+fi
+eval "$BAM"; eval "$BXM"
+if command -v getfacl >/dev/null 2>&1 && command -v setfacl >/dev/null 2>&1; then
+    mkdir -p "$SL/a2" "$SL/b2"
+    echo x > "$SL/a2/f"; echo x > "$SL/b2/f"
+    # POSITIVE CONTROL FIRST, and it is the one that caught the bug in this very
+    # builder: the draft passed `-x`, which this host's getfacl rejects with rc=2,
+    # and `2>/dev/null` turned that into an EMPTY dump. Two empty dumps compare
+    # equal, so "ACLs identical" was reported about a tree nobody had read.
+    check "PROBE ALIVE: the ACL dump is not empty (one record for the dir, one for the file)" "2" \
+        "$(build_acl_manifest "$SL/a2" | grep -c .)"
+    check "PROBE ALIVE: identical trees give identical ACL dumps" "0" \
+        "$(diff <(build_acl_manifest "$SL/a2") <(build_acl_manifest "$SL/b2") | grep -c '^[<>]' || true)"
+    setfacl -m u:nobody:rw "$SL/a2/f"
+    check "an ACL present on one side IS detected" "1" \
+        "$(diff <(build_acl_manifest "$SL/a2") <(build_acl_manifest "$SL/b2") | grep -c 'nobody')"
+    check "the ACL dump keeps per-entry attribution (no --omit-header)" "1" \
+        "$(build_acl_manifest "$SL/a2" | grep -c '^# file: \./f')"
+    check "…and it resolves the root itself as ./, not as an absolute temp path" "1" \
+        "$(build_acl_manifest "$SL/a2" | grep -c '^# file: \.\\n')"
+    check "the builder's exit status is 0 on a readable tree" "0" \
+        "$(build_acl_manifest "$SL/a2" >/dev/null 2>&1; echo $?)"
+else
+    check "getfacl absent — the builder must return 127, not an empty success" "127" \
+        "$(build_acl_manifest "$SL" >/dev/null 2>&1; echo $?)"
+fi
+# The xattr builder must never let "cannot read" look like "nothing to read".
+check "xattr builder refuses a missing directory rather than emitting empty" "1" \
+    "$(build_xattr_manifest "$SL/nonexistent" >/dev/null 2>&1; echo $?)"
+check "xattr builder on a real tree runs to completion" "0" \
+    "$(build_xattr_manifest "$SL/src" >/dev/null 2>&1; echo $?)"
+
+echo "=== fixture group 23: content manifests catch what size+mtime cannot ==="
+BCM="$(awk '/^build_content_manifest\(\) \{/,/^\}/' "$TARGET")"
+if [[ -z "$BCM" ]] || ! grep -q 'sha256sum' <<<"$BCM"; then
+    echo "extraction failed: build_content_manifest not found in $TARGET"; exit 2
+fi
+eval "$BCM"
+# shellcheck disable=SC2034  # read by the eval'd helpers below
+STATE_MARKER_NAME=".jol-home-migration-state"
+CM=$(mktemp -d); trap 'rm -rf "$CM"' EXIT
+mkdir -p "$CM/src/jol" "$CM/dst/jol" "$CM/dst/lost+found"
+printf 'aaaa\n' > "$CM/src/jol/same-size.txt"
+printf 'aaaa\n' > "$CM/dst/jol/same-size.txt"
+# Same size, same mtime, different bytes — the exact case rsync's default
+# size+mtime heuristic is blind to, and the case the old verify 1/4 shipped.
+printf 'bbbb\n' > "$CM/src/jol/corrupt.txt"
+printf 'cccc\n' > "$CM/dst/jol/corrupt.txt"
+touch -d '2026-11-01T00:00:00' "$CM/src/jol/corrupt.txt" "$CM/dst/jol/corrupt.txt"
+chmod 700 "$CM/dst/lost+found"
+METADATA_BLIND="$(rsync -aHAXn --numeric-ids --out-format='%n' "$CM/src/" "$CM/dst/" 2>/dev/null | grep -c . || true)"
+CHECKSUM_SEES="$(rsync -aHAXnc --numeric-ids --out-format='%n' "$CM/src/" "$CM/dst/" 2>/dev/null | grep -c . || true)"
+check "PROOF the old gate was blind: size+mtime reports 0 differing entries" "0" "$METADATA_BLIND"
+check "and content mode reports the one file that actually differs" "1" "$CHECKSUM_SEES"
+SM_M="$(build_content_manifest "$CM/src" | sort)"; DM_M="$(build_content_manifest "$CM/dst" | sort)"
+check "the manifest diff finds it where the metadata gate did not" "DIFFER|2" \
+    "$(diff <(printf '%s\n' "$SM_M") <(printf '%s\n' "$DM_M") | diff_verdict 0)"
+check "manifest paths are relative, so the two trees are comparable at all" "1" \
+    "$(printf '%s\n' "$SM_M" | grep -c '^\S*  \./jol/corrupt.txt$')"
+check "lost+found is excluded from the destination manifest" "0" \
+    "$(printf '%s\n' "$DM_M" | grep -c 'lost+found')"
+# Symlink targets are compared without following them.
+ln -s /nowhere "$CM/src/jol/dangling"; ln -s /elsewhere "$CM/dst/jol/dangling"
+check "a changed symlink TARGET is a manifest difference (one row each side)" "2" \
+    "$(diff <(build_content_manifest "$CM/src" | sort) <(build_content_manifest "$CM/dst" | sort) | grep -c 'dangling')"
+check "a missing manifest directory is an error, not an empty pass" "1" \
+    "$(build_content_manifest "$CM/nonexistent" >/dev/null 2>&1; echo $?)"
+
+echo "=== fixture group 24: measure_destination against real temporary trees ==="
+MD="$(awk '/^measure_destination\(\) \{/,/^\}/' "$TARGET")"
+MS="$(awk '/^marker_state\(\) \{/,/^\}/' "$TARGET")"
+if [[ -z "$MD" ]] || [[ -z "$MS" ]]; then echo "extraction failed: measure_destination/marker_state"; exit 2; fi
+eval "$MD"; eval "$MS"
+# Bound explicitly, exactly as STAGING is above: measure_destination reads the
+# same globals the script sets at its top, and under `set -u` an unbound RESUME
+# aborts the call and leaves D_VERDICT empty — which reads as a wrong verdict
+# rather than as a harness that never finished running.
+# shellcheck disable=SC2034  # consumed by the eval'd function above
+RESUME=0
+MDIR=$(mktemp -d); trap 'rm -rf "$MDIR" "$CM"' EXIT
+mkdir -p "$MDIR/src/jol" "$MDIR/src/testuser" "$MDIR/dst/lost+found"
+check "a genuinely empty destination is OK_EMPTY" "OK_EMPTY" \
+    "$(measure_destination "$MDIR/dst" "$MDIR/src" >/dev/null; echo "$D_VERDICT")"
+cp -a "$MDIR/src/jol" "$MDIR/dst/"
+check "a partial copy with no marker is ORPHAN_PARTIAL, not a merge candidate" "ORPHAN_PARTIAL" \
+    "$(measure_destination "$MDIR/dst" "$MDIR/src" >/dev/null; echo "$D_VERDICT")"
+printf 'schema=1\nsrc_uuid=abc\n' > "$MDIR/dst/.jol-home-migration-state"
+check "the same tree WITH a valid marker is resumable only when RESUME names it" "RESUME_NOT_AUTHORIZED" \
+    "$(measure_destination "$MDIR/dst" "$MDIR/src" >/dev/null; echo "$D_VERDICT")"
+RESUME=1
+check "…and it resumes once the operator says so" "OK_RESUME" \
+    "$(measure_destination "$MDIR/dst" "$MDIR/src" >/dev/null; echo "$D_VERDICT")"
+mkdir -p "$MDIR/dst/foreign-app"
+check "one foreign directory is FOREIGN_DATA even mid-resume" "FOREIGN_DATA" \
+    "$(measure_destination "$MDIR/dst" "$MDIR/src" >/dev/null; echo "$D_VERDICT")"
+# shellcheck disable=SC2034  # the eval'd measure_destination reads it on every call
+RESUME=0
+# The foreign directory has to go before the next case, or the branch that fires
+# is still FOREIGN_DATA and the corrupt-marker case is never reached. An ordering
+# mistake in a fixture reads as a broken gate, which is worse.
+rm -rf "$MDIR/dst/foreign-app"
+check "a marker file that is not ours is CORRUPT, not treated as absent" "MARKER_CORRUPT" \
+    "$(printf 'garbage\n' > "$MDIR/dst/.jol-home-migration-state"; measure_destination "$MDIR/dst" "$MDIR/src" >/dev/null; echo "$D_VERDICT")"
+rm -f "$MDIR/dst/.jol-home-migration-state"; rm -rf "$MDIR/dst/jol"
+check "back to empty, it is OK_EMPTY again" "OK_EMPTY" \
+    "$(measure_destination "$MDIR/dst" "$MDIR/src" >/dev/null; echo "$D_VERDICT")"
 
 echo ""
 echo "migration fixtures: $PASS passed, $FAILED failed"

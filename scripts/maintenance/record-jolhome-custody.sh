@@ -164,6 +164,24 @@ if (( CHOICE < 1 || CHOICE > ${#LOC_CLASSES[@]} )); then
 fi
 LOCATION="${LOC_CLASSES[$((CHOICE - 1))]}"
 
+# --- can this secret outlive /home? -----------------------------------------
+# After the cutover the passphrase is typed at a boot prompt with no /home
+# mounted. A recovery secret whose only readable copy lives under /home is
+# therefore unreachable at precisely the moment it is needed, and the attestation
+# would still read PASS. This is asked rather than assumed because the gate cannot
+# see where a human has written something down.
+say "Where the recovery passphrase is held must be readable when /home is NOT mounted."
+say "After the cutover the passphrase is typed at a boot prompt: no /home, no IDE, no browser"
+say "session, and no file under /home is reachable."
+printf 'Is the secret reachable in that state? [yes/NO] '
+read -r OFFLINE < /dev/tty || die "could not read the reachability answer — nothing was written"
+case "$OFFLINE" in
+    yes|YES|y|Y) : ;;
+    *) die "answered '$OFFLINE' — the custody gate requires the secret to be reachable without /home.
+Move it to one of the listed location classes outside /home (Vaultwarden over the network, the
+LUKS stick in the safe, or a sealed off-site envelope), then re-run. Nothing was written." ;;
+esac
+
 # --- write atomically, 600 root:root, no secret material ----------------------
 ATTEST_DIR="$(dirname "$ATTESTATION")"
 [[ -d "$ATTEST_DIR" ]] || { mkdir -p "$ATTEST_DIR" || die "could not create $ATTEST_DIR"; }
@@ -184,6 +202,10 @@ ATTESTER="${SUDO_USER:-root}"
     printf 'verify=%s\n'     "$VERIFY"
     printf 'verify_cmd=cryptsetup luksOpen --test-passphrase --key-slot %s\n' "$SLOT"
     printf 'custody_location=%s\n' "$LOCATION"
+    # Readable with /home unmounted. The gate refuses an artifact that omits this
+    # field, so an attestation recorded before the question existed cannot silently
+    # authorise a cutover either — it has to be re-run and re-verified.
+    printf 'reachable_without_home=yes\n'
     printf 'attested_by=%s\n' "$ATTESTER"
     printf 'secret_recorded=no\n'
 } > "$TMP_AT" || die "could not write $TMP_AT"
