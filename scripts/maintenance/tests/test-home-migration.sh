@@ -694,6 +694,212 @@ rm -f "$MDIR/dst/.jol-home-migration-state"; rm -rf "$MDIR/dst/jol"
 check "back to empty, it is OK_EMPTY again" "OK_EMPTY" \
     "$(measure_destination "$MDIR/dst" "$MDIR/src" >/dev/null; echo "$D_VERDICT")"
 
+
+echo "=== fixture group 25: hard-link EQUIVALENCE GROUPS, not just counts ==="
+HLG="$(awk '/^build_hardlink_groups\(\) \{/,/^\}/' "$TARGET")"
+if [[ -z "$HLG" ]] || ! grep -q '%i' <<<"$HLG"; then
+    echo "extraction failed: build_hardlink_groups not found in $TARGET"; exit 2
+fi
+eval "$HLG"
+# shellcheck disable=SC2034  # read by the eval'd builders
+STATE_MARKER_NAME=".jol-home-migration-state"
+HL=$(mktemp -d); trap 'rm -rf "$HL" "${SL:-}" "${CM:-}" "${MDIR:-}"' EXIT
+mkdir -p "$HL/s/a" "$HL/s/b" "$HL/ok"
+SAME=identical-payload
+printf '%s\n' "$SAME" > "$HL/s/a/f1"; printf '%s\n' "$SAME" > "$HL/s/b/f2"
+ln "$HL/s/a/f1" "$HL/s/a/f1b"; ln "$HL/s/b/f2" "$HL/s/b/f2b"
+# The case the previous five checks could not see, reproduced exactly: four files,
+# identical content, link count 2 on every one of them on BOTH sides, and a
+# DIFFERENT partition. Keying groups by (hash, nlink) collapsed all four into one
+# row on both sides and passed. Keying by inode and comparing path sets does not.
+# cp -a preserves the two original groups; deleting only the two SECOND names and
+# re-linking each onto the OTHER group's survivor crosses the partition while
+# leaving every nlink at 2 and every content byte identical.
+mkdir -p "$HL/x/a" "$HL/x/b"
+cp -a "$HL/s/." "$HL/x/"
+rm "$HL/x/a/f1b" "$HL/x/b/f2b"
+ln "$HL/x/a/f1" "$HL/x/b/f2b"
+ln "$HL/x/b/f2" "$HL/x/a/f1b"
+check "PROBE ALIVE: the source partitions into 2 groups" "2" \
+    "$(build_hardlink_groups "$HL/s" | grep -c '^HLINK')"
+check "the crossed re-pairing also has 2 groups and every count is still 2" "2" \
+    "$(build_hardlink_groups "$HL/x" | grep -c '^HLINK')"
+check "…so a count-only comparison cannot tell them apart" "equal" \
+    "$([[ "$(build_hardlink_groups "$HL/s" | grep -c .)" == "$(build_hardlink_groups "$HL/x" | grep -c .)" ]] && echo equal || echo differs)"
+check "the PATH SETS differ and the check says so" "4" \
+    "$(diff <(build_hardlink_groups "$HL/s") <(build_hardlink_groups "$HL/x") | grep -c '^[<>]')"
+# A faithful copy must be silent, or the gate is just noise.
+rsync -aHAXSX --numeric-ids "$HL/s/" "$HL/ok/"
+check "a real rsync -H copy produces ZERO group differences (no false positive)" "0" \
+    "$(diff <(build_hardlink_groups "$HL/s") <(build_hardlink_groups "$HL/ok") | grep -c '^[<>]' || true)"
+check "…and the honest copy really did preserve the pairing, not just the counts" "2" \
+    "$(build_hardlink_groups "$HL/ok" | grep -c '^HLINK')"
+# A collapsed group is what rsync without -H produces: same paths, same content,
+# nlink 1 everywhere, so the destination has NO groups where the source has two.
+mkdir -p "$HL/coll/a" "$HL/coll/b"
+cp "$HL/s/a/f1"  "$HL/coll/a/f1";  cp "$HL/s/a/f1b" "$HL/coll/a/f1b"
+cp "$HL/s/b/f2"  "$HL/coll/b/f2";  cp "$HL/s/b/f2b" "$HL/coll/b/f2b"
+check "a fully collapsed tree reports 0 groups where the source reports 2" "0" \
+    "$(build_hardlink_groups "$HL/coll" | grep -c '^HLINK' || true)"
+check "…and the group comparison catches the absence" "2" \
+    "$(diff <(build_hardlink_groups "$HL/s") <(build_hardlink_groups "$HL/coll") | grep -c '^<')"
+check "a missing tree is an error, not an empty group list" "1" \
+    "$(build_hardlink_groups "$HL/nonexistent" >/dev/null 2>&1; echo $?)"
+
+echo "=== fixture group 26: path characters are guarded before any work ==="
+PIS="$(awk '/^path_is_safe_to_reason_about\(\) \{/,/^\}/' "$TARGET")"
+if [[ -z "$PIS" ]]; then echo "extraction failed: path_is_safe_to_reason_about"; exit 2; fi
+eval "$PIS"
+# Spaces are FINE and are not rejected, because every consumer here reads whole
+# lines or NUL records. A newline is not fine: it splits one mount into two rows
+# in findmnt and df output, which is how a nested mount would slip past the guard
+# that exists to refuse it. Refusing is honest; claiming to parse it is not.
+check "an ordinary path is accepted" "0" "$(path_is_safe_to_reason_about STAGING /mnt/jolhome-staging >/dev/null 2>&1; echo $?)"
+check "a path containing SPACES is accepted" "0" "$(path_is_safe_to_reason_about STAGING '/mnt/my home' >/dev/null 2>&1; echo $?)"
+check "a path containing a NEWLINE is rejected" "1" "$(path_is_safe_to_reason_about STAGING "$(printf 'a\nb')" >/dev/null 2>&1; echo $?)"
+check "an empty path is rejected, not silently allowed" "1" "$(path_is_safe_to_reason_about STAGING '' >/dev/null 2>&1; echo $?)"
+check "the rejection names which label was bad" "1" "$(path_is_safe_to_reason_about COPY_SRC "$(printf 'x\ny')" 2>&1 | grep -c 'COPY_SRC')"
+
+echo "=== fixture group 27: df is read in a format that cannot wrap ==="
+DFB="$(awk '/^df_bytes\(\) \{/,/^\}/' "$TARGET")"
+DFK="$(awk '/^df_kib\(\) \{/,/^\}/' "$TARGET")"
+if [[ -z "$DFB" ]] || [[ -z "$DFK" ]]; then echo "extraction failed: df_bytes/df_kib"; exit 2; fi
+eval "$DFB"; eval "$DFK"
+# A df that wrapped the device name onto its own line — what plain `df` does for a
+# long source, and what `| tail -1` then read as the data row. The NR==2 && NF>=4
+# guard must skip the continuation and yield nothing rather than garbage.
+# What is actually being asserted is that the code ASKS for the format that
+# cannot wrap. `df -P` is specified to keep one filesystem on one line; plain
+# `df -B1 --output=...` is not, and `| tail -1` then reads the continuation as
+# the data row. A stub that ignores -P and emits a wrapped row would be testing
+# the stub, not the caller, so the argv is captured and checked instead.
+# The argv goes to a FILE. df_bytes runs df inside $( ... ), so a variable
+# assignment there lands in a subshell and the parent reads an empty string —
+# which would have made every assertion below compare "" against -P and report a
+# code failure that was really the harness losing its own evidence.
+DFLOG="$HL/dfargv"
+: > "$DFLOG"
+# SC2317: reached indirectly — the production df_bytes/df_kib eval'd above call
+# `df` by name, which shellcheck cannot follow. The assertion right after proves
+# the call happened, so an actually-unreachable stub could not stay green.
+# shellcheck disable=SC2317
+df() { printf '%s\n' "$*" >> "$DFLOG"; printf 'Filesystem     1-blocks Used Available Use%% Mounted\n/dev/sda1 1000 300 700 30%% /mnt\n'; }
+df_bytes /mnt >/dev/null
+check "df_bytes requests POSIX one-line format" "yes" \
+    "$(grep -q -- '-P' "$DFLOG" && echo yes || echo "no (got: $(tr '\n' ';' < "$DFLOG"))")"
+check "df_bytes requests byte units" "yes" \
+    "$(grep -q -- '-B1' "$DFLOG" && echo yes || echo "no (got: $(tr '\n' ';' < "$DFLOG"))")"
+: > "$DFLOG"
+df_kib /mnt used >/dev/null
+check "df_kib also requests POSIX format" "yes" \
+    "$(grep -q -- '-P' "$DFLOG" && echo yes || echo "no (got: $(tr '\n' ';' < "$DFLOG"))")"
+
+# A row that does not have the four numeric-plus columns a POSIX row must have is
+# refused outright, not partially parsed. This is the guard that turns a truncated
+# or unexpected df response into "could not read" rather than a plausible zero.
+# shellcheck disable=SC2317  # same indirect reach as above
+df() { printf 'Filesystem     1-blocks\n/dev/sda1\n'; }
+check "a short df row yields empty, not a zero that reads as healthy" "" "$(df_bytes /mnt)"
+# shellcheck disable=SC2317  # same indirect reach as above
+df() { printf 'Filesystem     1-blocks Used Available Use%% Mounted\n/dev/sda1 1000 300 700 30%% /mnt\n'; }
+check "a well-formed POSIX row parses into size used avail" "1000 300 700" "$(df_bytes /mnt)"
+# shellcheck disable=SC2317  # same indirect reach as above
+df() { printf 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/sda1 1000 300 700 30%% /mnt\n'; }
+check "df_kib used reads the Used column" "300" "$(df_kib /mnt used)"
+check "df_kib avail reads the Available column" "700" "$(df_kib /mnt avail)"
+unset -f df
+
+echo "=== fixture group 28: --check-attestation is the gate's real interface ==="
+CA=$(mktemp -d); trap 'rm -rf "$CA" "${HL:-}" "${SL:-}" "${CM:-}" "${MDIR:-}"' EXIT
+mk_art() { # <file> <luks-uuid> <reachable> <verify>
+    printf 'schema=1\nutc=%s\nmapper=jolhome_crypt\nluks_uuid=%s\nkeyslot=1\nslots_total=2\nverify=%s\ncustody_location=vaultwarden:sops-custody\nreachable_without_home=%s\nsecret_recorded=no\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" "$4" "$3" > "$1"
+}
+REF="4fc2ae29-3dd3-43c7-b43b-325ba9ed2690"
+printf 'jolhome_crypt UUID=%s none luks\n' "$REF" > "$CA/crypttab"
+run_ca() { CRYPTTAB="$CA/crypttab" bash "$TARGET" --check-attestation "$1" 2>/dev/null; }
+ca_rc()  { CRYPTTAB="$CA/crypttab" bash "$TARGET" --check-attestation "$1" >/dev/null 2>&1; echo $?; }
+mk_art "$CA/pass" "$REF" yes PASS
+check "a complete artifact answers PASS" "PASS" "$(run_ca "$CA/pass")"
+check "…with exit 0" "0" "$(ca_rc "$CA/pass")"
+mk_art "$CA/noreach" "$REF" no PASS
+check "reachable_without_home=no is refused by the SAME interface" "OFFLINE_UNATTESTED" "$(run_ca "$CA/noreach")"
+check "…and exits 1, not 2 — it was read, it just does not satisfy the gate" "1" "$(ca_rc "$CA/noreach")"
+mk_art "$CA/wrongvol" "deadbeef-0000-0000-0000-000000000000" yes PASS
+check "an artifact bound to a different volume is refused" "UUID_MISMATCH" "$(run_ca "$CA/wrongvol")"
+check "/dev/null answers EMPTY (this is the resolver's liveness probe)" "EMPTY" "$(run_ca /dev/null)"
+check "…with exit 1" "1" "$(ca_rc /dev/null)"
+check "a nonexistent path exits 2, which is NOT the same as 'no attestation'" "2" "$(ca_rc "$CA/absent")"
+check "…and says UNREADABLE rather than guessing" "UNREADABLE" \
+    "$(CRYPTTAB="$CA/crypttab" bash "$TARGET" --check-attestation "$CA/absent" 2>&1 >/dev/null)"
+check "no path argument at all exits 2" "2" \
+    "$(CRYPTTAB="$CA/crypttab" bash "$TARGET" --check-attestation >/dev/null 2>&1; echo $?)"
+check "the mode performs no write: the artifact's mtime is unchanged" "same" \
+    "$(before=$(stat -c %Y "$CA/pass"); run_ca "$CA/pass" >/dev/null; [[ "$before" == "$(stat -c %Y "$CA/pass")" ]] && echo same || echo changed)"
+
+echo "=== fixture group 29: no installed tool may reach back into the repository ==="
+# The defect this whole change exists to remove. Asserted structurally so that
+# re-introducing a default path into a user-editable checkout reddens the suite.
+for f in migrate-home-to-jolhome.sh record-jolhome-custody.sh backup-workstation-home.sh \
+         provision-jolhome-disk.sh fix-jol-backup-mount.sh benchmark-jolhome-writes.sh; do
+    p="$HERE/../$f"
+    [[ -r "$p" ]] || { bad "$f unreadable"; continue; }
+    hits="$(grep -nE '/opt/jol/repos' "$p" | grep -vE '^[0-9]+:\s*#' | grep -vcE '^[0-9]+:[0-9]*:?(say|printf|echo|alert|info)\b' || true)"
+    # Executable defaults only. Prose that TELLS the operator to run `git -C
+    # /opt/jol/repos/...` is guidance, not a dependency, so it is excluded — and
+    # the exclusion is printed so a reviewer can see what was waved through.
+    dep="$(grep -cE '^[A-Z_]+=\$\{[A-Z_]+:-/opt/jol/repos' "$p" || true)"
+    check "29 $f has no executable default pointing into a mutable checkout" "0" "$dep"
+    [[ "$hits" == "0" ]] || ok "29 $f mentions /opt/jol/repos $hits time(s) in prose only"
+done
+# Zero TEXTUAL occurrences would be the wrong demand: the name still appears in a
+# comment explaining what was removed, and suppressing that history to satisfy a
+# counter is how a fixture starts losing real documentation. What must be gone is
+# the VARIABLE — any assignment or expansion that lets it influence behaviour.
+check "29z GATE_SCRIPT survives only in prose, never as a variable" "0" \
+    "$(grep -cE '\$\{?GATE_SCRIPT|GATE_SCRIPT=' "$HERE/../record-jolhome-custody.sh")"
+check "29y the recorder's only helper knob is MIGRATE_HELPER, and it is defaulted empty" "0" \
+    "$(grep -cE '^MIGRATE_HELPER=\$\{MIGRATE_HELPER:-[^}]' "$HERE/../record-jolhome-custody.sh")"
+
+echo "=== fixture group 30: the printed remedy must not confuse the two paths ==="
+# Operator guidance is a control, not decoration: this is what someone types at a
+# rescue console at 03:00. It previously told the operator to mount the read-only
+# source at $COPY_SRC, which - because COPY_SRC defaults to HOME_MOUNT - rendered
+# as "unmount /home, then mount it back at /home", and the sibling alert rendered
+# as "unmount /home and mount it read-only at /home". Both contradicted the staged
+# design in section 4, and following either leaves the copy source and the fstab
+# entry naming the same path. Asserted against the source text because no fixture
+# can stand up a real read-only mount.
+# SC2016 findings below are wanted: these greps search for a LITERAL `$VAR` in
+# the source text, so they must NOT expand. SC2015 is avoided by using real
+# if-then-else instead of A && B || C, which would run the else branch when the
+# `ok` increment itself failed.
+# shellcheck disable=SC2016
+if grep -q 'read-only at $HOME_SRC_RO' "$TARGET"; then
+    ok "30a the quiescence alert names HOME_SRC_RO"
+else
+    bad "30a the quiescence alert does not name HOME_SRC_RO"
+fi
+# shellcheck disable=SC2016
+if grep -q 'by-uuid/.*} $HOME_SRC_RO' "$TARGET"; then
+    ok "30b the LIVE_RW_SOURCE remedy mounts at HOME_SRC_RO"
+else
+    bad "30b the LIVE_RW_SOURCE remedy does not mount at HOME_SRC_RO"
+fi
+# The exact regression, stated so a refactor cannot re-introduce it and still
+# satisfy a looser grep: no read-only mount instruction may name COPY_SRC.
+check "30c no read-only mount instruction points at COPY_SRC" "0" \
+    "$(awk 'index($0,"mount -o ro") && index($0,"$COPY_SRC"){c++} END{print c+0}' "$TARGET")"
+# A directive placed after the backslash continuation is not a comment in the
+# middle of a sentence to bash: it terminates the command, so `check` received two
+# arguments instead of three and `set -u` aborted the whole suite on an unbound
+# $3 — a fixture typo that looked like a code failure. Comments go above the call.
+# shellcheck disable=SC2016  # searching for the literal token, not an expansion
+check "30d the remedy tells the operator to pass COPY_SRC explicitly as HOME_SRC_RO" "1" \
+    "$(grep -c 'then re-run with COPY_SRC=$HOME_SRC_RO' "$TARGET")"
+check "30e HOME_MOUNT is still described as the fstab entry, not the read source" "1" \
+    "$(grep -c 'FSTAB ENTRY being' "$TARGET")"
+
 echo ""
 echo "migration fixtures: $PASS passed, $FAILED failed"
 [[ "$FAILED" -eq 0 ]] || exit 1

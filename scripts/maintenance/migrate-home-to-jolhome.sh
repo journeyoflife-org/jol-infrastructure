@@ -110,6 +110,11 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 DRY_RUN="${DRY_RUN:-1}"
 MODE="cutover"
 [[ "${1:-}" == "--preflight" ]] && MODE="preflight"
+# --check-attestation is the read-only, machine-callable face of the custody gate.
+# It exists so record-jolhome-custody.sh can ask THIS file, the one that will
+# enforce the gate at cutover, whether an artifact satisfies it — instead of
+# scraping a function out of whatever path GATE_SCRIPT happened to point at.
+[[ "${1:-}" == "--check-attestation" ]] && MODE="check-attestation"
 
 STAGING="${STAGING:-/mnt/jolhome-staging}"
 MAPPER="${MAPPER:-jolhome_crypt}"
@@ -772,6 +777,72 @@ build_structure_manifest() {
 }
 
 # -----------------------------------------------------------------------------
+# build_hardlink_groups — which paths share an inode, as an equivalence class.
+#
+# A link COUNT proves how many names an inode has; it does not prove WHICH names.
+# A copy that preserved the count while repointing the links — a/f and b/f both
+# still nlink=2, but paired with each other instead of with their originals —
+# passes the structure manifest outright. That is not hypothetical: it is what
+# happens when a tree is reassembled from two partial runs. So the groups
+# themselves are compared.
+#
+# Grouping is by INODE NUMBER WITHIN EACH SIDE, and what is compared across the
+# two sides is the resulting SET OF PATHS per group. The inode number itself is
+# never compared — it differs between filesystems by definition — it is used only
+# to answer "which of these paths are the same file", which is a question that can
+# only be asked inside one filesystem.
+#
+# The first draft keyed groups by (content hash, link count) instead, and a
+# fixture proved that blind: four files with identical content in two groups of
+# two, re-paired across the copy so the same counts and the same hashes describe
+# a DIFFERENT partition. Both sides collapsed to one row naming all four paths,
+# and the check passed on a tree whose link topology had been rewritten. Keying
+# by inode and emitting the path set makes that partition visible.
+#
+# Paths inside a group are sorted, and the group rows are sorted, so the
+# comparison is independent of directory read order. A group whose members
+# partly lie outside the scanned tree is reported as the members that lie inside,
+# identically on both sides.
+# -----------------------------------------------------------------------------
+build_hardlink_groups() {
+    local dir="${1%/}" tmp rc=0
+    [[ -d "$dir" ]] || return 1
+    tmp="$(mktemp)" || return 1
+    find "$dir" -xdev -type f -links +1 \
+         ! -path "$dir/lost+found/*" ! -name "$STATE_MARKER_NAME" \
+         ! -path "$dir/.rsync-partial/*" -printf '%i\t%P\n' > "$tmp"
+    rc=$?
+    if (( rc > 1 )); then rm -f "$tmp"; printf 'could not enumerate linked files in %s\n' "$dir" >&2; return 1; fi
+    # $2 is the path; sort by path within an inode, then fold each inode's rows
+    # into one comma-joined set. The inode column is dropped on output.
+    sort -t$'\t' -k1,1 -k2,2 "$tmp" | awk -F'\t' '
+        { if ($1 != prev) { if (prev != "") print "HLINK\t" cur; prev = $1; cur = $2 }
+          else cur = cur "," $2 }
+        END { if (prev != "") print "HLINK\t" cur }' | sort || rc=$?
+    rm -f "$tmp"
+    return 0
+}
+
+# -----------------------------------------------------------------------------
+# path_is_safe_to_reason_about — reject a source or destination whose name cannot
+# survive line-oriented parsing, BEFORE anything is read or written.
+#
+# Spaces are fine and are exercised by a fixture: every consumer here reads
+# whole lines or NUL-delimited records. A NEWLINE in a mount point is not fine —
+# `findmnt -rno TARGET`, `df` rows and the entry loops all key on one record per
+# line, so a newline would split one mount into two and let a nested mount slip
+# past the guard that exists to refuse it. Rather than claim to parse it, refuse.
+# -----------------------------------------------------------------------------
+path_is_safe_to_reason_about() {
+    local label="${1:-}" p="${2:-}"
+    [[ -n "$p" ]] || { printf '%s is empty\n' "$label"; return 1; }
+    case "$p" in
+        *$'\n'*) printf '%s contains a newline (%q)\n' "$label" "$p"; return 1 ;;
+    esac
+    return 0
+}
+
+# -----------------------------------------------------------------------------
 # build_acl_manifest — recursive ACL dump, root prefix normalised to ./, one
 # sorted line per entry so the two sides are comparable regardless of the order
 # the directory entries happen to be read in.
@@ -904,6 +975,27 @@ PYXATTR
 # Count rows a probe produced, so a caller can compare "entries the probe saw"
 # against "entries the tree has" instead of trusting an empty file as a clean one.
 row_count() { grep -c . "$1" 2>/dev/null || true; }
+
+# -----------------------------------------------------------------------------
+# df_bytes / df_kib — capacity, read in a format that cannot wrap.
+#
+# `df -B1 --output=size,used,avail "$X" | tail -1` breaks on a long device or
+# mount path: df wraps the row onto a second line and `tail -1` then reads the
+# continuation as the data row, so size/used/avail become garbage or empty. Empty
+# is worse than garbage, because `read -r size used avail` leaves them unset and
+# the arithmetic downstream reports a reserve of 0 MiB — a healthy-looking number
+# from a probe that measured nothing. `df -P` is specified to keep one filesystem
+# on one line, and the fields are positional, so this cannot drift with locale or
+# column selection.
+# -----------------------------------------------------------------------------
+df_bytes() {
+    df -P -B1 "${1:-/}" 2>/dev/null | awk 'NR==2 && NF>=4 {print $2, $3, $4}'
+}
+df_kib() { # <path> <size|used|avail>
+    local col=2
+    case "${2:-size}" in used) col=3 ;; avail) col=4 ;; esac
+    df -P -k "${1:-/}" 2>/dev/null | awk -v c="$col" 'NR==2 && NF>=c {print $c}'
+}
 
 # -----------------------------------------------------------------------------
 # Composite measurements. Preflight and cutover call THESE, not their own
@@ -1155,7 +1247,15 @@ preflight() {
 
     # 1. the free win available before any migration -------------------------
     local size used avail reserved_mib win_mib
-    read -r size used avail < <(df -B1 --output=size,used,avail "$COPY_SRC" | tail -1)
+    if ! read -r size used avail < <(df_bytes "$COPY_SRC"); then
+        alert "reserve: could not read $COPY_SRC capacity — UNVERIFIED, not zero"
+        size=0; used=0; avail=0
+    fi
+    case "$size$used$avail" in
+        ''|*[!0-9]*)
+            alert "reserve: df returned a non-numeric row for $COPY_SRC — UNVERIFIED, not zero"
+            size=0; used=0; avail=0 ;;
+    esac
     reserved_mib=$(( (size - used - avail) / 1048576 ))
     # 5 % default -> 1 % returns 4 percentage points of the filesystem size.
     win_mib=$(( size * 4 / 100 / 1048576 ))
@@ -1187,7 +1287,7 @@ preflight() {
             # Expected from a desktop session, and it clears itself in rescue.target.
             # It is still an alert so that the count of findings matches the count of
             # things that must be true at the moment of the cutover.
-            alert "quiescence: $qv — procs_bound=$Q_PROCS sessions=$Q_SESSIONS nested=$Q_NESTED rescue=$Q_RESCUE source=$Q_STATE home_mounted=$Q_HOME_MOUNTED. The cutover must run from rescue.target with $HOME_MOUNT unmounted and its partition mounted read-only at $COPY_SRC."
+            alert "quiescence: $qv — procs_bound=$Q_PROCS sessions=$Q_SESSIONS nested=$Q_NESTED rescue=$Q_RESCUE source=$Q_STATE home_mounted=$Q_HOME_MOUNTED. The cutover must run from rescue.target with $HOME_MOUNT unmounted and its partition mounted read-only at $HOME_SRC_RO."
             TRANSIENT=$((TRANSIENT + 1))
             if [[ -n "$Q_NESTED_LIST" ]]; then
                 info "           nested mounts to unmount first: $(printf '%s\n' "$Q_NESTED_LIST" | tr '\n' ' ')"
@@ -1276,9 +1376,10 @@ preflight() {
 
     # 4. capacity: df on both sides, with the margin applied ------------------
     local payload_kib free_kib need_kib
-    payload_kib="$(df -k --output=used "$COPY_SRC" | tail -1 | tr -d ' ')"
-    free_kib="$(df -k --output=avail "$STAGING" 2>/dev/null | tail -1 | tr -d ' ')"
-    if [[ -n "$free_kib" && "$free_kib" != "-" ]]; then
+    payload_kib="$(df_kib "$COPY_SRC" used)"
+    free_kib="$(df_kib "$STAGING" avail)"
+    case "${payload_kib:-}" in ''|*[!0-9]*) alert "capacity: payload size unreadable on $COPY_SRC — UNVERIFIED, not passed"; payload_kib=0 ;; esac
+    if [[ -n "$free_kib" && "$free_kib" != "-" && "$free_kib" != *[!0-9]* ]]; then
         need_kib=$(( payload_kib * FREE_MARGIN_PCT / 100 ))
         if (( free_kib >= need_kib )); then
             info "capacity: payload $((payload_kib / 1048576)) GiB, target free $((free_kib / 1048576)) GiB, required ${FREE_MARGIN_PCT}% = $((need_kib / 1048576)) GiB → PASS"
@@ -1419,11 +1520,53 @@ if [[ "$MODE" == "preflight" ]]; then
 fi
 
 # =============================================================================
+# CHECK-ATTESTATION — the gate's read-only, machine-callable face.
+#
+# Interface contract, and it is the whole reason the recorder can trust this:
+#   stdout : exactly one verdict token from the custody_verdict branch table
+#   rc     : 0 PASS · 1 any other verdict · 2 the artifact could not be read
+#
+# It reads nothing but the artifact and /etc/crypttab, writes nothing, and needs
+# no privilege beyond reading those files. A caller that cannot reach this
+# interface on a candidate file must reject that candidate: proving the helper
+# speaks the protocol is stronger than trusting its path.
+# =============================================================================
+if [[ "$MODE" == "check-attestation" ]]; then
+    CA_PATH="${2:-}"
+    if [[ -z "$CA_PATH" ]]; then
+        printf 'NO_PATH
+' >&2
+        exit 2
+    fi
+    if [[ ! -r "$CA_PATH" ]]; then
+        # UNREADABLE, not EMPTY. A caller that reads rc=2 as "the attestation is
+        # absent" is drawing a conclusion from a view it did not get.
+        printf 'UNREADABLE
+' >&2
+        exit 2
+    fi
+    CA_VERDICT="$(custody_verdict "$(luks_uuid_reference)" "$(date -u +%s)" \
+                      "$CUSTODY_MAX_AGE_D" < "$CA_PATH")"
+    printf '%s\n' "$CA_VERDICT"
+    [[ "$CA_VERDICT" == "PASS" ]] || exit 1
+    exit 0
+fi
+
+# =============================================================================
 # CUTOVER — requires root, a quiet /home, and a current backup
 # =============================================================================
 [[ "$(id -u)" == "0" ]] || die "needs root. Re-run with sudo, or use --preflight (read-only, no root)."
 
 say "=== Phase 2 cutover (DRY_RUN=$DRY_RUN) ==="
+
+# --- guard: the paths themselves must be reason about line-for-line -----------
+# Cheapest check in the script, and it has to be first: everything downstream
+# reads mount tables and file lists one record per line.
+for _p in "HOME_MOUNT=$HOME_MOUNT" "COPY_SRC=$COPY_SRC" "STAGING=$STAGING"; do
+    if ! _why="$(path_is_safe_to_reason_about "${_p%%=*}" "${_p#*=}")"; then
+        die "unusable path: $_why — refusing to run, because a newline in a mount point splits it into two entries in every line-oriented probe this script uses"
+    fi
+done
 # Fixed once, up front. The rollback instruction printed at the end names this
 # timestamp, and under `set -u` an unset one is an error at the worst possible
 # moment — after the swap, when the message is the only thing telling the
@@ -1450,10 +1593,15 @@ case "$Q_VERDICT" in
             die "quiescence: LIVE_RW_SOURCE — the copy source $COPY_SRC is mounted read-write and is being written to. Stage the offline shape instead:
        sudo systemctl isolate rescue.target
        sudo umount $HOME_MOUNT
-       sudo mount -o ro /dev/disk/by-uuid/${I_OLD_UUID:-<home-uuid>} $COPY_SRC
-       then re-run with COPY_SRC=$COPY_SRC.
-       HOME_MOUNT stays $HOME_MOUNT throughout: it is the fstab entry being rewritten,
-       not the place the bytes are read from.
+       sudo mkdir -p $HOME_SRC_RO
+       sudo mount -o ro /dev/disk/by-uuid/${I_OLD_UUID:-<home-uuid>} $HOME_SRC_RO
+       then re-run with COPY_SRC=$HOME_SRC_RO.
+       Two paths, two jobs, and mixing them up is the defect this message used to
+       carry: HOME_MOUNT stays $HOME_MOUNT because it is the FSTAB ENTRY being
+       rewritten, while $HOME_SRC_RO is only where the bytes are read from and is
+       never written to any configuration. Mounting the source back over
+       $HOME_MOUNT instead would leave the operator copying onto a destination
+       whose own mount point still names the old filesystem.
        To rehearse against the live tree anyway (NEVER for the real cutover):
        ALLOW_LIVE_SOURCE=1 — and record that you used it."
         fi
@@ -1532,7 +1680,11 @@ say "gate: backup proof ${AGE_H} h old, within the ${PROOF_MAX_AGE_H} h limit"
 # volume the only way to read /home; an unverified recovery secret means one
 # mistyped passphrase is a total, irreversible loss of the operator's home tree.
 CREF="$(luks_uuid_reference)"
-[[ -r "$CUSTODY_ATTESTATION" ]] || die "no readable custody attestation at $CUSTODY_ATTESTATION.
+[[ -r "$CUSTODY_ATTESTATION" ]] || die "custody attestation at $CUSTODY_ATTESTATION is not readable by uid $(id -u).
+   That is UNVERIFIED, not 'absent' and not 'never tested': this path sits under a
+   700 root:root directory, so an unprivileged test cannot see whether the file is
+   there at all. The cutover runs as root, which can; if it still cannot read the
+   artifact, the remedy below is the one that applies.
    Run first:  sudo jol-record-custody.sh
    It makes cryptsetup verify on your own terminal that the recovery keyslot opens
    this volume (the script never sees the passphrase), then records the attestation
@@ -1562,8 +1714,11 @@ fi
 say "gate: boot posture $BOOT_VERDICT (crypttab options '${BOOT_OPTS:-none}', apt Automatic-Reboot $UU_REBOOT)"
 
 # --- guard: capacity, from df
-PAYLOAD_KIB="$(df -k --output=used "$COPY_SRC" | tail -1 | tr -d ' ')"
-FREE_KIB="$(df -k --output=avail "$STAGING" | tail -1 | tr -d ' ')"
+PAYLOAD_KIB="$(df_kib "$COPY_SRC" used)"
+FREE_KIB="$(df_kib "$STAGING" avail)"
+case "${PAYLOAD_KIB:-}${FREE_KIB:-}" in
+    ''|*[!0-9]*) die "capacity: df returned a non-numeric row (payload='$PAYLOAD_KIB' free='$FREE_KIB') — refusing to size the copy from an unreadable probe" ;;
+esac
 NEED_KIB=$(( PAYLOAD_KIB * FREE_MARGIN_PCT / 100 ))
 (( FREE_KIB >= NEED_KIB )) || die "target free ${FREE_KIB} KiB is below the ${FREE_MARGIN_PCT}% requirement of ${NEED_KIB} KiB"
 say "gate: payload $((PAYLOAD_KIB / 1048576)) GiB, target free $((FREE_KIB / 1048576)) GiB, margin ${FREE_MARGIN_PCT}%"
@@ -1794,6 +1949,22 @@ else
         *)       die "verify 3/6 could not be decided ($MV) — not treated as a pass" ;;
     esac
 
+    # 3a/6 — HARD-LINK EQUIVALENCE GROUPS. The structure manifest above compares
+    # each entry's link count, which proves how many names an inode has but not
+    # which names share it. Compare the groups themselves.
+    rc=0; build_hardlink_groups "$COPY_SRC" >"$WORK/hl-src.out" 2>"$WORK/hl-src.err" || rc=$?
+    (( rc == 0 )) || die "verify 3/6 ABORTED: source hard-link groups could not be built (rc=$rc): $(head -c 200 "$WORK/hl-src.err" | tr '\n' ' ')"
+    rc=0; build_hardlink_groups "$STAGING" >"$WORK/hl-dst.out" 2>"$WORK/hl-dst.err" || rc=$?
+    (( rc == 0 )) || die "verify 3/6 ABORTED: destination hard-link groups could not be built (rc=$rc)"
+    rc=0; diff "$WORK/hl-src.out" "$WORK/hl-dst.out" >"$WORK/hl-diff.out" 2>&1 || rc=$?
+    (( rc <= 1 )) || die "verify 3/6 ABORTED: the hard-link group comparison itself failed (rc=$rc)"
+    HV="$(diff_verdict 0 < "$WORK/hl-diff.out")"
+    case "$HV" in
+        PASS)   say "verify 3/6: hard-link equivalence groups identical ($(grep -c '^HLINK' "$WORK/hl-src.out" || true) group(s)) — PASS" ;;
+        DIFFER*) die "verify 3/6 FAILED: ${HV#DIFFER|} hard-link group rows differ — the link TOPOLOGY did not survive, even if every count did; $(head -4 "$WORK/hl-diff.out" | tr '\n' ' ')" ;;
+        *)       die "verify 3/6 could not be decided on hard links ($HV) — not treated as a pass" ;;
+    esac
+
     # 3b/6 — ACLs. rsync -A is asked to preserve them; nothing until now checked
     # that they arrived. getfacl is absent on some rescue environments, which is
     # reported as UNAVAILABLE and refused, never as "no ACLs anywhere".
@@ -1986,6 +2157,14 @@ else
     cmp -s <(printf '%s\n' "$NEW_FSTAB") "$TMPF" || { rm -f "$TMPF"; die "$TMPF does not match the intended content on re-read — refusing to rename it over $FSTAB"; }
     mv -f "$TMPF" "$FSTAB" || { rm -f "$TMPF"; die "could not rename $TMPF over $FSTAB"; }
     say "fstab installed atomically; backup at ${FSTAB}.bak.${TS}"
+    # From this line forward the boot configuration is ALREADY changed. Anything
+    # that fails now is a rollback, not an abort, and the two have different
+    # instructions. Say so at the moment it becomes true rather than in a header
+    # the operator read twenty minutes earlier.
+    say "FAILURE BOUNDARY: the pre-install window is closed. Any later failure —"
+    say "  the post-install predicates below, a failed daemon-reload, the reboot,"
+    say "  the passphrase, or the mount — leaves $FSTAB CHANGED. Use the rollback"
+    say "  at the end of this output, not 'it aborted so nothing happened'."
     # And prove the installed file is the one we validated, by the same predicates.
     [[ "$(count_home_lines "$HOME_MOUNT" < "$FSTAB")" == "1" ]] || die "post-install: $FSTAB does not have exactly one live line mounting $HOME_MOUNT"
     # Same predicate as the pre-install check, run against the file on disk rather

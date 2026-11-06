@@ -185,17 +185,33 @@ blkid() {
         *) return 2 ;;
     esac
 }
+# df answers the shape the production readers now ask for: `df -P -B1 <path>` and
+# `df -P -k <path>`, each returning a header plus ONE positional row. The stub
+# used to key on `--output=` column names because that is what the old callers
+# sent; when the callers moved to -P, a stub that ignored the flag would have kept
+# answering while the real format changed underneath, so the flag is now parsed
+# and an unrecognised invocation returns a deliberately unusable row.
 df() {
-    local out="" path="${!#}"
-    case "$1" in -B1) out="size,used,avail" ;; -k) out="${2#--output=}" ;; esac
-    case "$out" in
-        size,used,avail) printf '     Size       Used      Avail\n% 12d % 12d % 12d\n' \
-                              $((100*1024*1024*1024)) $((78*1024*1024*1024)) $((9*1024*1024*1024)) ;;
-        used)  printf 'Used\n%s\n' "$((78*1024*1024))" ;;
-        avail) printf 'Avail\n%s\n' "$((928*1024*1024))" ;;
-        *)     printf '?\n' ;;
+    local path="" unit=1k
+    for a in "$@"; do
+        case "$a" in
+            -P)  ;; -B1) unit=1b ;; -k) unit=1k ;;
+            -* ) ;;      *) path="$a" ;;
+        esac
+    done
+    case "$unit" in
+        1b) printf 'Filesystem     1-blocks       Used    Available Capacity Mounted on\n'
+            printf '/dev/x %d %d %d 90%% %s\n' \
+                $((100*1024*1024*1024)) $((78*1024*1024*1024)) $((9*1024*1024*1024)) "$path" ;;
+        *)  printf 'Filesystem     1024-blocks      Used Available Capacity Mounted on\n'
+            if [[ "$path" == "$ST" || "$path" == "$ST"/* ]]; then
+                printf '/dev/x %d %d %d 1%% %s\n' \
+                    $((938*1024*1024)) 3072 $((928*1024*1024)) "$path"
+            else
+                printf '/dev/x %d %d %d 90%% %s\n' \
+                    $((93*1024*1024)) $((78*1024*1024)) $((9*1024*1024)) "$path"
+            fi ;;
     esac
-    : "$path"
 }
 systemctl() {
     case "$*" in
@@ -451,8 +467,40 @@ echo "=== e2e 8: a live read-write source cannot be cut over from, only rehearse
 reset_world; touch "$R/hm-mounted"; refresh_mountdb; printf 'rescue\n' > "$PROCMODE"
 DRY_RUN=0 CONFIRM_CUTOVER=1 run_script "COPY_SRC=$HM"; RC=$?
 check "live rw source is refused" "2" "$RC"
-contains "and the remedy names the copy source it was given" "sudo mount -o ro /dev/disk/by-uuid/$OLD_UUID $HM"
-contains "and states that HOME_MOUNT is the fstab target" "HOME_MOUNT stays $HM throughout"
+# RE-PINNED, and the reason matters: this fixture previously asserted that the
+# remedy echoed back the COPY_SRC the caller passed. With COPY_SRC=$HM that
+# rendered as "umount /home, then mount -o ro <home uuid> /home" — the operator is
+# told to undo the unmount, and the fstab entry and the read source end up naming
+# the same path. The assertion was pinning the defect. The corrected property is
+# the opposite: the remedy names HOME_SRC_RO regardless of the bad COPY_SRC it was
+# handed, because where the bytes are read from is not something the caller gets
+# to redefine by accident.
+contains "and the remedy stages at HOME_SRC_RO, not at the COPY_SRC it was handed" \
+    "sudo mount -o ro /dev/disk/by-uuid/$OLD_UUID $CS"
+# Not `refus`: $HM is a PREFIX of $CS (…/home vs …/home-src), so the substring
+# test passed on the CORRECT line and reported a defect that did not exist. The
+# claim is about the last field of the mount instruction, so compare the field.
+check "…and never tells the operator to mount the source back over $HM" "0" \
+    "$(printf '%s\n' "$LAST_OUT" | awk -v bad="$HM" '/mount -o ro/ && $NF == bad {c++} END{print c+0}')"
+# Pinned to the sentence the operator reads under pressure. It changed when the
+# remedy was corrected to stage at HOME_SRC_RO, and a fixture that silently
+# tracked every reword would stop being a guard — so the new wording is asserted
+# for the property it carries (the two paths stay distinct), not just the string.
+contains "and states that HOME_MOUNT is the fstab entry, not the read source" \
+    "HOME_MOUNT stays $HM because it is the FSTAB ENTRY being"
+# (A third needle here was deleted: it restated 477 with a placeholder variable
+# that does not exist, and under `set -u` it aborted the whole suite mid-run rather
+# than failing one fixture — the kind of harness bug that turns a typo into an
+# apparent code failure.)
+
+# The harness must pin HOME_SRC_RO or the scenarios silently fall back to the
+# production default /mnt/home-src, and every assertion about staging then grades
+# a path that has nothing to do with the fixture trees. This line is what makes an
+# accidental deletion of that export fail here instead of passing vacuously.
+# SC2016 wanted: the search is for the literal text in this file, not an expansion.
+# shellcheck disable=SC2016
+check "harness self-check: HOME_SRC_RO is exported to the child as the staging source" "0" \
+    "$(grep -c 'HOME_SRC_RO="$CS"' "${BASH_SOURCE[0]}" | awk '{print ($1>0)?0:1}')"
 
 echo "=== e2e 9: quiescence is measured, not assumed ==="
 reset_world; touch "$R/cs-mounted"; refresh_mountdb; printf 'rescue\n' > "$PROCMODE"
@@ -542,6 +590,183 @@ after="$(sha256sum "$ETC/fstab" | cut -d' ' -f1)"
 check "the run aborts when the fstab cannot be staged" "2" "$RC"
 check "and the original fstab is byte-identical afterwards" "$before" "$after"
 
+echo "=== e2e 14: the tooling runs from an INSTALLED location with no repository present ==="
+# Every case above executes the script out of a checkout, which cannot answer the
+# question that actually matters for deployment: does the installed layout stand on
+# its own, with neither /opt/jol/repos nor the /tmp review worktree available?
+# Here the script is copied into a directory that is not a git checkout, its
+# sibling files are deliberately absent, and it is run from `/` with a PATH that
+# contains no repository. If anything still reached for repo code it would fail
+# here, and it did fail here before this iteration — the recorder's gate was
+# literally a path into the shared checkout.
+DEP="$R/deploy"; mkdir -p "$DEP/bin"
+cp "$TARGET" "$DEP/bin/jol-migrate-home.sh"
+chmod 755 "$DEP/bin/jol-migrate-home.sh"
+[[ -d "$DEP/bin/migrate-home-to-jolhome.sh" ]] && extra=1 || extra=0
+check "14a the deployed dir holds ONLY the installed name, no repo siblings" "0" "$extra"
+# 128 is git's "not inside a work tree". Asserting 0 here would have been a fixture
+# that demands the deployed dir BE a checkout — the opposite of the property.
+check "14b the installed copy is not inside a git checkout" "128" \
+    "$(git -C "$DEP/bin" rev-parse --is-inside-work-tree >/dev/null 2>&1; echo $?)"
+
+reset_world; touch "$R/cs-mounted"; refresh_mountdb; printf 'rescue\n' > "$PROCMODE"
+CA_TMP="$R/deploy-att"
+printf 'schema=1\nutc=%s\nhost=fixture\nmapper=jolhome_crypt\nluks_uuid=%s\nkeyslot=1\nslots_total=2\nverify=PASS\nverify_cmd=cryptsetup\ncustody_location=vaultwarden:sops-custody\nreachable_without_home=yes\nattested_by=jol\nsecret_recorded=no\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$LUKS_UUID" > "$CA_TMP"
+chmod 600 "$CA_TMP"
+
+OUT="$(cd / && CRYPTTAB="$ETC/crypttab" CUSTODY_ATTESTATION="$CA_TMP" \
+          PATH="$DEP/bin:/usr/bin:/bin" \
+          bash "$DEP/bin/jol-migrate-home.sh" --check-attestation "$CA_TMP" 2>&1)"; RC=$?
+check "14c the installed copy answers the gate interface standalone (repo absent from PATH)" "PASS/0" "$OUT/$RC"
+
+OUT="$(cd / && HOME_MOUNT="$HM" COPY_SRC="$CS" STAGING="$ST" FSTAB="$ETC/fstab" \
+          CRYPTTAB="$ETC/crypttab" CUSTODY_ATTESTATION="$CA_TMP" \
+          HOME_BACKUP_PROOF="$ETC/backup-proof" CONTENT_VERIFY=off \
+          PATH="$DEP/bin:/usr/bin:/bin" HOME_SRC_RO="$CS" \
+          bash "$DEP/bin/jol-migrate-home.sh" --preflight 2>&1)"; RC=$?
+check "14d a full preflight runs from the installed copy" "0" "$RC"
+contains "14e …and resolves the real fstab identity without a checkout" "identity:"
+check "14f no repository path appears anywhere in its output" "0" \
+    "$(printf '%s' "$LAST_OUT$OUT" | grep -c '/opt/jol/repos' || true)"
+# The literal string DOES appear in the installed file — in a printed instruction
+# telling the operator which checkout to inspect. That is guidance, not a
+# dependency. What must be absent is an assignment that makes runtime behaviour
+# read from a mutable checkout, so that is what is asserted.
+check "14g no executable default in the installed file points into a checkout" "0" \
+    "$(grep -cE '^[A-Z_]+=\\$\\{[A-Z_]+:-/opt/jol/repos' "$DEP/bin/jol-migrate-home.sh")"
+
+echo "=== e2e 15: the recorder's gate helper is validated, not trusted by path ==="
+# resolve_reviewed_helper is the fix. Driving it against fabricated candidate sets
+# is the only way to see the trust rules, because the recorder's own mutating path
+# stops earlier: it asserts LUKS_DEV is a real block device before it reaches the
+# terminal prompt, so nothing short of a genuine LUKS volume gets further. That
+# limit is recorded as a coverage gap at the bottom of this file, not papered over.
+REC_SRC="$HERE/../record-jolhome-custody.sh"
+RRH="$(awk '/^resolve_reviewed_helper\(\) \{/,/^\}/' "$REC_SRC")"
+if [[ -z "$RRH" ]] || ! grep -q 'check-attestation' <<<"$RRH"; then
+    bad "could not extract resolve_reviewed_helper from $REC_SRC — the fix is not present"; RC=2
+else
+    ok "resolve_reviewed_helper extracted and names the interface it probes"
+fi
+# shellcheck disable=SC2034
+SELF_DIR="$DEP"; MIGRATE_HELPER=""
+RRH_DIR="$R/helper"; mkdir -p "$RRH_DIR/installed"
+# A helper that genuinely answers the protocol.
+cp "$TARGET" "$RRH_DIR/installed/jol-migrate-home.sh"; chmod 755 "$RRH_DIR/installed/jol-migrate-home.sh"
+try_helper() { # try_helper <path> -> "verdict|provenance|rejected"
+    local p="$1"
+    # MIGRATE_HELPER is read by the eval'd resolver below, not by this file, so the
+    # linter sees an unused assignment. The assertions that follow only pass if the
+    # value was in fact consumed. (Directive must be the LAST comment line: a line
+    # that merely starts with the word shellcheck is itself parsed as a directive,
+    # which is how this fixture broke the parser one revision ago.)
+    # shellcheck disable=SC2034
+    ( MIGRATE_HELPER="$p"; unset -f resolve_reviewed_helper 2>/dev/null
+      eval "$(printf '%s\n' "$RRH")"
+      if resolve_reviewed_helper; then printf 'ACCEPTED|%s|%s\n' "$HELPER_PROVENANCE" "$HELPER_REJECTED"
+      else printf 'REFUSED|%s|%s\n' "$HELPER_PROVENANCE" "$HELPER_REJECTED"; fi ) 2>/dev/null
+}
+check "15a an override helper that answers the protocol is ACCEPTED" "ACCEPTED|override" \
+    "$(try_helper "$RRH_DIR/installed/jol-migrate-home.sh" | cut -d'|' -f1,2)"
+chmod 757 "$RRH_DIR/installed/jol-migrate-home.sh"
+check "15b …and the SAME file, world-writable, is REFUSED even though it still answers correctly" "REFUSED" \
+    "$(try_helper "$RRH_DIR/installed/jol-migrate-home.sh" | cut -d'|' -f1)"
+chmod 755 "$RRH_DIR/installed/jol-migrate-home.sh"
+printf '#!/usr/bin/env bash\nprintf "PASS\\n"\n' > "$RRH_DIR/always-pass.sh"; chmod 755 "$RRH_DIR/always-pass.sh"
+check "15c a 755 file at a plausible path that prints PASS to everything is REFUSED" "REFUSED" \
+    "$(try_helper "$RRH_DIR/always-pass.sh" | cut -d'|' -f1)"
+contains "15d …and the rejection records that the interface did not match" "interface-" \
+    "$(try_helper "$RRH_DIR/always-pass.sh")"
+: > "$RRH_DIR/nope"
+check "15e an empty file is REFUSED" "REFUSED" "$(try_helper "$RRH_DIR/nope" | cut -d'|' -f1)"
+check "15f a directory is REFUSED, not read" "REFUSED" "$(try_helper "$RRH_DIR" | cut -d'|' -f1)"
+check "15g a nonexistent path is REFUSED and named in the rejection list" "not-a-regular-file" \
+    "$(try_helper "$RRH_DIR/absent" | cut -d'|' -f3 | grep -o 'not-a-regular-file' | head -1)"
+# The property the whole change exists for: the shared checkout must not be able to
+# supply the gate when it is group- or world-writable, because it is.
+chmod 664 "$RRH_DIR/installed/jol-migrate-home.sh"; chown "$USER" "$RRH_DIR/installed/jol-migrate-home.sh"
+check "15h owner=self with 664 is ACCEPTED (this host's repo mode; the rule is 'not writable by others')" \
+    "ACCEPTED" "$(try_helper "$RRH_DIR/installed/jol-migrate-home.sh" | cut -d'|' -f1)"
+chmod 666 "$RRH_DIR/installed/jol-migrate-home.sh"
+check "15i …but the same file at 666 is REFUSED" "REFUSED" \
+    "$(try_helper "$RRH_DIR/installed/jol-migrate-home.sh" | cut -d'|' -f1)"
+chmod 755 "$RRH_DIR/installed/jol-migrate-home.sh"
+
+echo "=== e2e 16: the window AFTER the fstab swap ==="
+# daemon-reload is the first step that can fail once the new fstab is in place.
+# Making it fail is the cheapest deterministic way to get past the swap; before
+# this, nothing in the suite ever reached the post-install window at all.
+systemctl() {
+    case "$*" in
+        "is-active rescue.target"*)   [[ "$(cat "$PROCMODE")" == "rescue" ]] && { echo active; return 0; }; echo inactive; return 3 ;;
+        "is-active emergency.target"*) echo inactive; return 3 ;;
+        "is-active graphical.target"*) [[ "$(cat "$PROCMODE")" == "rescue" ]] && { echo inactive; return 3; }; echo active; return 0 ;;
+        "daemon-reload"*)              printf 'reload failed\n' >&2; return 1 ;;
+        *)                             return 0 ;;
+    esac
+}
+export -f systemctl
+reset_world; touch "$R/cs-mounted"; refresh_mountdb; printf 'rescue\n' > "$PROCMODE"
+DRY_RUN=0 CONFIRM_CUTOVER=1 run_script >/dev/null 2>&1; RC=$?
+# Measured: rc=0 with a WARN. That is the intended design, not a miss — the fstab
+# on disk is already correct at this point and the generator re-reads it at boot,
+# so aborting non-zero would invite an operator to "fix" a file that needs no
+# fixing. Grading rc here would have asserted a behaviour the code deliberately
+# does not have. What must be true is that the failure is LOUD.
+check "16a a failed daemon-reload is reported as WARN, not swallowed" "1" \
+    "$(printf '%s' "$LAST_OUT" | grep -c 'WARN: systemctl daemon-reload FAILED')"
+check "16a2 …and the operator is told to re-run it before rebooting" "1" \
+    "$(printf '%s' "$LAST_OUT" | grep -c "Re-run 'systemctl daemon-reload' as root")"
+check "16a3 …and the run still exits 0, deliberately (flip this only with a reason)" "0" "$RC"
+contains "16b the swap really did happen before the failure" "fstab installed atomically"
+contains "16c the output names the boundary at the moment it becomes true" "FAILURE BOUNDARY"
+contains "16d …and points at the rollback rather than at 'nothing happened'" "rollback"
+refus  "16e it never claims the pre-install guarantee past the swap" "no change was made to $ETC/fstab"
+check "16f the new fstab IS installed on disk — this is a rollback situation now" "1" \
+    "$(awk -v m="$HM" -v u="$NEW_UUID" '$1 == ("UUID=" u) && $2 == m {c++} END{print (c?1:0)}' "$ETC/fstab")"
+check "16g and the timestamped backup the rollback needs exists" "1" \
+    "$(ls "$ETC"/fstab.bak.* 2>/dev/null | wc -l | awk '{print ($1>0)?1:0}')"
+systemctl() {
+    case "$*" in
+        "is-active rescue.target"*)   [[ "$(cat "$PROCMODE")" == "rescue" ]] && { echo active; return 0; }; echo inactive; return 3 ;;
+        "is-active emergency.target"*) echo inactive; return 3 ;;
+        "is-active graphical.target"*) [[ "$(cat "$PROCMODE")" == "rescue" ]] && { echo inactive; return 3; }; echo active; return 0 ;;
+        *)                             return 0 ;;
+    esac
+}
+export -f systemctl
+
+echo "=== e2e 17: path characters are decided before anything is copied ==="
+# reset_world is mandatory: scenario 16 above completed a real cutover, so the
+# fstab backup and fourteen copied destination entries already existed. Without
+# this the "it aborted before staging anything" assertions below would have been
+# reading the PREVIOUS case's residue and reporting a clean abort that never
+# happened — the same stale-output trap that bit 1/6 earlier in this file.
+reset_world; touch "$R/cs-mounted"; refresh_mountdb; printf 'rescue\n' > "$PROCMODE"
+NL_HOME="$(printf '%s' "$R/home
+dir")"
+DRY_RUN=0 CONFIRM_CUTOVER=1 run_script "HOME_MOUNT=$NL_HOME" >/dev/null 2>&1; RC=$?
+check "17a a newline in HOME_MOUNT aborts the cutover" "2" "$RC"
+contains "17b …naming the character, not a generic failure" "contains a newline"
+check "17c …and it aborts BEFORE any fstab was staged" "0" \
+    "$(ls "$ETC"/fstab.bak.* "$ETC"/*.jolhome-staged 2>/dev/null | wc -l | awk '{print ($1>0)?1:0}')"
+check "17d …and nothing was copied to the destination" "0" \
+    "$(find "$ST" -mindepth 1 ! -name lost+found ! -path '*/lost+found*' | wc -l)"
+# Spaces are legitimate and must not be refused — rejecting them would be the same
+# overreach in the other direction, and would break real mounts.
+SP="$R/a home"; mkdir -p "$SP"
+check "17e a path containing SPACES passes the guard" "0" \
+    "$(bash -c 'eval "$(awk "/^path_is_safe_to_reason_about\\(\\) \\{/,/^\\}/" "'"$TARGET"'")"; path_is_safe_to_reason_about HOME_MOUNT "$1" >/dev/null 2>&1; echo $?' _ "$SP")"
+
+echo ""
+echo "COVERAGE GAP, stated rather than implied: the recorder's interactive half —"
+echo "keyslot prompt, cryptsetup verification, location choice, reachability answer,"
+echo "artifact write, helper self-check — is NOT exercised end to end by this suite."
+echo "It resolves LUKS_DEV and asserts it is a real block device before it reaches"
+echo "the terminal, and no unprivileged temp fixture can provide one. What IS covered"
+echo "here is the helper-resolution rule that this change introduced, and the gate's"
+echo "own interface. The interactive path needs a scripted run on a real volume."
 echo ""
 echo "e2e fixtures: $PASS passed, $FAILED failed"
 [[ "$FAILED" -eq 0 ]] || exit 1

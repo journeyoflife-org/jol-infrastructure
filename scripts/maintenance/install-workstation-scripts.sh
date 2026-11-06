@@ -199,6 +199,37 @@ else
     done
 fi
 
+# --- verify the deployed trust chain, not only the deployed bytes -----------
+# sha256 parity proves the copy landed. It does not prove the installed tooling
+# can still find a gate it is allowed to trust: record-jolhome-custody.sh resolves
+# its helper at /usr/local/bin/jol-migrate-home.sh, so if that file is present but
+# does not answer --check-attestation, the recorder will refuse every attestation
+# on the host and the operator will only find out at the moment they need custody.
+# Catching that here costs one read-only subprocess at install time.
+if [[ "$DRY_RUN" != "1" ]]; then
+    HELPER="$BIN_DIR/jol-migrate-home.sh"
+    if [[ ! -f "$HELPER" ]]; then
+        say "FAIL : $HELPER absent — the custody recorder has nothing trustworthy to consult"
+        FAILED=1
+    else
+        HPROBE="$(bash "$HELPER" --check-attestation /dev/null 2>/dev/null)"; HRC=$?
+        if [[ "$HPROBE" == "EMPTY" && "$HRC" == "1" ]]; then
+            say "OK   : gate interface answered as documented (EMPTY/rc=1) on $HELPER"
+        else
+            say "FAIL : $HELPER answered '$HPROBE' (rc=$HRC), expected 'EMPTY' (rc=1)"
+            say "       the custody recorder will not accept it as a helper; re-install it"
+            FAILED=1
+        fi
+        # The resolver's own trust rule, re-checked from the installer's point of
+        # view: a helper the installer made group-writable would be rejected at
+        # runtime, so making it so is an installation failure, not a preference.
+        if [[ -n "$(find "$HELPER" -maxdepth 0 -perm /022 -print 2>/dev/null)" ]]; then
+            say "FAIL : $HELPER is group- or world-writable — the recorder will reject it"
+            FAILED=1
+        fi
+    fi
+fi
+
 echo
 if (( FAILED )); then
     say "=== NOT INSTALLED — see the FAIL lines above ==="

@@ -692,6 +692,19 @@ Each of these is checked by `jol-migrate-home.sh --preflight`, so none of them h
 remembered. They are listed here because the window is short and a surprise inside it is
 expensive.
 
+> **What the Phase 0 backup evidence does and does not prove, measured 2026-11-06.**
+> The snapshot `/mnt/jol-backup/jol-home-backup/home-20261106T093000Z` is listable,
+> holds 1,075,383 entries of which 936,290 are regular files, and `jol/.ssh` (13
+> entries) and `jol/secrets` (7 entries) are **present** — presence was checked by
+> name, their contents were not read, per Tier-1. Forty sampled small regular files
+> were read and hashed cleanly by uid 1000. **1,351 entries are NOT readable by uid
+> 1000** (concentrated in `jol/.cache` 1048 and `jol/snap` 260), so "the backup is
+> readable" is true of what was sampled and false as a universal statement.
+> **No restore drill has ever been performed on this host** — nothing has been
+> restored from this snapshot and byte-compared back. Reading files proves
+> readability; only a restore proves restorability, and that is an outstanding
+> action, not a completed one.
+
 | # | Precondition | Status | Who closes it |
 |---|---|---|---|
 | 1 | Recovery keyslot **verified to open the volume**, attested into custody, **and reachable when /home is not** | **OPEN** — no attestation exists; `/var/lib/jol-workstation` is `drwx------ root:root`, so an unprivileged run can only report UNVERIFIED. Since 2026-11-06 the gate also refuses an artifact without `reachable_without_home=yes`: after the cutover the passphrase is typed at a boot prompt with no `/home` mounted, so a secret whose only copy lives under `/home` is not a recovery path at all, and the old artifact would still have read PASS | owner: place the passphrase in Vaultwarden, then `sudo jol-record-custody.sh` and answer the reachability question |
@@ -707,6 +720,65 @@ Item 3 is also the only one that closes itself: `install-workstation-scripts.sh`
 prior installation to run, because it is read from this repo — one `sudo DRY_RUN=0` against
 the repo copy puts all six in place at their manifest modes, and its verify pass then
 compares each installed sha256 against the repo and fails on a mode mismatch.
+
+### 4.4b What the installed tooling is allowed to depend on (added 2026-11-06)
+
+The recorder used to default `GATE_SCRIPT` to
+`/opt/jol/repos/jol-infrastructure/scripts/maintenance/migrate-home-to-jolhome.sh` and
+`awk` the custody gate out of it. That path is owned by uid 1000 and edited by
+whichever session is working in the checkout, so the file deciding whether a
+custody attestation is valid was whatever that file said at the moment it was
+read. A gate read from a writable source is not a gate.
+
+The replacement is an **interface, not a path**. `migrate-home-to-jolhome.sh` is
+the single owner of `custody_verdict` and exposes it as:
+
+```
+jol-migrate-home.sh --check-attestation <artifact-path>
+    stdout : exactly one verdict token from the branch table
+    rc     : 0 PASS · 1 any other verdict · 2 the artifact could not be read
+```
+
+The recorder finds that helper in trust order — `$MIGRATE_HELPER`, then
+`/usr/local/bin/jol-migrate-home.sh`, then its own sibling in the same checkout —
+and accepts a candidate only after three checks: it is a regular readable file;
+its mode gives write access to nobody but its owner (`owner root` → no group or
+other write; `owner = me` → no other write); and it **actually answers the
+interface**, probed by asking it to judge `/dev/null` and requiring `EMPTY` with
+rc 1. The functional probe is the load-bearing check, because a file at the right
+path with the right mode that answers `PASS` to everything is exactly what a
+substituted helper looks like — fixture 15c covers precisely that.
+
+The ownership rule is deliberately not "no write bit outside owner root". The
+repo copy here is mode `664 jol:jol`: group-writable by its own owner on a
+single-operator workstation. A stricter rule rejects the legitimate review
+checkout, and a rule that cannot be satisfied gets disabled rather than obeyed.
+
+**Residual, stated:** the *same-checkout* fallback still exists so that review
+and fixtures work. On a deployed host the installed copy wins, and the recorder
+prints the provenance it chose (`override` / `installed` / `same-checkout`) and
+adds a NOTE when it fell back to a checkout. Running the recorder before
+`install-workstation-scripts.sh` has been run therefore reports which trust level
+was actually in force rather than silently using the weakest one.
+
+### 4.4c Verification added, and what still is not verified
+
+| control | what it proves | how |
+|---|---|---|
+| hard-link **equivalence groups** | not that link *counts* match but that the **same paths share an inode**. Four files, identical content, `nlink=2` everywhere on both sides, re-paired across the copy: the structure manifest compares byte-identical and cannot see it. Groups are keyed by inode *within* each side and the resulting **path sets** are compared | fixture 25, which reproduces that exact partition and asserts 4 differing rows on the crossed tree and 0 on a faithful `rsync -aHAXSX` |
+| `df` is read via `-P` | a long device or mount name cannot wrap the row and feed the continuation line back as data. The old `\| tail -1` form did exactly that, and an empty result made the reserved-block arithmetic report a healthy `0 MiB` | fixture 27 captures the argv the caller actually sends |
+| path characters | a newline in a mount point splits it into two entries in every line-oriented probe, so a nested mount could slip past the guard that exists to refuse it. Refused before anything is read or written. **Spaces are accepted** — they are handled correctly, and refusing them would be an overreach that breaks real mounts | fixtures 26 and e2e 17 |
+| post-install window | a failed `daemon-reload` after the rename is reported as `WARN` with the re-run instruction, the fstab on disk is proven installed, and the rollback backup is proven to exist. Exit status stays 0 **by design**: the file is already correct and the generator re-reads it at boot, so a non-zero exit would invite an operator to "fix" a file that needs no fixing | e2e 16 |
+
+**Not covered, and not claimed as covered:** the recorder's interactive half —
+keyslot prompt, `cryptsetup` verification against a real volume, location choice,
+reachability answer, artifact write — is not exercised end to end by any fixture.
+It resolves `LUKS_DEV` and asserts it is a real block device *before* it reaches
+the terminal, and no unprivileged temp fixture can provide one. That path needs
+one scripted run against the real volume, and until then it is an open item rather
+than a green tick. `reachable_without_home=yes` is separately an **operator
+attestation**, not a measurement: no code can verify where a human keeps a secret,
+and the proof of it is a drill that has not been performed.
 
 ### 4.5 Gate
 `df -h /home` shows the new volume; `ls -Z`/`stat` permissions match; the IDE starts; the agent starts;

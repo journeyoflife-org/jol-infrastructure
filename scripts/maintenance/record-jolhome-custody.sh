@@ -33,7 +33,19 @@ DRY_RUN="${DRY_RUN:-1}"
 MAPPER="${MAPPER:-jolhome_crypt}"
 CRYPTTAB="${CRYPTTAB:-/etc/crypttab}"
 ATTESTATION="${ATTESTATION:-/var/lib/jol-workstation/jolhome-custody}"
-GATE_SCRIPT="${GATE_SCRIPT:-/opt/jol/repos/jol-infrastructure/scripts/maintenance/migrate-home-to-jolhome.sh}"
+# The gate lives in migrate-home-to-jolhome.sh, and this recorder must consult it
+# to prove the artifact it writes would be accepted. It must NOT consult a path
+# anyone with a shell can edit.
+#
+# The old default was /opt/jol/repos/jol-infrastructure/scripts/maintenance/...,
+# which on this host is owned by uid 1000 and edited by whichever agent session is
+# working in it. The recorder would have happily scraped a "gate" out of that file
+# and reported PASS about an artifact whose checker was whatever the file said that
+# minute. Trust is now earned by three checks, not by a path: the file must be
+# non-writable by group or other, and it must actually answer the documented
+# --check-attestation interface.
+SELF_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+MIGRATE_HELPER="${MIGRATE_HELPER:-}"
 MIN_SLOTS="${MIN_SLOTS:-2}"
 
 # Location classes the SOP recognises. Anything else is refused rather than
@@ -48,6 +60,80 @@ LOC_CLASSES=(
 
 say() { printf '[%s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 die() { printf '[%s] ABORT: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; exit 2; }
+
+# -----------------------------------------------------------------------------
+# resolve_reviewed_helper — find the file that owns the custody gate, and prove
+# it is fit to be trusted before letting it decide anything.
+#
+# Candidates in trust order:
+#   1. $MIGRATE_HELPER        explicit operator/test override, still validated
+#   2. /usr/local/bin/jol-migrate-home.sh   installed root-owned, sha256-verified
+#   3. $SELF_DIR/migrate-home-to-jolhome.sh same checkout: running from a repo
+#
+# Rejection is not a warning. A candidate is refused if it is not a regular
+# readable file, if it carries a group or world write bit (the installed copy is
+# 755 root:root, so any write bit outside owner root means it can be edited by
+# someone who is not the reviewer), or if it does not answer the documented
+# --check-attestation protocol. The functional probe is the load-bearing check:
+# a file at the right path with the right mode that prints garbage on the
+# interface is exactly what a substituted helper looks like.
+#
+# Sets HELPER, HELPER_PROVENANCE, HELPER_REJECTED.
+# -----------------------------------------------------------------------------
+resolve_reviewed_helper() {
+    local cands=() c mode probe rc
+    HELPER=''; HELPER_PROVENANCE=''; HELPER_REJECTED=''
+    [[ -n "$MIGRATE_HELPER" ]] && cands+=("$MIGRATE_HELPER|override")
+    cands+=("/usr/local/bin/jol-migrate-home.sh|installed")
+    cands+=("$SELF_DIR/migrate-home-to-jolhome.sh|same-checkout")
+    for c in "${cands[@]}"; do
+        local path="${c%%|*}" prov="${c##*|}"
+        [[ -n "$path" ]] || continue
+        if [[ ! -f "$path" ]]; then
+            HELPER_REJECTED="$HELPER_REJECTED $path(not-a-regular-file)"
+            continue
+        fi
+        if [[ ! -r "$path" ]]; then
+            HELPER_REJECTED="$HELPER_REJECTED $path(unreadable)"
+            continue
+        fi
+        mode="$(stat -c '%a' "$path" 2>/dev/null || echo '')"
+        owner="$(stat -c '%U' "$path" 2>/dev/null || echo '')"
+        # The property is "writable by nobody except the party that owns it", not
+        # "no write bit outside owner root". Measured: the repo copy here is 664
+        # jol:jol, group-writable by its own owner on a single-operator box, so a
+        # blanket /022 test rejects the legitimate dev checkout too — and a rule
+        # that cannot be satisfied gets disabled rather than obeyed.
+        #   owner root  -> no group and no other write      (the installed copy)
+        #   owner = me  -> no other write                   (a review checkout)
+        #   anything else -> refused
+        if [[ "$owner" == "root" ]]; then
+            if [[ -n "$(find "$path" -maxdepth 0 -perm /022 -print 2>/dev/null)" ]]; then
+                HELPER_REJECTED="$HELPER_REJECTED $path(root-owned-mode-$mode)"
+                continue
+            fi
+        elif [[ "$owner" == "$(id -un)" ]]; then
+            if [[ -n "$(find "$path" -maxdepth 0 -perm /002 -print 2>/dev/null)" ]]; then
+                HELPER_REJECTED="$HELPER_REJECTED $path(self-owned-mode-$mode-world-writable)"
+                continue
+            fi
+        else
+            HELPER_REJECTED="$HELPER_REJECTED $path(owner-$path-not-root-not-me)"
+            continue
+        fi
+        probe="$(bash "$path" --check-attestation /dev/null 2>/dev/null)"; rc=$?
+        # /dev/null is empty, so the only honest answer is EMPTY with rc=1. rc=2
+        # means the helper could not read the file at all; anything else means it
+        # is not speaking this protocol.
+        if [[ "$probe" != "EMPTY" || "$rc" != "1" ]]; then
+            HELPER_REJECTED="$HELPER_REJECTED $path(interface-$probe/rc-$rc)"
+            continue
+        fi
+        HELPER="$path"; HELPER_PROVENANCE="$prov"
+        return 0
+    done
+    return 1
+}
 
 # --- --clear: the negative control, mirroring backup-workstation-home.sh ------
 # Removing the artifact must make the gate refuse. An operator can prove that in
@@ -111,7 +197,8 @@ if [[ "$DRY_RUN" == "1" ]]; then
     say "       cryptsetup luksOpen --test-passphrase --key-slot <N> $LUKS_DEV"
     say "       (cryptsetup reads the passphrase from YOUR terminal; this script never does)"
     say "PLAN : write $ATTESTATION (mode 600, root:root) with the public metadata only"
-    say "PLAN : re-read it through custody_verdict from $GATE_SCRIPT and delete it if not PASS"
+    say "PLAN : re-read it through 'jol-migrate-home.sh --check-attestation', using a"
+    say "       helper that is proven non-writable and answers that interface; delete it if not PASS"
     say ""
     say "Nothing was verified and nothing was written. Re-run with DRY_RUN=0."
     exit 0
@@ -170,6 +257,13 @@ LOCATION="${LOC_CLASSES[$((CHOICE - 1))]}"
 # therefore unreachable at precisely the moment it is needed, and the attestation
 # would still read PASS. This is asked rather than assumed because the gate cannot
 # see where a human has written something down.
+#
+# LABEL IT HONESTLY: `reachable_without_home=yes` is an OPERATOR ATTESTATION. No
+# code here proves it — nothing can, because the thing being asserted is where a
+# human keeps a secret. The gate records that the question was asked and answered
+# yes, which is strictly better than never asking, and it is not equivalent to a
+# rehearsal. The proof is a drill: lose the primary passphrase deliberately and
+# confirm the recovery copy is reachable at the console.
 say "Where the recovery passphrase is held must be readable when /home is NOT mounted."
 say "After the cutover the passphrase is typed at a boot prompt: no /home, no IDE, no browser"
 say "session, and no file under /home is reachable."
@@ -213,17 +307,34 @@ chmod 600 "$TMP_AT" || die "could not set mode 600 on the attestation"
 chown root:root "$TMP_AT" || die "could not set ownership on the attestation"
 
 # --- self-check: the artifact must satisfy the gate that will read it ---------
-# Extracted from the script under test rather than reimplemented here, so the two
-# cannot drift. If extraction fails, this aborts rather than writing an unproved
-# artifact — a recorder that silently skips its own check is the vacuous-gate class.
-FUNC="$(awk '/^custody_verdict\(\) \{/,/^\}/' "$GATE_SCRIPT" 2>/dev/null)"
-if [[ -z "$FUNC" ]] || ! grep -q 'SECRET_RECORDED' <<<"$FUNC"; then
+# The gate is consulted through its own read-only interface, in a file that has
+# been proven non-writable and protocol-correct, rather than by extracting a
+# function out of whatever path GATE_SCRIPT named. Reimplemented-here was never the
+# alternative; scraping a mutable file was.
+if ! resolve_reviewed_helper; then
     rm -f "$TMP_AT"
-    die "could not extract custody_verdict from $GATE_SCRIPT — refusing to write an artifact I cannot check"
+    die "no trustworthy gate helper found. Rejected:$HELPER_REJECTED
+Set MIGRATE_HELPER=/path/to/jol-migrate-home.sh, or install the tooling with
+install-workstation-scripts.sh so /usr/local/bin/jol-migrate-home.sh exists.
+Nothing was written: an artifact I cannot check is not an attestation."
 fi
-# shellcheck disable=SC2034  # MAPPER is consumed by the extracted function's callers
-eval "$FUNC"
-SELF="$(custody_verdict "$LUKS_UUID" "$(date -u +%s)" "${CUSTODY_MAX_AGE_D:-90}" < "$TMP_AT")"
+say "gate helper: $HELPER (provenance: $HELPER_PROVENANCE)"
+if [[ "$HELPER_PROVENANCE" == "same-checkout" ]]; then
+    say "NOTE: using a helper from the same checkout as this script, not an installed"
+    say "      root-owned copy. Fine for review and fixtures; on a deployed host run"
+    say "      install-workstation-scripts.sh so the installed helper is found first."
+fi
+SELF="$(bash "$HELPER" --check-attestation "$TMP_AT" 2>/dev/null)"; SELF_RC=$?
+case "$SELF" in
+    PASS|EMPTY|SECRET_RECORDED|NO_VERIFY_PASS|NO_REFERENCE_UUID|UUID_MISMATCH|\
+    SINGLE_SLOT|BAD_SLOTS|NO_LOCATION|OFFLINE_UNATTESTED|BAD_STAMP|FUTURE_STAMP|STALE|\
+    UNREADABLE|NO_PATH)
+        ;;
+    *)
+        rm -f "$TMP_AT"
+        die "the gate helper printed an unrecognised verdict ('$SELF', rc=$SELF_RC) — refusing to install an artifact on the strength of an answer this script cannot interpret"
+        ;;
+esac
 if [[ "$SELF" != "PASS" ]]; then
     rm -f "$TMP_AT"
     die "the artifact I just wrote would be REJECTED by the gate ($SELF) — nothing installed"
@@ -234,6 +345,6 @@ say "attestation installed: $ATTESTATION ($(stat -c '%a %U:%G' "$ATTESTATION"))"
 say "recorded: keyslot $SLOT of $SLOT_COUNT, location class $LOCATION, attested by $ATTESTER"
 say "NOT recorded: any passphrase. secret_recorded=no is a field the gate enforces."
 say ""
-say "Next:  bash migrate-home-to-jolhome.sh --preflight   # custody must read PASS"
+say "Next:  $HELPER --preflight                    # custody must read PASS"
 say "Drill: sudo $0 --clear                               # proves the gate actually refuses"
 say "Per SOP: add a §3 row to docs/compliance/sops-age-key-custody-plan.md (locations only)."

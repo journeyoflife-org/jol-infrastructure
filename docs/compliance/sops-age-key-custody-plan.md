@@ -55,7 +55,7 @@ introduced a secret whose loss now destroys data rather than an empty container.
 
 | Secret | Held where (class only) | Verified to open the volume? | Custodian | Status |
 |---|---|---|---|---|
-| LUKS recovery passphrase, volume `jolhome` (header UUID `4fc2ae29-3dd3-43c7-b43b-325ba9ed2690`, slot created 2026-11-05T14:17:39Z) | to be placed in Vaultwarden `SOPS-Custody` (the same folder the 2026-08-27 closure used for LUKS passphrases) | **NO — never tested.** Two keyslots exist; no evidence the second one opens the volume. Since 2026-11-06 the gate additionally requires the secret to be **readable with `/home` unmounted** | owner | ⚠ **PENDING — blocks Phase 2** |
+| LUKS recovery passphrase, volume `jolhome` (header UUID `4fc2ae29-3dd3-43c7-b43b-325ba9ed2690`, slot created 2026-11-05T14:17:39Z) | to be placed in Vaultwarden `SOPS-Custody` (the same folder the 2026-08-27 closure used for LUKS passphrases) | **Never tested — and that claim is grounded, not inferred.** The recorder that performs the test was not installed on this host as of 2026-11-06 (`/usr/local/bin/jol-record-custody.sh` measured absent), so no verification could have run. Two keyslots exist; no evidence the second one opens the volume. The artifact itself remains **UNVERIFIED from an unprivileged view** — `/var/lib/jol-workstation` is `700 root:root`, so whether a file exists inside it is not observable at uid 1000, and absence must never be concluded from a permission denial. Since 2026-11-06 the gate additionally requires the secret to be **readable with `/home` unmounted** | owner | ⚠ **PENDING — blocks Phase 2** |
 
 The 2026-08-27 custody closure below covers the age identities and the LUKS
 passphrases that existed then. This volume did not exist then, so it is **not**
@@ -69,6 +69,15 @@ fiction. `scripts/maintenance/record-jolhome-custody.sh` exists to make that
 distinction a measurement: it has cryptsetup verify the slot on the operator's own
 terminal (the script never sees the passphrase) and writes an attestation that
 `migrate-home-to-jolhome.sh` refuses the cutover without.
+
+> **What `reachable_without_home=yes` actually is: an operator ATTESTATION, not an
+> automated proof.** Nothing in the code can verify it, because the thing being
+> asserted is where a human keeps a secret. The gate records that the question was
+> asked and answered yes, which is strictly better than never asking — and it is
+> not equivalent to a rehearsal. The proof is a drill: deliberately lose access to
+> the primary passphrase and confirm the recovery copy is reachable at the console.
+> Until such a drill is recorded, this row is a declaration, and §4 is the table
+> where declarations are supposed to be replaced by rehearsals.
 
 A **second** question became mandatory on 2026-11-06, and the recorder now asks it:
 is the secret readable when `/home` is not? After the cutover the passphrase is
