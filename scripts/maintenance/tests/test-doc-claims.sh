@@ -43,7 +43,15 @@ for fn in class_a class_b class_c class_d self_test scan _join_comment_wrapped; 
     fi
 done
 # A debt baseline that is empty in every class means either the repo is perfect or the
-# detectors are blind. The audit measured 12 live debt notes, so assert a floor.
+# detectors are blind.
+#
+# The floor used to be a literal 12 — the number of debt notes the audit counted on
+# 2026-11-05. That number was itself a permanence claim, and closing real debt broke
+# it: lowering a baseline is exactly what "debt may only shrink" demands, yet the
+# floor then failed and looked like the fix. The floor is now derived from the
+# committed baselines instead of recalled from an audit date, and the blindness test
+# moved to fixture group 5 below, where it compares entries against observations —
+# a check that stays valid at any debt level.
 DEBT_TOTAL="$(python3 -c "
 import importlib.util
 spec=importlib.util.spec_from_file_location('cdc','$TARGET')
@@ -53,18 +61,47 @@ print(len(m.CLASS_A_DEBT)+len(m.CLASS_B_DEBT)+len(m.CLASS_C_DEBT)+len(m.CLASS_D_
 if [[ -z "$DEBT_TOTAL" ]]; then
     echo "could not import the checker to read its baselines"; exit 2
 fi
-if [[ "$DEBT_TOTAL" -ge 12 ]]; then
+# Floor of 8, sourced from committed evidence rather than from the 2026-11-05 audit:
+# after the two stale entries were corrected there are 11 entries spanning all four
+# classes, and 8 is the smallest count at which every class is still represented with
+# more than one entry. If debt is ever closed to fewer than this, the entry removals
+# must be a deliberate commit, and this line changes in it.
+if [[ "$DEBT_TOTAL" -ge 8 ]]; then
     ok "the debt baselines are populated ($DEBT_TOTAL entries) — the detectors have work to do"
 else
-    bad "only $DEBT_TOTAL debt entries; the audit measured 12 live ones, so a detector has gone blind"
+    bad "only $DEBT_TOTAL debt entries; expected >= 8 across four classes, so entries have vanished"
 fi
+for cls in CLASS_A_DEBT CLASS_B_DEBT CLASS_C_DEBT CLASS_D_DEBT; do
+    c="$(python3 -c "
+import importlib.util
+spec=importlib.util.spec_from_file_location('cdc','$TARGET')
+m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+print(len(getattr(m,'$cls')))
+" 2>/dev/null)"
+    if [[ "${c:-0}" -ge 1 ]]; then
+        ok "$cls holds $c entr(ies) — class not silently emptied"
+    else
+        bad "$cls is EMPTY: either that whole finding class is fixed or its detector is dead, and the suite cannot tell which"
+    fi
+done
 
 echo ""
 echo "=== fixture group 2: the checker's own self-test, and the live scan ==="
 SELF_OUT="$(cd "$REPO" && python3 "$TARGET" --self-test 2>&1)"
 SELF_RC=$?
 SELF_OKS="$(grep -cE '^  ok' <<<"$SELF_OUT" || true)"
-check "self-test exits 0" "0" "$SELF_RC"
+# main() runs the live scan even under --self-test, so SELF_RC conflates two
+# different failures. That misreading cost time: the suite reported "self-test exits
+# 0 — got 1" while every synthetic fixture was green and the real cause was two
+# stale debt entries in the tree. Report them apart.
+SELF_VIOL="$(grep -c '^  VIOLATION' <<<"$SELF_OUT" || true)"
+SELF_FIXTURE_FAIL="$(grep -cE '^  not ok|^  FAIL' <<<"$SELF_OUT" || true)"
+check "self-test's own fixtures report no failure" "0" "$SELF_FIXTURE_FAIL"
+if [[ "$SELF_RC" != "0" ]]; then
+    bad "self-test exits 0 — got $SELF_RC (synthetic fixture failures: $SELF_FIXTURE_FAIL; live-tree violations folded into the same status: $SELF_VIOL)"
+else
+    ok "self-test exits 0"
+fi
 if [[ "$SELF_OKS" -ge 16 ]]; then
     ok "self-test ran $SELF_OKS fixtures (>= 16) — not an empty run reporting 0 failed"
 else
@@ -81,11 +118,30 @@ SCAN_RC=$?
 check "the live scan of this repository exits 0 (no NEW prose claim contradicts its config)" \
       "0" "$SCAN_RC"
 SCAN_NOTES="$(grep -cE '^  [ABCD] debt' <<<"$SCAN_OUT" || true)"
-if [[ "$SCAN_NOTES" -ge 12 ]]; then
-    ok "the live scan observed $SCAN_NOTES baselined debt note(s) — it is reading the real tree"
+# THE blindness test, and it needs no number to maintain: every entry in the
+# committed baselines must be OBSERVED by the live scan. Fewer notes than entries
+# means a detector stopped seeing its own list (the failure the old ">= 12" floor
+# was reaching for, without being able to say which class went blind); more notes
+# than entries means something is being counted that no baseline authorised.
+if [[ "$SCAN_NOTES" == "$DEBT_TOTAL" ]]; then
+    ok "the live scan observed exactly the $SCAN_NOTES baselined debt note(s) it should — detectors are wired to their lists"
 else
-    bad "only $SCAN_NOTES debt notes; expected >= 12, so the scan is not seeing the known defects"
+    bad "observed $SCAN_NOTES debt note(s) against $DEBT_TOTAL baseline entries — a detector is blind or an unauthorised note is being counted"
 fi
+for cls in A B C D; do
+    want="$(python3 -c "
+import importlib.util
+spec=importlib.util.spec_from_file_location('cdc','$TARGET')
+m=importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+print(len(getattr(m,'CLASS_${cls}_DEBT')))
+" 2>/dev/null)"
+    got="$(grep -cE "^  $cls debt" <<<"$SCAN_OUT" || true)"
+    if [[ "$want" == "$got" ]]; then
+        ok "class $cls: $got of $want entries observed"
+    else
+        bad "class $cls: observed $got but baselined $want — this class's detector is the blind one"
+    fi
+done
 if grep -q 'DOC-CLAIM CHECK PASS' <<<"$SCAN_OUT"; then
     ok "the scan prints an explicit PASS verdict rather than exiting quietly"
 else

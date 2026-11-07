@@ -636,62 +636,166 @@ check "14f no repository path appears anywhere in its output" "0" \
 check "14g no executable default in the installed file points into a checkout" "0" \
     "$(grep -cE '^[A-Z_]+=\\$\\{[A-Z_]+:-/opt/jol/repos' "$DEP/bin/jol-migrate-home.sh")"
 
-echo "=== e2e 15: the recorder's gate helper is validated, not trusted by path ==="
-# resolve_reviewed_helper is the fix. Driving it against fabricated candidate sets
-# is the only way to see the trust rules, because the recorder's own mutating path
-# stops earlier: it asserts LUKS_DEV is a real block device before it reaches the
-# terminal prompt, so nothing short of a genuine LUKS volume gets further. That
-# limit is recorded as a coverage gap at the bottom of this file, not papered over.
+echo "=== e2e 15: an untrusted gate helper is refused WITHOUT BEING RUN ==="
+# The old scenario here drove a MIGRATE_HELPER override and asserted which
+# provenance had been chosen. That knob is gone, and what replaced it is a
+# stronger claim: not "we picked the better candidate" but "we never executed the
+# untrusted one".
+#
+# Stdout cannot prove that. A helper's answer exists only after it has run, and
+# running it is what a substituted file is for. So each substitution case plants a
+# TRIPWIRE: the candidate's first command creates a sentinel file, and only then
+# does it behave perfectly. If the sentinel appears, execution happened no matter
+# what the verdict line says afterwards.
 REC_SRC="$HERE/../record-jolhome-custody.sh"
-RRH="$(awk '/^resolve_reviewed_helper\(\) \{/,/^\}/' "$REC_SRC")"
-if [[ -z "$RRH" ]] || ! grep -q 'check-attestation' <<<"$RRH"; then
-    bad "could not extract resolve_reviewed_helper from $REC_SRC — the fix is not present"; RC=2
-else
-    ok "resolve_reviewed_helper extracted and names the interface it probes"
-fi
-# shellcheck disable=SC2034
-SELF_DIR="$DEP"; MIGRATE_HELPER=""
-RRH_DIR="$R/helper"; mkdir -p "$RRH_DIR/installed"
-# A helper that genuinely answers the protocol.
-cp "$TARGET" "$RRH_DIR/installed/jol-migrate-home.sh"; chmod 755 "$RRH_DIR/installed/jol-migrate-home.sh"
-try_helper() { # try_helper <path> -> "verdict|provenance|rejected"
-    local p="$1"
-    # MIGRATE_HELPER is read by the eval'd resolver below, not by this file, so the
-    # linter sees an unused assignment. The assertions that follow only pass if the
-    # value was in fact consumed. (Directive must be the LAST comment line: a line
-    # that merely starts with the word shellcheck is itself parsed as a directive,
-    # which is how this fixture broke the parser one revision ago.)
-    # shellcheck disable=SC2034
-    ( MIGRATE_HELPER="$p"; unset -f resolve_reviewed_helper 2>/dev/null
-      eval "$(printf '%s\n' "$RRH")"
-      if resolve_reviewed_helper; then printf 'ACCEPTED|%s|%s\n' "$HELPER_PROVENANCE" "$HELPER_REJECTED"
-      else printf 'REFUSED|%s|%s\n' "$HELPER_PROVENANCE" "$HELPER_REJECTED"; fi ) 2>/dev/null
+RSRC="$(awk '/^trust_verdict\(\) \{/,/^\}/' "$REC_SRC")"
+ASRC="$(awk '/^ancestors_trusted\(\) \{/,/^\}/' "$REC_SRC")"
+VSRC="$(awk '/^resolve_reviewed_helper\(\) \{/,/^\}/' "$REC_SRC")"
+for _fn in trust_verdict ancestors_trusted resolve_reviewed_helper; do
+    case "$_fn" in
+        trust_verdict)           _body="$RSRC" ;;
+        ancestors_trusted)       _body="$ASRC" ;;
+        resolve_reviewed_helper) _body="$VSRC" ;;
+    esac
+    if [[ -z "$_body" ]]; then
+        bad "could not extract $_fn from $REC_SRC — the fix is not present"
+    else
+        ok "extracted $_fn from the recorder under test, not copied into this file"
+    fi
+done
+# The digest is READ from the recorder rather than duplicated here, so raising the
+# pin in production cannot leave this suite quietly asserting a stale value.
+PIN="$(grep -oE "^CUSTODY_HELPER_SHA256='[0-9a-f]{64}'" "$REC_SRC" | cut -d"'" -f2)"
+check "15a the recorder pins a full 64-hex digest" "64" "${#PIN}"
+
+SH="$R/seam"; mkdir -p "$SH/bin"; chmod 700 "$SH/bin"
+SEAM_EVAL="$SH/eval.sh"
+cat > "$SEAM_EVAL" <<SEAM_EOF
+set -uo pipefail
+# The host stubs are inherited as exported functions, and one of them is fatal
+# here: the e2e harness's id stub answers 0, which would drive the resolver down
+# its PRIVILEGED branch and make the dev seam unsatisfiable for a reason that has
+# nothing to do with the code under test. Trust facts must be gathered from the
+# real environment, so the stubs are dropped in this subshell.
+unset -f id stat find df chown systemctl 2>/dev/null || true
+$RSRC
+$ASRC
+$VSRC
+CUSTODY_HELPER_NAME='jol-migrate-home.sh'
+CUSTODY_HELPER_SHA256='$PIN'
+CUSTODY_HELPER_ROOT='$SH/bin'
+resolve_reviewed_helper
+printf 'rc=%s|prov=%s|rej=%s\n' "\$?" "\${HELPER_PROVENANCE:-none}" "\${HELPER_REJECTED:-none}"
+SEAM_EOF
+
+# shellcheck disable=SC2016  # the tripwire line below is written INTO the candidate
+# stage <source> <mode> [plain]
+#   default: wrap the source so its FIRST act is to touch the sentinel, then answer
+#   the interface correctly, then delegate. A perfect-looking helper with the wrong
+#   bytes is exactly the attack the digest rule exists for.
+stage() {
+    rm -f "$SH/EXECUTED" "$SH/bin/jol-migrate-home.sh"
+    if [[ "${3:-trip}" == "trip" ]]; then
+        {
+            printf '#!/usr/bin/env bash\n'
+            printf 'touch "%s"\n' "$SH/EXECUTED"
+            printf 'if [[ "${1:-}" == "--check-attestation" ]]; then printf "EMPTY\\n"; exit 1; fi\n'
+            printf 'exec bash "%s" "$@"\n' "$1"
+        } > "$SH/bin/jol-migrate-home.sh"
+    else
+        cp "$1" "$SH/bin/jol-migrate-home.sh"
+    fi
+    chmod "${2:-755}" "$SH/bin/jol-migrate-home.sh"
 }
-check "15a an override helper that answers the protocol is ACCEPTED" "ACCEPTED|override" \
-    "$(try_helper "$RRH_DIR/installed/jol-migrate-home.sh" | cut -d'|' -f1,2)"
-chmod 757 "$RRH_DIR/installed/jol-migrate-home.sh"
-check "15b …and the SAME file, world-writable, is REFUSED even though it still answers correctly" "REFUSED" \
-    "$(try_helper "$RRH_DIR/installed/jol-migrate-home.sh" | cut -d'|' -f1)"
-chmod 755 "$RRH_DIR/installed/jol-migrate-home.sh"
-printf '#!/usr/bin/env bash\nprintf "PASS\\n"\n' > "$RRH_DIR/always-pass.sh"; chmod 755 "$RRH_DIR/always-pass.sh"
-check "15c a 755 file at a plausible path that prints PASS to everything is REFUSED" "REFUSED" \
-    "$(try_helper "$RRH_DIR/always-pass.sh" | cut -d'|' -f1)"
-contains "15d …and the rejection records that the interface did not match" "interface-" \
-    "$(try_helper "$RRH_DIR/always-pass.sh")"
-: > "$RRH_DIR/nope"
-check "15e an empty file is REFUSED" "REFUSED" "$(try_helper "$RRH_DIR/nope" | cut -d'|' -f1)"
-check "15f a directory is REFUSED, not read" "REFUSED" "$(try_helper "$RRH_DIR" | cut -d'|' -f1)"
-check "15g a nonexistent path is REFUSED and named in the rejection list" "not-a-regular-file" \
-    "$(try_helper "$RRH_DIR/absent" | cut -d'|' -f3 | grep -o 'not-a-regular-file' | head -1)"
-# The property the whole change exists for: the shared checkout must not be able to
-# supply the gate when it is group- or world-writable, because it is.
-chmod 664 "$RRH_DIR/installed/jol-migrate-home.sh"; chown "$USER" "$RRH_DIR/installed/jol-migrate-home.sh"
-check "15h owner=self with 664 is ACCEPTED (this host's repo mode; the rule is 'not writable by others')" \
-    "ACCEPTED" "$(try_helper "$RRH_DIR/installed/jol-migrate-home.sh" | cut -d'|' -f1)"
-chmod 666 "$RRH_DIR/installed/jol-migrate-home.sh"
-check "15i …but the same file at 666 is REFUSED" "REFUSED" \
-    "$(try_helper "$RRH_DIR/installed/jol-migrate-home.sh" | cut -d'|' -f1)"
-chmod 755 "$RRH_DIR/installed/jol-migrate-home.sh"
+ran() { [[ -e "$SH/EXECUTED" ]] && echo EXECUTED || echo NOT_EXECUTED; }
+seam() { bash "$SEAM_EVAL" 2>&1 | tail -1; }
+
+# 15b/15c — the reviewed content, correct mode. Accepted, AND it must have been
+# executed to answer: acceptance that never ran anything would be its own blind spot.
+stage "$TARGET" 755 plain
+check "15b reviewed content at the seam is ACCEPTED" "rc=0|prov=dev-seam-pinned" "$(seam | cut -d'|' -f1,2)"
+# 15d — THE attack. Right path, right mode, correct EMPTY answer, wrong content.
+# shellcheck disable=SC2016  # ${1:-} below is written INTO the fixture script, not expanded here
+{
+    printf '#!/usr/bin/env bash\n'
+    printf 'touch "%s"\n' "$SH/EXECUTED"
+    printf 'if [[ "${1:-}" == "--check-attestation" ]]; then printf "EMPTY\\n"; exit 1; fi\n'
+    printf 'printf "PASS\\n"\n'
+} > "$SH/sub.sh"
+rm -f "$SH/EXECUTED"; cp "$SH/sub.sh" "$SH/bin/jol-migrate-home.sh"; chmod 755 "$SH/bin/jol-migrate-home.sh"
+check "15d a 755 helper at the right path answering EMPTY correctly is still REFUSED when its bytes are not the reviewed ones" "rc=1" "$(seam | cut -d'|' -f1)"
+check "15e …and it was refused BEFORE execution — the tripwire never fired" "NOT_EXECUTED" "$(ran)"
+check "15f …naming a digest mismatch rather than a generic failure" "digest-" "$(seam | grep -o 'digest-' | head -1)"
+
+stage "$TARGET" 755 plain
+check "15g the reviewed content is accepted (control for 15d: only the bytes differed)" "rc=0" "$(seam | cut -d'|' -f1)"
+# ALIVE CHECK: a candidate whose content IS the pinned one must be executed.
+stage "$TARGET" 755 trip
+PIN_TRIP="$(sha256sum "$SH/bin/jol-migrate-home.sh" | cut -d' ' -f1)"
+sed "s/^CUSTODY_HELPER_SHA256=.*/CUSTODY_HELPER_SHA256='$PIN_TRIP'/" "$SEAM_EVAL" > "$SH/eval-pinned-trip.sh"
+rm -f "$SH/EXECUTED"
+check "15g2 with the tripwire content itself pinned, the resolver accepts it" "rc=0" "$(bash "$SH/eval-pinned-trip.sh" 2>&1 | tail -1 | cut -d'|' -f1)"
+check "15g3 PROBE ALIVE: and it executed, so 'NOT_EXECUTED' above means refused-before-exec, not 'never ran'" "EXECUTED" "$(ran)"
+
+# 15h/15i — writability is decided before content, so nothing is hashed or run.
+stage "$TARGET" 757 plain
+check "15h world-writable reviewed content is REFUSED" "rc=1" "$(seam | cut -d'|' -f1)"
+check "15i …on a writability reason, not a digest one" "mode-" "$(seam | grep -o 'mode-' | head -1)"
+chmod 775 "$SH/bin/jol-migrate-home.sh"
+check "15j group-writable is REFUSED too — the test is /022, not /002" "rc=1" "$(seam | cut -d'|' -f1)"
+chmod 754 "$SH/bin/jol-migrate-home.sh"
+check "15k mode 754 is ACCEPTED: the rule is writability, not world-execute" "rc=0" "$(seam | cut -d'|' -f1)"
+
+# 15l/15m — symlink at the helper path. The target is the real helper, so a
+# design that followed links would have accepted a pointer it never vetted.
+rm -f "$SH/bin/jol-migrate-home.sh" "$SH/real-target"
+cp "$TARGET" "$SH/real-target"; chmod 755 "$SH/real-target"
+ln -s "$SH/real-target" "$SH/bin/jol-migrate-home.sh"
+check "15l a symlink at the helper path is REFUSED" "symlink" "$(seam | grep -o 'symlink' | head -1)"
+check "15m …and the link target is never executed" "$( [[ ! -e "$SH/EXECUTED" ]] && echo NOT_EXECUTED )" "$(ran)"
+
+# 15n/15o — the holding directory. Replace-by-rename needs write on the DIRECTORY
+# and none on the file, so a writable parent voids every property the file has.
+rm -f "$SH/bin/jol-migrate-home.sh"; cp "$TARGET" "$SH/bin/jol-migrate-home.sh"; chmod 755 "$SH/bin/jol-migrate-home.sh"
+chmod 702 "$SH/bin"
+check "15n a world-writable parent voids a perfect file" "ancestor" "$(seam | grep -o 'ancestor' | head -1)"
+chmod 700 "$SH/bin"
+check "15o …and restoring the parent restores acceptance" "rc=0" "$(seam | cut -d'|' -f1)"
+
+# 15p — absence is a hard stop, not an invitation to try something less trusted.
+rm -f "$SH/bin/jol-migrate-home.sh"
+check "15p an absent helper is REFUSED with no second candidate tried" "not-regular" "$(seam | grep -o 'not-regular' | head -1)"
+
+# 15q–15u — structural: the fallback must not merely be unreached, it must be gone.
+# A removed behaviour that is still in the file is a switch waiting to be turned on.
+check "15q no checkout-fallback provenance remains in the recorder" "0" "$(grep -c 'same-checkout' "$REC_SRC" || true)"
+check "15r no MIGRATE_HELPER knob remains" "0" "$(grep -c 'MIGRATE_HELPER' "$REC_SRC" || true)"
+check "15s no candidate list remains — one path is computed, not iterated" "0" \
+    "$(awk '/^resolve_reviewed_helper\(\) \{/,/^\}/' "$REC_SRC" | grep -c 'cands' || true)"
+check "15t the SELF_DIR discovery that powered the fallback is gone" "0" "$(grep -c 'SELF_DIR=' "$REC_SRC" || true)"
+check "15u a privileged CUSTODY_HELPER_ROOT override is refused by name" "1" \
+    "$(awk '/^resolve_reviewed_helper\(\) \{/,/^\}/' "$REC_SRC" | grep -c 'privileged-root-override' || true)"
+
+# 15v–15ac — the pure decision table. Order IS the security property, and a table
+# is the only cheap way to show that an earlier bad fact suppresses a later good
+# one; each row varies a single fact against an otherwise-perfect set.
+# The table is PURE, so it is fed literal uids. Asking `id -u` here was my own bug:
+# this harness exports an `id` stub that answers 0, so "ME" became root, the
+# wrong-owner row silently became a right-owner row, and it reported TRUSTED while
+# the code was fine. A fixture whose input comes from the thing it stubs is testing
+# the stub, not the decision.
+D64A="$(printf 'a%.0s' {1..64})"; D64B="$(printf 'b%.0s' {1..64})"
+OWN=1000; OTHER=0
+tv() { bash -c "$RSRC
+trust_verdict \"\$@\"" _ "$@"; }
+check "15v all-good facts give TRUSTED" "TRUSTED" "$(tv no yes yes "$OWN" "$OWN" no yes "$D64A" "$D64A")"
+check "15w a symlink outranks even a matching digest" "SYMLINK" "$(tv yes yes yes "$OWN" "$OWN" no yes "$D64A" "$D64A")"
+check "15x a wrong owner outranks a matching digest" "OWNER_NOT_WANTED" "$(tv no yes yes "$OTHER" "$OWN" no yes "$D64A" "$D64A")"
+check "15y writability outranks a matching digest" "WRITABLE_BY_OTHERS" "$(tv no yes yes "$OWN" "$OWN" yes yes "$D64A" "$D64A")"
+check "15z untrusted ancestors outrank a matching digest" "PARENTS_UNTRUSTED" "$(tv no yes yes "$OWN" "$OWN" no no "$D64A" "$D64A")"
+check "15aa an unreadable helper is refused, not hashed as empty" "UNREADABLE" "$(tv no yes no "$OWN" "$OWN" no yes "$D64A" "$D64A")"
+check "15ab a mismatched digest is the last refusal before execution" "DIGEST_MISMATCH" "$(tv no yes yes "$OWN" "$OWN" no yes "$D64A" "$D64B")"
+check "15ac a FAILED hash (empty digest) is never treated as a match against an empty pin" "DIGEST_MISMATCH" "$(tv no yes yes "$OWN" "$OWN" no yes "" "")"
 
 echo "=== e2e 16: the window AFTER the fstab swap ==="
 # daemon-reload is the first step that can fail once the new fstab is in place.
@@ -759,14 +863,153 @@ SP="$R/a home"; mkdir -p "$SP"
 check "17e a path containing SPACES passes the guard" "0" \
     "$(bash -c 'eval "$(awk "/^path_is_safe_to_reason_about\\(\\) \\{/,/^\\}/" "'"$TARGET"'")"; path_is_safe_to_reason_about HOME_MOUNT "$1" >/dev/null 2>&1; echo $?' _ "$SP")"
 
+echo "=== e2e 18: can installation leave a PARTIAL update? measured, not assumed ==="
+# The plan says yes. A plan that says "re-run fixes it" without having watched a
+# partial happen is a guess, so this drives the real installer against a temp
+# BIN_DIR with one refused source and then reads the directory.
+#
+# Two facts this scenario had to be rewritten around, both found by measurement:
+#
+#  * The installer's SOURCE tree is wherever the installer file itself lives
+#    (REPO_DIR is derived from "$0"), not from BIN_DIR. A first draft copied the six
+#    targets into a scratch repo, left the installer where it was, and so silently
+#    exercised the durability clone instead — it installed the clone's files and
+#    refused this session's uncommitted recorder. To drive a scratch tree the
+#    installer has to live in it too.
+#  * The target loop does not stop at a refusal; it CONTINUES. So a partial install
+#    is not "everything up to the bad file" but "everything except the bad file",
+#    which is a different and worse shape: the recorder can land while the helper it
+#    executes does not. The gate-interface verification added this session is what
+#    catches exactly that, and scenario 18e-18h tests the catch rather than the
+#    accident.
+#
+# Only `install` is stubbed, because an unprivileged fixture cannot chown to root.
+# `id` is already stubbed by this harness and exported, which is what lets the
+# installer's own uid 0 guard pass here.
+IP="$R/inst"; MK="$IP/repo"
+mkdir -p "$IP/bin" "$MK/scripts/maintenance"
+install() {
+    local -a a=("$@")
+    local dst="${a[-1]}" src="${a[-2]}" mode="" i
+    for ((i = 0; i < ${#a[@]}; i++)); do
+        [[ "${a[i]}" == "-m" ]] && mode="${a[i+1]}"
+    done
+    cp -- "$src" "$dst" || return 1
+    [[ -n "$mode" ]] && chmod "$mode" "$dst"
+    return 0
+}
+export -f install
+
+# The installer AND its six targets go into one throwaway git repo. A loop, not a
+# brace list: a backslash-newline inside {a,b,c} leaves the backslash in the word.
+for _f in install-workstation-scripts.sh fix-jol-backup-mount.sh backup-workstation-home.sh \
+          provision-jolhome-disk.sh migrate-home-to-jolhome.sh record-jolhome-custody.sh \
+          benchmark-jolhome-writes.sh; do
+    cp "$HERE/../$_f" "$MK/scripts/maintenance/$_f"
+done
+( cd "$MK" && git init -q . && git config user.email t@t && git config user.name t \
+  && git add -A && git commit -qm baseline ) >/dev/null 2>&1
+check "18a PROBE ALIVE: the scratch repo has a committed tree to compare against" "0" \
+    "$( cd "$MK" && git rev-parse -q --verify HEAD:scripts/maintenance/migrate-home-to-jolhome.sh >/dev/null; echo $?)"
+
+# Dirty ONLY the gate helper, and run the scratch repo's own installer.
+printf '\n# uncommitted draft\n' >> "$MK/scripts/maintenance/migrate-home-to-jolhome.sh"
+OUT="$(BIN_DIR="$IP/bin" DRY_RUN=0 bash "$MK/scripts/maintenance/install-workstation-scripts.sh" 2>&1)"; RC=$?
+n_bin() { ls "$IP/bin" 2>/dev/null | wc -l | tr -d ' '; }
+check "18b a dirty source makes the installer exit non-zero" "1" "$RC"
+check "18c …naming the refusal rather than failing silently" "1" \
+    "$(printf '%s' "$OUT" | grep -c 'refusing to install uncommitted content')"
+check "18d the refused target itself was NOT installed" "no" \
+    "$([[ -f "$IP/bin/jol-migrate-home.sh" ]] && echo yes || echo no)"
+check "18e …but targets LATER in the list WERE — the loop continues past a refusal" "yes" \
+    "$([[ -f "$IP/bin/jol-write-bench.sh" ]] && echo yes || echo no)"
+check "18f …so the host holds five of six, a mixed state" "5" "$(n_bin)"
+# This is the dangerous shape, and it is now caught rather than assumed benign:
+# record-jolhome-custody.sh installed successfully above, and it executes
+# /usr/local/bin/jol-migrate-home.sh. A recorder with no trustworthy helper would
+# otherwise ship green and fail only when an operator needs custody.
+check "18g the recorder DID install in this partial state (which is why 18h matters)" "yes" \
+    "$([[ -f "$IP/bin/jol-record-custody.sh" ]] && echo yes || echo no)"
+check "18h …and the installer's gate-interface check caught the missing helper" "1" \
+    "$(printf '%s' "$OUT" | grep -c 'has nothing trustworthy to consult')"
+check "18i …reporting it as a FAIL, not an OK" "0" \
+    "$(printf '%s' "$OUT" | grep -c 'gate interface answered as documented')"
+
+# Recovery: commit the source, re-run. Assert convergence, do not assert idempotency
+# because a header comment claims it.
+( cd "$MK" && git add -A && git commit -qm reviewed ) >/dev/null 2>&1
+OUT2="$(BIN_DIR="$IP/bin" DRY_RUN=0 bash "$MK/scripts/maintenance/install-workstation-scripts.sh" 2>&1)"; RC2=$?
+check "18j re-running from a clean committed tree completes" "0" "$RC2"
+check "18k …and all six destinations exist with no manual repair" "6" "$(n_bin)"
+check "18l …and the gate interface is now verified as part of the install" "1" \
+    "$(printf '%s' "$OUT2" | grep -c 'gate interface answered as documented')"
+# THE STRONGEST RESULT IN THIS SCENARIO, and it is exactly the distinction the
+# previous report got wrong. The scratch repo's helper was committed WITH an extra
+# draft line and the pin was not updated, so the installed helper is not the
+# reviewed content. It still answers the interface perfectly:
+PIN_I="$(grep -oE "^CUSTODY_HELPER_SHA256='[0-9a-f]{64}'" "$IP/bin/jol-record-custody.sh" | cut -d"'" -f2)"
+GOT_I="$(sha256sum "$IP/bin/jol-migrate-home.sh" | cut -d' ' -f1)"
+check "18m the pin read from the installed recorder is 64 chars, not a silent empty match" "64" "${#PIN_I}"
+check "18n the installed helper's content is NOT what the pin names" "differs" \
+    "$([[ "$PIN_I" == "$GOT_I" ]] && echo same || echo differs)"
+IA="$(bash "$IP/bin/jol-migrate-home.sh" --check-attestation /dev/null 2>/dev/null)"; IARC=$?
+check "18o …and it STILL answers the interface correctly (EMPTY/rc=1)" "EMPTY/1" "$IA/$IARC"
+# So: an EMPTY answer is compatible with unreviewed code. Interface conformance and
+# content trust are orthogonal, which is why the probe is documented as a liveness
+# check and the digest is what establishes trust BEFORE execution. If anyone ever
+# re-describes the probe as the security control, 18n+18o together are the refutation.
+# Rebuilt the first version of this assertion, which assembled a nested `bash -c`
+# string with eval-of-awk and an inline function definition. It parsed and could
+# only have been wrong. The readable form: hand the INSTALLED recorder's own
+# resolver its installed layout, with the pin it shipped.
+# `id` is unset first — the harness stub answers 0, which would send the resolver
+# down the privileged branch and reject the directory for a reason unrelated to
+# the digest being tested.
+REFUSE="$IP/refuse.sh"
+cat > "$REFUSE" <<REFUSE_EOF
+set -uo pipefail
+unset -f id stat find df chown 2>/dev/null || true
+$RSRC
+$ASRC
+$VSRC
+CUSTODY_HELPER_NAME='jol-migrate-home.sh'
+CUSTODY_HELPER_SHA256='$PIN_I'
+CUSTODY_HELPER_ROOT='$IP/bin'
+resolve_reviewed_helper
+printf 'rc=%s|rej=%s\n' "\$?" "\${HELPER_REJECTED:-none}"
+REFUSE_EOF
+check "18p the recorder refuses this helper, and refuses it on digest grounds" "rc=1" \
+    "$(bash "$REFUSE" 2>&1 | tail -1 | cut -d'|' -f1)"
+# What the refusal SHOULD be, checked honestly rather than steered. The scratch
+# directory is 775 (mkdir under this host's umask), so the ancestor rule fires
+# first — which is the documented order: an untrusted directory outranks an
+# untrusted file, because a group member could swap the file wholesale. Asserting
+# "digest-" here without fixing the directory would have been asserting a reason
+# the code never gave.
+check "18q …naming the untrusted ancestor, which outranks content" "ancestor" \
+    "$(bash "$REFUSE" 2>&1 | tail -1 | grep -o 'ancestor' | head -1)"
+chmod 700 "$IP/bin"
+check "18r once the directory is trustworthy, the refusal reason becomes the digest" "digest-" \
+    "$(bash "$REFUSE" 2>&1 | tail -1 | grep -o 'digest-' | head -1)"
+# And the point of the whole exchange: content trust is what the digest decides, so
+# once BOTH the directory and the bytes are right, the same helper is accepted.
+cp "$HERE/../migrate-home-to-jolhome.sh" "$IP/bin/jol-migrate-home.sh"
+chmod 755 "$IP/bin/jol-migrate-home.sh"
+check "18s restoring the reviewed content makes the recorder accept it" "rc=0" \
+    "$(bash "$REFUSE" 2>&1 | tail -1 | cut -d'|' -f1)"
+unset -f install
+
 echo ""
 echo "COVERAGE GAP, stated rather than implied: the recorder's interactive half —"
 echo "keyslot prompt, cryptsetup verification, location choice, reachability answer,"
 echo "artifact write, helper self-check — is NOT exercised end to end by this suite."
 echo "It resolves LUKS_DEV and asserts it is a real block device before it reaches"
 echo "the terminal, and no unprivileged temp fixture can provide one. What IS covered"
-echo "here is the helper-resolution rule that this change introduced, and the gate's"
-echo "own interface. The interactive path needs a scripted run on a real volume."
+echo "here is the helper trust rule — including that an untrusted helper is refused"
+echo "before it is executed — and the gate's own interface. What is NOT claimed: the"
+echo "EMPTY probe is an interface-conformance check, not a security validation. Trust"
+echo "is settled by the pinned digest and the ownership chain BEFORE anything runs."
+echo "The interactive path still needs a scripted run on a real volume."
 echo ""
 echo "e2e fixtures: $PASS passed, $FAILED failed"
 [[ "$FAILED" -eq 0 ]] || exit 1

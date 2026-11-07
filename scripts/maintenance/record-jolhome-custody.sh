@@ -33,19 +33,28 @@ DRY_RUN="${DRY_RUN:-1}"
 MAPPER="${MAPPER:-jolhome_crypt}"
 CRYPTTAB="${CRYPTTAB:-/etc/crypttab}"
 ATTESTATION="${ATTESTATION:-/var/lib/jol-workstation/jolhome-custody}"
-# The gate lives in migrate-home-to-jolhome.sh, and this recorder must consult it
-# to prove the artifact it writes would be accepted. It must NOT consult a path
-# anyone with a shell can edit.
+# The gate lives in migrate-home-to-jolhome.sh, and this recorder must consult it to
+# prove the artifact it writes would be accepted. Three things are therefore fixed by
+# constant and not by discovery: WHERE the helper is, WHOSE it is, and WHAT it must
+# contain.
 #
-# The old default was /opt/jol/repos/jol-infrastructure/scripts/maintenance/...,
-# which on this host is owned by uid 1000 and edited by whichever agent session is
-# working in it. The recorder would have happily scraped a "gate" out of that file
-# and reported PASS about an artifact whose checker was whatever the file said that
-# minute. Trust is now earned by three checks, not by a path: the file must be
-# non-writable by group or other, and it must actually answer the documented
-# --check-attestation interface.
-SELF_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
-MIGRATE_HELPER="${MIGRATE_HELPER:-}"
+# HISTORY. The first version of this defaulted GATE_SCRIPT to a path inside the
+# shared checkout (mode 664 jol:jol here) and awk-extracted the gate from it. The
+# replacement kept a candidate list with a checkout fallback and accepted any helper
+# writable by its own owner — and its last trust step was to EXECUTE the candidate and
+# inspect its answer. Execution is the objective, not the evidence: code running as
+# root has already acted before stdout is compared, so "it answered EMPTY" proves the
+# interface was spoke, never that the code was reviewed.
+CUSTODY_HELPER_NAME='jol-migrate-home.sh'
+# The digest of the reviewed migrate-home-to-jolhome.sh. Changing the gate's source
+# means changing this line in the same commit, and fixture group 31 fails if the two
+# drift apart, so this cannot silently rot.
+CUSTODY_HELPER_SHA256='9684e278969316a16bcb8dd937133d76644ae5164ba66e69ca53dff645693644'
+# A test seam, and it is refused while privileged (see resolve_reviewed_helper). It
+# relocates the DIRECTORY only: the name, the digest, the ownership and the symlink
+# rules all still bind. Unprivileged use cannot produce an artifact at all, because
+# the mutating path dies at the uid 0 check long before this is consulted.
+CUSTODY_HELPER_ROOT="${CUSTODY_HELPER_ROOT:-/usr/local/bin}"
 MIN_SLOTS="${MIN_SLOTS:-2}"
 
 # Location classes the SOP recognises. Anything else is refused rather than
@@ -62,77 +71,151 @@ say() { printf '[%s] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 die() { printf '[%s] ABORT: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >&2; exit 2; }
 
 # -----------------------------------------------------------------------------
-# resolve_reviewed_helper — find the file that owns the custody gate, and prove
-# it is fit to be trusted before letting it decide anything.
+# trust_verdict — the decision, as pure data.
 #
-# Candidates in trust order:
-#   1. $MIGRATE_HELPER        explicit operator/test override, still validated
-#   2. /usr/local/bin/jol-migrate-home.sh   installed root-owned, sha256-verified
-#   3. $SELF_DIR/migrate-home-to-jolhome.sh same checkout: running from a repo
+# It is separated from the collection because the ORDER of these tests is the
+# security property, and an order cannot be asserted by a test that has to cause
+# the failure it is checking for. Every argument here is a fact gathered without
+# executing the candidate.
 #
-# Rejection is not a warning. A candidate is refused if it is not a regular
-# readable file, if it carries a group or world write bit (the installed copy is
-# 755 root:root, so any write bit outside owner root means it can be edited by
-# someone who is not the reviewer), or if it does not answer the documented
-# --check-attestation protocol. The functional probe is the load-bearing check:
-# a file at the right path with the right mode that prints garbage on the
-# interface is exactly what a substituted helper looks like.
+#   $1 is_link  $2 is_reg  $3 readable  $4 owner_uid  $5 want_owner_uid
+#   $6 perm_writable_by_group_or_other  $7 parents_trusted  $8 got_sha  $9 want_sha
+#
+# Rejection short-circuits in this sequence: symlink, non-regular, unreadable,
+# owner, writability, ancestors, CONTENT, and only a caller that reached the end of
+# that list is allowed to run the interface probe.
+# -----------------------------------------------------------------------------
+trust_verdict() {
+    local is_link="${1:-}" is_reg="${2:-}" readable="${3:-}" owner="${4:-}"
+    local want_owner="${5:-}" writable="${6:-}" parents="${7:-}" got="${8:-}" want="${9:-}"
+    if [[ "$is_link" == "yes" ]];   then printf 'SYMLINK\n';        return 0; fi
+    if [[ "$is_reg" != "yes" ]];    then printf 'NOT_REGULAR\n';    return 0; fi
+    if [[ "$readable" != "yes" ]];  then printf 'UNREADABLE\n';     return 0; fi
+    if [[ "$owner" != "$want_owner" ]]; then printf 'OWNER_NOT_WANTED\n'; return 0; fi
+    if [[ "$writable" == "yes" ]];  then printf 'WRITABLE_BY_OTHERS\n'; return 0; fi
+    if [[ "$parents" != "yes" ]];   then printf 'PARENTS_UNTRUSTED\n';  return 0; fi
+    # The digest gate. Everything above is filesystem metadata, and metadata does
+    # not identify content: a root-owned 755 file with a root-owned root in its
+    # ancestry is still just a file until its bytes are known.
+    if [[ -z "$got" || "$got" != "$want" ]]; then printf 'DIGEST_MISMATCH\n'; return 0; fi
+    printf 'TRUSTED\n'
+}
+
+# -----------------------------------------------------------------------------
+# ancestors_trusted — every directory above the helper must be as controlled as
+# the helper itself. A root-owned 755 file inside a group-writable directory can be
+# REPLACED wholesale by that group — rename/unlink need no write bit on the file —
+# so checking the file alone certifies nothing about the file that is finally
+# opened. Symlinks in the chain are refused for the same reason: they let the
+# checked path and the opened path diverge.
+# -----------------------------------------------------------------------------
+ancestors_trusted() { # <path> <want_owner_uid> <strict:yes|no>  -> yes | "no <dir> <reason>"
+    local d parent uid bad='' stop_at=''
+    d="$(dirname "${1:-}")"
+    # STRICT (privileged) walks the whole chain to /. Non-strict checks the
+    # immediate directory only. That asymmetry is deliberate and it exists because
+    # a first draft applied the strict walk to the dev seam too, and the seam lives
+    # under /tmp — root-owned and 1777 — so the seam could never satisfy its own
+    # rule. An unsatisfiable control does not make anything safer; it gets turned
+    # off. The seam cannot write an artifact regardless, so nothing is conceded.
+    [[ "${3:-yes}" == "no" ]] && stop_at="$d"
+    while [[ "$d" != "/" && "$d" != "." && -d "$d" ]]; do
+        [[ -L "$d" ]] && { bad="$d symlink"; break; }
+        uid="$(stat -c '%u' "$d" 2>/dev/null || echo '')"
+        [[ "$uid" != "${2:-}" ]] && { bad="$d owner-$uid"; break; }
+        [[ -n "$(find "$d" -maxdepth 0 -perm /022 -print 2>/dev/null)" ]] \
+            && { bad="$d mode-$(stat -c '%a' "$d")"; break; }
+        [[ -n "$stop_at" && "$d" == "$stop_at" ]] && break
+        parent="$(dirname "$d")"
+        [[ "$parent" == "$d" ]] && break
+        d="$parent"
+    done
+    # / itself: an untrusted root directory makes every claim below it void.
+    if [[ -z "$bad" && "${3:-yes}" == "yes" ]]; then
+        [[ "$(stat -c '%u' / 2>/dev/null || echo '')" == "${2:-}" ]] || bad="/ owner"
+        [[ -n "$(find / -maxdepth 0 -perm /022 -print 2>/dev/null)" ]] && bad="/ mode"
+    fi
+    [[ -z "$bad" ]] && { printf 'yes\n'; return 0; }
+    printf 'no %s\n' "$bad"
+}
+
+# -----------------------------------------------------------------------------
+# resolve_reviewed_helper — exactly one candidate, verified from inert facts,
+# executed only after its content matches a committed digest.
+#
+# There is no candidate list any more. "Try the next, less trusted location" is
+# what made the strict path optional: an absent or replaced /usr/local/bin helper
+# used to degrade to a checkout instead of failing, and a control that silently
+# falls back is a preference. Absence now aborts with the remedy named.
 #
 # Sets HELPER, HELPER_PROVENANCE, HELPER_REJECTED.
 # -----------------------------------------------------------------------------
 resolve_reviewed_helper() {
-    local cands=() c mode probe rc
+    local uid want_owner path got probe rc parents
     HELPER=''; HELPER_PROVENANCE=''; HELPER_REJECTED=''
-    [[ -n "$MIGRATE_HELPER" ]] && cands+=("$MIGRATE_HELPER|override")
-    cands+=("/usr/local/bin/jol-migrate-home.sh|installed")
-    cands+=("$SELF_DIR/migrate-home-to-jolhome.sh|same-checkout")
-    for c in "${cands[@]}"; do
-        local path="${c%%|*}" prov="${c##*|}"
-        [[ -n "$path" ]] || continue
-        if [[ ! -f "$path" ]]; then
-            HELPER_REJECTED="$HELPER_REJECTED $path(not-a-regular-file)"
-            continue
-        fi
-        if [[ ! -r "$path" ]]; then
-            HELPER_REJECTED="$HELPER_REJECTED $path(unreadable)"
-            continue
-        fi
-        mode="$(stat -c '%a' "$path" 2>/dev/null || echo '')"
-        owner="$(stat -c '%U' "$path" 2>/dev/null || echo '')"
-        # The property is "writable by nobody except the party that owns it", not
-        # "no write bit outside owner root". Measured: the repo copy here is 664
-        # jol:jol, group-writable by its own owner on a single-operator box, so a
-        # blanket /022 test rejects the legitimate dev checkout too — and a rule
-        # that cannot be satisfied gets disabled rather than obeyed.
-        #   owner root  -> no group and no other write      (the installed copy)
-        #   owner = me  -> no other write                   (a review checkout)
-        #   anything else -> refused
-        if [[ "$owner" == "root" ]]; then
-            if [[ -n "$(find "$path" -maxdepth 0 -perm /022 -print 2>/dev/null)" ]]; then
-                HELPER_REJECTED="$HELPER_REJECTED $path(root-owned-mode-$mode)"
-                continue
-            fi
-        elif [[ "$owner" == "$(id -un)" ]]; then
-            if [[ -n "$(find "$path" -maxdepth 0 -perm /002 -print 2>/dev/null)" ]]; then
-                HELPER_REJECTED="$HELPER_REJECTED $path(self-owned-mode-$mode-world-writable)"
-                continue
-            fi
-        else
-            HELPER_REJECTED="$HELPER_REJECTED $path(owner-$path-not-root-not-me)"
-            continue
-        fi
-        probe="$(bash "$path" --check-attestation /dev/null 2>/dev/null)"; rc=$?
-        # /dev/null is empty, so the only honest answer is EMPTY with rc=1. rc=2
-        # means the helper could not read the file at all; anything else means it
-        # is not speaking this protocol.
-        if [[ "$probe" != "EMPTY" || "$rc" != "1" ]]; then
-            HELPER_REJECTED="$HELPER_REJECTED $path(interface-$probe/rc-$rc)"
-            continue
-        fi
-        HELPER="$path"; HELPER_PROVENANCE="$prov"
-        return 0
-    done
-    return 1
+    uid="$(id -u)"
+    path="$CUSTODY_HELPER_ROOT/$CUSTODY_HELPER_NAME"
+
+    # --- environment overrides are refused while privileged ------------------
+    # The seam exists for fixtures. Under uid 0 it is not a seam, it is a
+    # configuration channel into a root-executed code path, so it is closed.
+    if [[ "$uid" == "0" && "$CUSTODY_HELPER_ROOT" != "/usr/local/bin" ]]; then
+        HELPER_REJECTED=" $path(privileged-root-override-$CUSTODY_HELPER_ROOT)"
+        return 1
+    fi
+    # The owner the file must have: root while privileged. While unprivileged the
+    # recorder cannot write an artifact at all, so the dev seam demands only that
+    # the helper belong to whoever is running the test — and the digest rule above
+    # it is identical in both cases, which is what keeps the seam honest.
+    if [[ "$uid" == "0" ]]; then want_owner=0; else want_owner="$uid"; fi
+
+    # Every fact below is gathered WITHOUT executing the candidate. There is no
+    # short-circuit here either: the sequence is decided in one place, by
+    # trust_verdict, so the ordering is a property of the code rather than of
+    # however many guards a reader happens to notice.
+    local is_link is_reg readable owner mode writable parents
+    is_link="$( [[ -L "$path" ]] && echo yes || echo no )"
+    is_reg="$(  [[ -f "$path" ]] && echo yes || echo no )"
+    readable="$( [[ -r "$path" ]] && echo yes || echo no )"
+    owner="$(stat -c '%u' "$path" 2>/dev/null || echo '')"
+    mode="$(stat -c '%a' "$path" 2>/dev/null || echo '')"
+    writable="$( [[ -n "$(find "$path" -maxdepth 0 -perm /022 -print 2>/dev/null)" ]] && echo yes || echo no )"
+    local strict=yes
+    [[ "$uid" == "0" ]] || strict=no
+    parents="$(ancestors_trusted "$path" "$want_owner" "$strict")"
+
+    # Content identity, gathered by reading bytes and hashing — never by running.
+    got="$(sha256sum "$path" 2>/dev/null | cut -d' ' -f1 || true)"
+
+    case "$(trust_verdict "$is_link" "$is_reg" "$readable" "$owner" "$want_owner" \
+                       "$writable" "$([[ "$parents" == yes ]] && echo yes || echo no)" \
+                       "$got" "$CUSTODY_HELPER_SHA256")" in
+        TRUSTED) : ;;
+        SYMLINK)            HELPER_REJECTED=" $path(symlink)";                     return 1 ;;
+        NOT_REGULAR)        HELPER_REJECTED=" $path(not-regular)";                 return 1 ;;
+        UNREADABLE)         HELPER_REJECTED=" $path(unreadable)";                  return 1 ;;
+        OWNER_NOT_WANTED)   HELPER_REJECTED=" $path(owner-$(stat -c '%U' "$path" 2>/dev/null||echo '?')-want-uid-$want_owner)"; return 1 ;;
+        WRITABLE_BY_OTHERS) HELPER_REJECTED=" $path(mode-$mode-writable)";         return 1 ;;
+        PARENTS_UNTRUSTED)  HELPER_REJECTED=" ancestor${parents#no}";              return 1 ;;
+        DIGEST_MISMATCH)    HELPER_REJECTED=" $path(digest-${got:0:12}-want-${CUSTODY_HELPER_SHA256:0:12})"; return 1 ;;
+    esac
+
+    # Only now is execution allowed, and only of the interface — never of a file
+    # whose content is not the reviewed one. This is a liveness check on a contract
+    # already established by the digest, NOT the trust decision itself.
+    probe="$(bash "$path" --check-attestation /dev/null 2>/dev/null)"; rc=$?
+    if [[ "$probe" != "EMPTY" || "$rc" != "1" ]]; then
+        HELPER_REJECTED=" $path(interface-$probe/rc-$rc)"
+        return 1
+    fi
+
+    HELPER="$path"
+    if [[ "$uid" == "0" ]]; then
+        HELPER_PROVENANCE='installed-pinned'
+    else
+        HELPER_PROVENANCE='dev-seam-pinned'
+    fi
+    return 0
 }
 
 # --- --clear: the negative control, mirroring backup-workstation-home.sh ------
@@ -197,8 +280,11 @@ if [[ "$DRY_RUN" == "1" ]]; then
     say "       cryptsetup luksOpen --test-passphrase --key-slot <N> $LUKS_DEV"
     say "       (cryptsetup reads the passphrase from YOUR terminal; this script never does)"
     say "PLAN : write $ATTESTATION (mode 600, root:root) with the public metadata only"
-    say "PLAN : re-read it through 'jol-migrate-home.sh --check-attestation', using a"
-    say "       helper that is proven non-writable and answers that interface; delete it if not PASS"
+    say "PLAN : re-read it through 'jol-migrate-home.sh --check-attestation' against the"
+    say "       pinned helper — root-owned, non-writable, in a non-writable chain, and"
+    say "       sha256-identical to the reviewed gate source. Delete the artifact if not PASS."
+    say "       NOTE: the EMPTY answer the probe checks is an INTERFACE conformance test."
+    say "       It is not what makes the helper trusted; the digest does, before execution."
     say ""
     say "Nothing was verified and nothing was written. Re-run with DRY_RUN=0."
     exit 0
@@ -307,22 +393,34 @@ chmod 600 "$TMP_AT" || die "could not set mode 600 on the attestation"
 chown root:root "$TMP_AT" || die "could not set ownership on the attestation"
 
 # --- self-check: the artifact must satisfy the gate that will read it ---------
-# The gate is consulted through its own read-only interface, in a file that has
-# been proven non-writable and protocol-correct, rather than by extracting a
-# function out of whatever path GATE_SCRIPT named. Reimplemented-here was never the
-# alternative; scraping a mutable file was.
+# The gate is consulted through its own read-only interface, in a file whose
+# CONTENT has been verified against a committed digest before it was executed, and
+# whose location, ownership and directory chain are root-controlled — rather than
+# by extracting a function out of whatever path GATE_SCRIPT named.
+#
+# Order matters here and is the point: trust is settled by inert facts (path,
+# symlink status, owner, mode, ancestors, digest) and only then is the file run.
+# The EMPTY probe afterwards verifies that the pinned file still speaks the
+# documented interface — it is a liveness/conformance check, not the trust
+# decision, and it must never be described as one. Verifying an answer by
+# executing the thing under test proves nothing about it: a substituted helper
+# prints whatever its author wanted, and by then it has already run as root.
 if ! resolve_reviewed_helper; then
     rm -f "$TMP_AT"
-    die "no trustworthy gate helper found. Rejected:$HELPER_REJECTED
-Set MIGRATE_HELPER=/path/to/jol-migrate-home.sh, or install the tooling with
-install-workstation-scripts.sh so /usr/local/bin/jol-migrate-home.sh exists.
+    die "no trusted gate helper at $CUSTODY_HELPER_ROOT/$CUSTODY_HELPER_NAME (rejected:$HELPER_REJECTED)
+There is deliberately no fallback: this recorder will not consult a copy it cannot
+prove is the reviewed one. Expected content sha256 $CUSTODY_HELPER_SHA256.
+Remedy: run install-workstation-scripts.sh, and if the source has legitimately
+changed, update CUSTODY_HELPER_SHA256 here in the same commit as the gate source
+(fixture group 31 fails if the two drift).
 Nothing was written: an artifact I cannot check is not an attestation."
 fi
-say "gate helper: $HELPER (provenance: $HELPER_PROVENANCE)"
-if [[ "$HELPER_PROVENANCE" == "same-checkout" ]]; then
-    say "NOTE: using a helper from the same checkout as this script, not an installed"
-    say "      root-owned copy. Fine for review and fixtures; on a deployed host run"
-    say "      install-workstation-scripts.sh so the installed helper is found first."
+say "gate helper: $HELPER (provenance: $HELPER_PROVENANCE, sha256 $CUSTODY_HELPER_SHA256)"
+if [[ "$HELPER_PROVENANCE" == "dev-seam-pinned" ]]; then
+    say "NOTE: DEV SEAM — unprivileged, so no artifact can be written by this run."
+    say "      The digest and interface rules still applied; only the root-owner rule"
+    say "      is relaxed to the calling uid, and that is a test accommodation, not a"
+    say "      production state."
 fi
 SELF="$(bash "$HELPER" --check-attestation "$TMP_AT" 2>/dev/null)"; SELF_RC=$?
 case "$SELF" in

@@ -47,6 +47,24 @@ residual risk with the sign-off below (ISO 27001 A.5.9 risk acceptance).
 | JOLM-S2 | D3 cold DR | sealed envelope, off-site (owner-attested) | owner | ☑ | 2026-08-27 |
 | JOLM-S3 | D4 cyber DR | Vaultwarden SOPS-Custody folder (owner-attested) | owner | ☑ | 2026-08-27 |
 
+## 3a. How to read the evidence labels in this document
+
+Three kinds of statement appear below and they are not interchangeable. Mixing
+them up is the defect class this whole thread keeps hitting, so the vocabulary is
+declared before it is used:
+
+| Label | Means | Example |
+|---|---|---|
+| **OBSERVED** | A command was run against the host and its output is quoted or reproducible. Falsifiable now. | `ls -l /usr/local/bin/jol-*.sh` → three files, mode 750 |
+| **ATTESTED** | A human declared it. Recorded, dated, attributable — and NOT a measurement. It gains force from the signature, not from evidence. | `reachable_without_home=yes`; the 2026-08-27 custody closure |
+| **UNVERIFIED** | The check could not be performed from this vantage point. Says nothing about the underlying state: not true, not false, not absent. | anything under `/var/lib/jol-workstation` at uid 1000 |
+
+The rule that keeps them apart: **an absence may only be asserted from a place
+that could have seen the thing.** A permission denial, a missing binary, or an
+uninstalled script are each a limit on the observer, and converting one into a
+finding about the world is exactly how the F-42 "has never been installed" claim
+survived five minutes past being true.
+
 ## 3b. Other secrets held under this regime (locations only)
 
 Not Shamir shares, but held to the same rule: location recorded, material never
@@ -55,7 +73,7 @@ introduced a secret whose loss now destroys data rather than an empty container.
 
 | Secret | Held where (class only) | Verified to open the volume? | Custodian | Status |
 |---|---|---|---|---|
-| LUKS recovery passphrase, volume `jolhome` (header UUID `4fc2ae29-3dd3-43c7-b43b-325ba9ed2690`, slot created 2026-11-05T14:17:39Z) | to be placed in Vaultwarden `SOPS-Custody` (the same folder the 2026-08-27 closure used for LUKS passphrases) | **Never tested — and that claim is grounded, not inferred.** The recorder that performs the test was not installed on this host as of 2026-11-06 (`/usr/local/bin/jol-record-custody.sh` measured absent), so no verification could have run. Two keyslots exist; no evidence the second one opens the volume. The artifact itself remains **UNVERIFIED from an unprivileged view** — `/var/lib/jol-workstation` is `700 root:root`, so whether a file exists inside it is not observable at uid 1000, and absence must never be concluded from a permission denial. Since 2026-11-06 the gate additionally requires the secret to be **readable with `/home` unmounted** | owner | ⚠ **PENDING — blocks Phase 2** |
+| LUKS recovery passphrase, volume `jolhome` (header UUID `4fc2ae29-3dd3-43c7-b43b-325ba9ed2690`, slot created 2026-11-05T14:17:39Z) | to be placed in Vaultwarden `SOPS-Custody` (the same folder the 2026-08-27 closure used for LUKS passphrases) | **UNVERIFIED — and no stronger statement is supportable.** Corrected 2026-11-07: an earlier revision of this row claimed the test had *never been performed*, reasoning from `/usr/local/bin/jol-record-custody.sh` being measured absent. That inference does not hold. The recorder is a shell script; it can be run straight from a checkout with no installation at all, and a keyslot can be exercised by any `cryptsetup luksOpen --test-passphrase --key-slot` typed by hand. Absence of an installed tool is evidence about the tool, not about whether a verification happened. What IS supportable: **no record of one exists in this repository**, and the artifact itself cannot be inspected from uid 1000 because `/var/lib/jol-workstation` is `700 root:root` — a permission denial, which is never absence. Two keyslots are occupied; `cryptsetup luksDump` marks a slot occupied regardless of whether the written-down passphrase is the one in it, so occupancy is not verification either | owner | ⚠ **PENDING — blocks Phase 2** |
 
 The 2026-08-27 custody closure below covers the age identities and the LUKS
 passphrases that existed then. This volume did not exist then, so it is **not**

@@ -151,12 +151,19 @@ CLASS_B_DEBT = {
     # concurrent session's index, so a fix landed here is reverted by its next commit.
     # L47/L48 are outside that session's hunks and are owed to it; L66 and L109 are
     # inside its layers and must not be edited from here.
-    ".github/workflows/infra-validate.yml": 3,
-    # F-42: the `lint-stamps` recipe justification. NOT in HEAD — it is the concurrent
-    # session's in-flight insertion, written after 46340fd corrected the same claim
-    # elsewhere. Scanned by NAME because it has no extension; the first draft's extension
-    # filter skipped the Makefile entirely, so F-42's Makefile instance escaped class B.
-    "Makefile": 1,
+    # F-42. Measured against HEAD with class_b() on 2026-11-07: 1 claim remains
+    # (line 47, the pre-commit-hook sentence). The entry said 3 because two more
+    # were retracted by 032f033 without lowering it, which is what the "debt may
+    # only shrink" violation was actually reporting.
+    ".github/workflows/infra-validate.yml": 1,
+    # F-42's Makefile entry (the `lint-stamps` justification) was deleted here on
+    # 2026-11-07: class_b() counts 0 claims in HEAD's Makefile, so the entry existed
+    # only to accommodate another session's UNCOMMITTED insertion. Baselining debt that
+    # is not committed makes green CI conditional on somebody else's draft staying
+    # invisible, and lets that claim land unreviewed once it does. The Makefile is
+    # still scanned (by NAME — the extension filter once skipped it entirely, which is
+    # how F-42's Makefile instance escaped the first census); a claim arriving there now
+    # has to be baselined by whoever introduces it.
     # Immutable CC8.1 ledger rows (F-42). Corrected by a NEW row, never by editing these.
     "CHANGELOG.md": 2,
     # Change History rows: 339 records the gate-13 rewrite that genuinely was never

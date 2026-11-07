@@ -688,6 +688,13 @@ a week of normal work. That partition becomes free capacity only after that.
 
 ### 4.0 Prerequisites before the window is booked (all measured 2026-11-05)
 
+> Statuses in the table below use the three labels defined in
+> `docs/compliance/sops-age-key-custody-plan.md` §3a — **OBSERVED** (a command ran
+> and its output is reproducible), **ATTESTED** (a human declared it; not a
+> measurement), **UNVERIFIED** (the check could not be performed from this
+> vantage; says nothing about the underlying state). An absence may only be
+> asserted from somewhere that could have seen the thing.
+
 Each of these is checked by `jol-migrate-home.sh --preflight`, so none of them has to be
 remembered. They are listed here because the window is short and a surprise inside it is
 expensive.
@@ -700,10 +707,20 @@ expensive.
 > were read and hashed cleanly by uid 1000. **1,351 entries are NOT readable by uid
 > 1000** (concentrated in `jol/.cache` 1048 and `jol/snap` 260), so "the backup is
 > readable" is true of what was sampled and false as a universal statement.
-> **No restore drill has ever been performed on this host** — nothing has been
-> restored from this snapshot and byte-compared back. Reading files proves
-> readability; only a restore proves restorability, and that is an outstanding
-> action, not a completed one.
+> **No restore drill of this snapshot is recorded anywhere in this repository.**
+> That is the honest form of the claim, and it is narrower than the one this
+> paragraph carried before 2026-11-07. The earlier version read "no restore drill
+> has ever been performed on this host", supported partly by
+> `proxmox-backup-file-restore` being absent. That inference is invalid: the tool
+> is one route to a drill, not the only one — a PBS mount, a loop-mounted image,
+> `pbs-proxy`, or a manual `tar`/`rsync` of an extracted group would all have
+> worked, and none leaves the binary installed. Absence of a tool describes the
+> tool.
+>
+> So: readability of a sample was OBSERVED; restorability is **UNVERIFIED**, and
+> the gap is an outstanding action rather than a completed one. Reading files
+> proves that files can be read. Only restoring them and comparing byte-for-byte
+> proves the backup can carry the host.
 
 | # | Precondition | Status | Who closes it |
 |---|---|---|---|
@@ -739,33 +756,80 @@ jol-migrate-home.sh --check-attestation <artifact-path>
     rc     : 0 PASS · 1 any other verdict · 2 the artifact could not be read
 ```
 
-The recorder finds that helper in trust order — `$MIGRATE_HELPER`, then
-`/usr/local/bin/jol-migrate-home.sh`, then its own sibling in the same checkout —
-and accepts a candidate only after three checks: it is a regular readable file;
-its mode gives write access to nobody but its owner (`owner root` → no group or
-other write; `owner = me` → no other write); and it **actually answers the
-interface**, probed by asking it to judge `/dev/null` and requiring `EMPTY` with
-rc 1. The functional probe is the load-bearing check, because a file at the right
-path with the right mode that answers `PASS` to everything is exactly what a
-substituted helper looks like — fixture 15c covers precisely that.
+**Revised 2026-11-07.** The first version of this resolved the helper through a
+candidate list — `$MIGRATE_HELPER`, then the installed copy, then the recorder's
+own sibling in the same checkout — accepting any helper writable by nobody but its
+owner, and its final trust step was to **execute** the candidate and inspect the
+answer. Three separate problems, all real:
 
-The ownership rule is deliberately not "no write bit outside owner root". The
-repo copy here is mode `664 jol:jol`: group-writable by its own owner on a
-single-operator workstation. A stricter rule rejects the legitimate review
-checkout, and a rule that cannot be satisfied gets disabled rather than obeyed.
+- **A fallback makes the strict path optional.** If `/usr/local/bin` was absent or
+  replaced, the recorder degraded to a checkout instead of failing. A control that
+  silently steps down is a preference.
+- **"Writable by nobody but its owner" is not root control.** It was chosen to keep
+  this host's `664 jol:jol` review checkout usable; the effect was that on a
+  privileged run the accepted file did not have to belong to root at all.
+- **Execution is not evidence.** Trust was finalised by running the helper and
+  checking that it printed `EMPTY`. But running unreviewed code as root is the
+  objective of a substitution attack, not a test of it — the answer arrives after
+  the side effects.
 
-**Residual, stated:** the *same-checkout* fallback still exists so that review
-and fixtures work. On a deployed host the installed copy wins, and the recorder
-prints the provenance it chose (`override` / `installed` / `same-checkout`) and
-adds a NOTE when it fell back to a checkout. Running the recorder before
-`install-workstation-scripts.sh` has been run therefore reports which trust level
-was actually in force rather than silently using the weakest one.
+What is in place now, in this order, with every fact gathered **without executing
+anything**:
+
+| step | requirement | source of the fact |
+|---|---|---|
+| 1 | location is the fixed `/usr/local/bin/jol-migrate-home.sh`; under uid 0 a `CUSTODY_HELPER_ROOT` override is **refused**, not honoured | constants in the recorder |
+| 2 | no symlink at the helper path or anywhere in its ancestor chain | `test -L` |
+| 3 | regular file, readable | `test -f`, `test -r` |
+| 4 | owner is **uid 0** while privileged | `stat -c %u` |
+| 5 | no group or other write bit on the file | `find -perm /022` |
+| 6 | every ancestor (`/`, `/usr`, `/usr/local`, `/usr/local/bin`) owned by uid 0 with no group/other write — because replace-by-rename needs write on the **directory** and none on the file, so a writable parent voids every property the file has | `ancestors_trusted` |
+| 7 | **sha256 equals the committed pin** | `sha256sum` |
+| 8 | only now: run it and require `EMPTY` / rc 1 | the interface probe |
+
+Measured on this host, the privileged chain satisfies steps 1–6 as it stands:
+`/usr/local/bin`, `/usr/local`, `/usr` and `/` are all `uid=0 mode=755`. So this is
+a control that actually passes here, not an aspiration that would be disabled.
+
+The probe at step 8 is an **interface-conformance and liveness check**. It is not
+what trusts the helper, and it must not be described that way — fixture 15d proves
+why: a helper at the right path, mode 755, answering `EMPTY` correctly and then
+`PASS` to everything is refused at step 7 and **never executed**. That ordering is
+asserted with a tripwire rather than by reading stdout: the candidate's own first
+command writes a sentinel file, so "the sentinel is absent" is direct evidence that
+execution did not happen. Fixture 15g2 is the alive check that makes those
+negatives meaningful — with the tripwire's own digest pinned, the sentinel DOES
+appear, so its absence elsewhere means refused-before-exec, not "nothing ever ran".
+
+**Development and test are separate from the privileged path.** `CUSTODY_HELPER_ROOT`
+is honoured only when the process is unprivileged, and unprivileged the recorder
+cannot write an artifact at all (it dies at the uid 0 check first). The seam
+therefore relocates a directory that grants nothing, while the digest, symlink and
+writability rules still bind — which is what keeps it honest. An earlier draft
+applied the full strict ancestor walk to the seam too; the seam lives under `/tmp`,
+which is root-owned and `1777`, so no unprivileged fixture could ever satisfy it.
+An unsatisfiable rule is not a safer rule: it gets switched off.
 
 ### 4.4c Verification added, and what still is not verified
 
 | control | what it proves | how |
 |---|---|---|
-| hard-link **equivalence groups** | not that link *counts* match but that the **same paths share an inode**. Four files, identical content, `nlink=2` everywhere on both sides, re-paired across the copy: the structure manifest compares byte-identical and cannot see it. Groups are keyed by inode *within* each side and the resulting **path sets** are compared | fixture 25, which reproduces that exact partition and asserts 4 differing rows on the crossed tree and 0 on a faithful `rsync -aHAXSX` |
+| hard-link **equivalence groups** | not that link *counts* match but that the **same paths share an inode**. Four files, identical content, `nlink=2` everywhere on both sides, re-paired across the copy: the structure manifest compares byte-identical and cannot see it. Groups are keyed by inode *within* each side and the resulting **path sets** are compared | fixture 25 reproduces that exact partition and asserts 4 differing rows on the crossed tree and 0 on a faithful `rsync -aHAXSX` |
+
+**Retraction, 2026-11-07.** The report that introduced the group check also claimed
+a residual limit: that two separate hard-link groups holding identical content at
+identical sizes would still be indistinguishable. **That claim was wrong and is
+withdrawn.** It described the first draft, which keyed groups by
+`(content hash, nlink)` and therefore merged all four paths into one row on both
+sides. The shipped design keys by **inode within each side** and emits one row per
+inode containing that inode's path set, so two identical-content groups remain two
+rows with different membership, and re-pairing them changes the rows. Measured
+directly: source rows `a/f1,a/f1b` and `b/f2,b/f2b` versus crossed rows
+`a/f1,b/f2b` and `a/f1b,b/f2` give **4 differing rows**, and a faithful
+`rsync -aHAXSX` copy gives **0**. There is no residual limit in this check beyond
+the obvious one — a group whose members lie partly outside the scanned tree is
+reported by the members inside it, identically on both sides. The wording survived
+from the discarded draft; the code did not.
 | `df` is read via `-P` | a long device or mount name cannot wrap the row and feed the continuation line back as data. The old `\| tail -1` form did exactly that, and an empty result made the reserved-block arithmetic report a healthy `0 MiB` | fixture 27 captures the argv the caller actually sends |
 | path characters | a newline in a mount point splits it into two entries in every line-oriented probe, so a nested mount could slip past the guard that exists to refuse it. Refused before anything is read or written. **Spaces are accepted** — they are handled correctly, and refusing them would be an overreach that breaks real mounts | fixtures 26 and e2e 17 |
 | post-install window | a failed `daemon-reload` after the rename is reported as `WARN` with the re-run instruction, the fstab on disk is proven installed, and the rollback backup is proven to exist. Exit status stays 0 **by design**: the file is already correct and the generator re-reads it at boot, so a non-zero exit would invite an operator to "fix" a file that needs no fixing | e2e 16 |
@@ -779,6 +843,152 @@ one scripted run against the real volume, and until then it is an open item rath
 than a green tick. `reachable_without_home=yes` is separately an **operator
 attestation**, not a measurement: no code can verify where a human keeps a secret,
 and the proof of it is a drill that has not been performed.
+
+### 4.4d Installing the reviewed tooling: exact scope, capture, and rollback
+
+**Prepared 2026-11-07 and NOT executed.** Nothing in this section has been run
+against the host; it is the plan that requires approval.
+
+The installer takes no filter argument: it loops a fixed `TARGETS` array and
+installs all six. Narrower installation is therefore **not supported by the tool** —
+hand-copying a subset works but forfeits the sha256 parity check, the per-target mode
+assertion, the dirty-source guard and the new gate-interface verification, so it is
+not recommended and is not what is planned here.
+
+#### The six destinations, inspected individually
+
+Measured on this host at 2026-11-07 by uid 1000. No wildcard was used for the
+inspection or recommended for the capture, because a glob silently changes meaning
+when a file appears or disappears between the capture and the restore.
+
+| installed name | existed before? | mode / owner | size | mtime | ACL | xattrs | prior digest |
+|---|---|---|---|---|---|---|---|
+| `jol-fix-backup-mount.sh` | **YES** | `750 root:root` | 17712 | 2026-11-05 16:29:49.489 +0200 | plain POSIX `rwx r-x ---`, no extended entries (OBSERVED, `getfacl` rc=0) | **0** (OBSERVED, `os.listxattr`) | **UNVERIFIED** — unreadable at uid 1000 |
+| `jol-backup-home.sh` | **YES** | `750 root:root` | 16573 | 2026-11-05 16:29:49.646 +0200 | plain POSIX, no extended entries | **0** | **UNVERIFIED** |
+| `jol-provision-home-disk.sh` | **YES** | `750 root:root` | 34033 | 2026-11-05 16:29:49.919 +0200 | plain POSIX, no extended entries | **0** | **UNVERIFIED** |
+| `jol-migrate-home.sh` | **NO — absent** | — | — | — | — | — | n/a |
+| `jol-record-custody.sh` | **NO — absent** | — | — | — | — | — | n/a |
+| `jol-write-bench.sh` | **NO — absent** | — | — | — | — | — | n/a |
+
+Two things this table is careful about. The three prior digests are **UNVERIFIED, not
+unknown-and-therefore-absent**: `/usr/local/bin` is `755 root:root` so the names are
+listable, while the files themselves are `750` and unreadable to uid 1000 — which is
+exactly why root must take the capture. And `lsattr` returned `Permission denied`, so
+**ext2 flags on those three files are UNVERIFIED** as well; only xattrs were settled,
+by `os.listxattr`, which needs no read permission on the file.
+
+#### Capture before installing — root, per-file, and aborting on failure
+
+The installer overwrites in place and keeps **no** copy of what it replaces, so the
+capture below is the only rollback point for the three pre-existing files. It is run
+as root, without a glob on the read side, and every step must succeed:
+
+```bash
+TS=$(date -u +%Y%m%dT%H%M%SZ); BK=/root/jol-bin-capture-$TS
+mkdir -m 700 -p "$BK/attrs" || exit 1
+for n in jol-fix-backup-mount.sh jol-backup-home.sh jol-provision-home-disk.sh \
+         jol-migrate-home.sh jol-record-custody.sh jol-write-bench.sh; do
+    p="/usr/local/bin/$n"
+    if [[ -e "$p" ]]; then
+        cp -a -- "$p" "$BK/$n"            || { echo "CAPTURE FAILED: $n"; exit 1; }
+        sha256sum "$BK/$n"                >> "$BK/manifest.txt" || exit 1
+        stat -c '%n mode=%a owner=%U:%G size=%s mtime=%y' "$p" >> "$BK/attrs/$n.txt" || exit 1
+        getfacl -p "$p"                   >> "$BK/attrs/$n.txt" || exit 1
+        lsattr "$p"                       >> "$BK/attrs/$n.txt" 2>/dev/null || echo "flags: UNVERIFIED" >> "$BK/attrs/$n.txt"
+    else
+        echo "$n ABSENT-PRE-INSTALL"      >> "$BK/manifest.txt"  || exit 1
+    fi
+done
+sync; echo "capture OK: $BK"
+```
+
+Abort rule: **if capture fails, do not install.** A failed capture leaves the three
+existing files with no prior copy, and `install -o root -g root` will have replaced
+them by the time the loop notices. `ABSENT-PRE-INSTALL` is recorded per name because
+that record is what licenses deletion during rollback — "demonstrably introduced by
+this installation", evidenced rather than remembered.
+
+#### Then install, from the durable checkout
+
+```bash
+sudo DRY_RUN=0 /opt/jol/delivery/jol-infrastructure-home-migration/scripts/maintenance/install-workstation-scripts.sh
+```
+
+Sources are the six files in that clone's `scripts/maintenance/`; destinations are the
+seven rows above. `install -m "$mode" -o root -g root` creates a new inode, so the
+pre-install inodes are released rather than modified in place — a crash mid-loop can
+leave some targets new and others old, which is the next section.
+
+#### Can installation leave a partial update? Yes — and it is now tested
+
+Three separate mechanisms, all confirmed by reading the installer and one of them by a
+fixture (`test-home-migration-e2e.sh` scenario 18):
+
+1. The target loop `continue`s on a refused source, so earlier targets are already
+   installed when a later one is rejected. A dirty working tree therefore yields a
+   **partial install plus a non-zero exit**, not an all-or-nothing transaction.
+2. `run install … || { FAILED=1; continue; }` behaves the same for an I/O failure
+   partway through (full `/usr/local/bin`, denial, signal).
+3. The verify pass and the new gate-interface check run **after** the loop, so a run
+   can copy everything and still exit 1.
+
+Scenario 18 forces case 1 and observes it: targets ordered before the refused one are
+present, targets after it are absent, and the exit is non-zero. Recovery is not a
+special operation — it is re-running the same command, which is idempotent by design
+(`install` overwrites; nothing is removed), after the source problem is fixed:
+
+```bash
+# re-run from a clean, committed checkout; the guard is what refused it, so fix that first
+cd /opt/jol/delivery/jol-infrastructure-home-migration
+git status --porcelain    # must be empty, or the installer will refuse the dirty file
+sudo DRY_RUN=0 scripts/maintenance/install-workstation-scripts.sh
+```
+
+#### Rollback
+
+Restore the three that existed, remove only the three recorded as
+`ABSENT-PRE-INSTALL`, and never with a wildcard:
+
+```bash
+BK=/root/jol-bin-capture-<TS>
+for n in jol-fix-backup-mount.sh jol-backup-home.sh jol-provision-home-disk.sh; do
+    [[ -e "$BK/$n" ]] || { echo "no capture for $n — refusing to guess"; exit 1; }
+    install -m 750 -o root -g root "$BK/$n" "/usr/local/bin/$n" || exit 1
+    sha256sum "/usr/local/bin/$n" | sed "s|.*|restored $n|"
+done
+grep 'ABSENT-PRE-INSTALL' "$BK/manifest.txt" | while read -r n _; do
+    rm -f -- "/usr/local/bin/$n" && echo "removed $n (introduced by this install)"
+done
+systemctl daemon-reload    # unit files do not reference these, but the PATH cache may
+/usr/local/bin/jol-backup-home.sh --report   # the pre-existing trio still functions
+```
+
+Mode `750` is restored deliberately on the three pre-existing files, matching the
+captured attribute record rather than the manifest's `755`. That is a judgement worth
+naming: rolling back to `750` reinstates the state where uid 1000 cannot read the tool
+it runs, which is precisely the condition that made those three files' content
+UNVERIFIABLE and hid the per-target-mode defect for a day. If the intent of a rollback
+is only to undo a *bad script*, restore `755`. If it is to undo the *change*, restore
+`750`. Ask which one is meant before running it, and record the answer in the ledger
+row.
+
+#### Post-install verification
+
+```bash
+sha256sum /usr/local/bin/jol-migrate-home.sh /usr/local/bin/jol-record-custody.sh
+#   expect  jol-migrate-home.sh   = 9684e278969316a16bcb8dd937133d76644ae5164ba66e69ca53dff645693644
+#           jol-record-custody.sh = ef0160bb63028eb4c47b62739abc2a8e6233c0fde07953214fb4733b1def15f4
+#   (full values on purpose: a truncated digest cannot be diffed by eye, and the
+#    recorder's own CUSTODY_HELPER_SHA256 must equal the first of these exactly.)
+stat -c '%n %a %U:%G' /usr/local/bin/jol-*.sh        # six rows, all 755 root:root
+/usr/local/bin/jol-migrate-home.sh --check-attestation /dev/null; echo rc=$?
+#   EMPTY, rc=1 — proves the pinned interface is live
+CUSTODY=$(grep -oE "^CUSTODY_HELPER_SHA256='[0-9a-f]{64}'" /usr/local/bin/jol-record-custody.sh | cut -d"'" -f2)
+sha256sum /usr/local/bin/jol-migrate-home.sh | grep -q "^$CUSTODY " && echo "PIN MATCHES INSTALLED HELPER"
+sudo /usr/local/bin/jol-migrate-home.sh --preflight
+```
+
+The last line is the read-only root preflight. It does not copy, mount or write.
 
 ### 4.5 Gate
 `df -h /home` shows the new volume; `ls -Z`/`stat` permissions match; the IDE starts; the agent starts;

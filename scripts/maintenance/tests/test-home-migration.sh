@@ -858,8 +858,17 @@ done
 # the VARIABLE — any assignment or expansion that lets it influence behaviour.
 check "29z GATE_SCRIPT survives only in prose, never as a variable" "0" \
     "$(grep -cE '\$\{?GATE_SCRIPT|GATE_SCRIPT=' "$HERE/../record-jolhome-custody.sh")"
-check "29y the recorder's only helper knob is MIGRATE_HELPER, and it is defaulted empty" "0" \
-    "$(grep -cE '^MIGRATE_HELPER=\$\{MIGRATE_HELPER:-[^}]' "$HERE/../record-jolhome-custody.sh")"
+# Rewritten on 2026-11-07. This fixture used to read "the recorder's only helper
+# knob is MIGRATE_HELPER, and it is defaulted empty", and it stayed GREEN after
+# MIGRATE_HELPER was deleted: it counted zero occurrences of a pattern describing a
+# knob that no longer existed. A green fixture documenting a removed control is
+# worse than a missing one, because the next reader trusts it.
+check "29y no helper PATH knob remains (location is a constant plus a uid-gated dir seam)" "0" \
+    "$(grep -cE '^MIGRATE_HELPER=' "$HERE/../record-jolhome-custody.sh" || true)"
+check "29y2 the helper file NAME is a constant, not an overridable default" "1" \
+    "$(grep -c "CUSTODY_HELPER_NAME='jol-migrate-home.sh'" "$HERE/../record-jolhome-custody.sh" || true)"
+check "29y3 a privileged CUSTODY_HELPER_ROOT override is refused in code, not by convention" "1" \
+    "$(grep -c 'privileged-root-override' "$HERE/../record-jolhome-custody.sh" || true)"
 
 echo "=== fixture group 30: the printed remedy must not confuse the two paths ==="
 # Operator guidance is a control, not decoration: this is what someone types at a
@@ -899,6 +908,31 @@ check "30d the remedy tells the operator to pass COPY_SRC explicitly as HOME_SRC
     "$(grep -c 'then re-run with COPY_SRC=$HOME_SRC_RO' "$TARGET")"
 check "30e HOME_MOUNT is still described as the fstab entry, not the read source" "1" \
     "$(grep -c 'FSTAB ENTRY being' "$TARGET")"
+
+
+echo "=== fixture group 31: the pinned helper digest still names this tree's gate source ==="
+# A pin never compared against the real artefact rots quietly in one direction and
+# loudly in the other. Edit the gate source and forget the pin: custody recording
+# refuses with a digest mismatch — fail-closed, merely confusing. Edit the pin and
+# forget the source: NOTHING fails, and the recorder keeps trusting a file it no
+# longer describes. This fixture closes the quiet direction. 31b/31c exist so the
+# comparison cannot pass on two empty strings, which is how a grep -o that matches
+# nothing would otherwise look like a successful invariant.
+REC_FILE="$HERE/../record-jolhome-custody.sh"
+GATE_FILE="$HERE/../migrate-home-to-jolhome.sh"
+PIN_VAL="$(grep -oE "^CUSTODY_HELPER_SHA256='[0-9a-f]{64}'" "$REC_FILE" | head -1 | cut -d"'" -f2)"
+ACTUAL="$(sha256sum "$GATE_FILE" | cut -d' ' -f1)"
+check "31a the recorder pins exactly one full-length digest" "1" \
+    "$(grep -cE "^CUSTODY_HELPER_SHA256='[0-9a-f]{64}'" "$REC_FILE" || true)"
+check "31b PROBE ALIVE: the pin really was read (64 chars, not an empty string)" "64" "${#PIN_VAL}"
+check "31c PROBE ALIVE: the actual digest is 64 chars too" "64" "${#ACTUAL}"
+check "31d the pinned digest equals this tree's migrate-home-to-jolhome.sh" "$ACTUAL" "$PIN_VAL"
+check "31e the installer still installs the name the recorder resolves" "1" \
+    "$(grep -c 'migrate-home-to-jolhome.sh|jol-migrate-home.sh|755' "$HERE/../install-workstation-scripts.sh" || true)"
+# The pin certifies a file that must still ANSWER the interface. Drop the dispatch
+# and a valid pin would sit over a mute helper, refusing with a confusing verdict.
+check "31f the pinned source still dispatches --check-attestation" "1" \
+    "$(grep -c 'MODE="check-attestation"' "$GATE_FILE" || true)"
 
 echo ""
 echo "migration fixtures: $PASS passed, $FAILED failed"
