@@ -934,6 +934,69 @@ check "31e the installer still installs the name the recorder resolves" "1" \
 check "31f the pinned source still dispatches --check-attestation" "1" \
     "$(grep -c 'MODE="check-attestation"' "$GATE_FILE" || true)"
 
+echo "=== fixture group 32: the trust check must precede the passphrase, structurally ==="
+# WHY THIS IS A LINE-NUMBER TEST AND NOT A BEHAVIOURAL ONE, stated so nobody reads
+# it as a weaker test than it is: the interactive path cannot be driven from an
+# unprivileged fixture at all. The recorder asserts LUKS_DEV is a real block device
+# before it reaches the terminal, then asks cryptsetup to open it with a passphrase
+# that exists only in a vault. So the ordering is proved where it can be proved —
+# against the source — and the coverage limit is recorded rather than papered over.
+#
+# The defect this pins is the one an operator actually hit: removing the checkout
+# fallback turned the gate helper into a hard prerequisite, but the prerequisite was
+# still checked at the END of the run. Result: keyslot prompt, passphrase typed into
+# cryptsetup, location choice, reachability answer, artifact written — then "no
+# trusted helper", artifact deleted. A wasted secret entry, and the natural wrong
+# conclusion that the passphrase itself is bad.
+R32="$HERE/../record-jolhome-custody.sh"
+mapfile -t _res_lines < <(grep -n 'if ! resolve_reviewed_helper; then' "$R32" | cut -d: -f1)
+_crypt_line="$(grep -n 'if cryptsetup luksOpen --test-passphrase' "$R32" | cut -d: -f1 | head -1)"
+_tty_line="$(grep -n 'if \[\[ ! -r /dev/tty' "$R32" | cut -d: -f1 | head -1)"
+# shellcheck disable=SC2016  # searching for the literal token in the source text
+_write_line="$(grep -n '^TMP_AT="$ATTESTATION.tmp' "$R32" | cut -d: -f1 | head -1)"
+# 32a-32c are alive-checks on the LOCATORS, not on the code: a grep that matches
+# nothing makes every following "<" comparison trivially true, and the suite would
+# report correct ordering for a file it never read.
+check "32a PROBE ALIVE: the passphrase prompt line was located" "1" "$([[ "$_crypt_line" -gt 0 ]] && echo 1 || echo 0)"
+check "32b PROBE ALIVE: the terminal-check line was located" "1" "$([[ "$_tty_line" -gt 0 ]] && echo 1 || echo 0)"
+check "32c PROBE ALIVE: the artifact-write line was located" "1" "$([[ "$_write_line" -gt 0 ]] && echo 1 || echo 0)"
+check "32d the recorder resolves the helper exactly twice: fail-fast and point-of-use" "2" "${#_res_lines[@]}"
+if [[ "${#_res_lines[@]}" -eq 2 ]]; then
+    check "32e the FIRST trust check precedes the terminal requirement" "yes" \
+        "$([[ "${_res_lines[0]}" -lt "$_tty_line" ]] && echo yes || echo no)"
+    check "32f …and precedes the passphrase prompt, so it can never be typed for nothing" "yes" \
+        "$([[ "${_res_lines[0]}" -lt "$_crypt_line" ]] && echo yes || echo no)"
+    check "32g …and precedes the artifact write" "yes" \
+        "$([[ "${_res_lines[0]}" -lt "$_write_line" ]] && echo yes || echo no)"
+    # The fail-fast must not have become the ONLY check. The window between the two
+    # call sites contains a human typing a secret, which is minutes of filesystem
+    # change; settling trust once at the front would be a TOCTOU gap created by the
+    # fix itself.
+    check "32h the SECOND check still sits AFTER the artifact was written (point-of-use re-check kept)" "yes" \
+        "$([[ "${_res_lines[1]}" -gt "$_write_line" ]] && echo yes || echo no)"
+    check "32i …and the two sites are genuinely different code, not one block counted twice" "yes" \
+        "$([[ "${_res_lines[0]}" != "${_res_lines[1]}" ]] && echo yes || echo no)"
+else
+    bad "32e-32i skipped: expected 2 resolve sites, found ${#_res_lines[@]}"
+fi
+# The pre-check must say that nothing was asked yet, or the operator cannot tell the
+# two failures apart from the transcript.
+check "32j the fail-fast message states nothing was requested or written yet" "1" \
+    "$(grep -c 'Nothing has been asked of you yet' "$R32" || true)"
+# Not an exact count: the installer is named in the plan text and the self-check
+# remedy as well, and pinning a number here would just make this fixture break when
+# someone added a helpful sentence.
+check "32k …and names installation as the remedy, not a rerun of itself" "yes" \
+    "$(grep -q 'install-workstation-scripts.sh' "$R32" && echo yes || echo no)"
+# Plan mode must report the same chain read-only, so DRY_RUN=1 is a real dry run of
+# the prerequisite and not a preview that omits it.
+# Presence, not a count: the plan block also explains the check in prose, and an
+# exact number here would break the moment someone adds a helpful sentence — the
+# same over-pinning that made the ">= 12" debt floors rot in check-doc-claims.
+check "32l plan mode reports the trust chain instead of deferring it" "yes" \
+    "$(awk '/^if \[\[ "\$DRY_RUN" == "1" \]\]; then/,/^fi$/' "$R32" | grep -q 'if resolve_reviewed_helper; then' && echo yes || echo no)"
+
+
 echo ""
 echo "migration fixtures: $PASS passed, $FAILED failed"
 [[ "$FAILED" -eq 0 ]] || exit 1

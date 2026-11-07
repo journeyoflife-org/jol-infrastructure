@@ -908,11 +908,77 @@ them by the time the loop notices. `ABSENT-PRE-INSTALL` is recorded per name bec
 that record is what licenses deletion during rollback — "demonstrably introduced by
 this installation", evidenced rather than remembered.
 
+#### Prerequisite order — this is not interchangeable
+
+Removing the checkout fallback (see §4.4b) turned the installed gate helper into a
+hard prerequisite for recording custody. The chain is therefore strictly ordered, and
+running it out of order now fails rather than quietly degrading:
+
+```
+1. capture the three pre-existing installed scripts   (root; abort everything on failure)
+2. install-workstation-scripts.sh                     (root)
+3. jol-record-custody.sh                              (root, DRY_RUN=0, at a terminal)
+4. jol-migrate-home.sh --preflight                    (root; expect rc 0 or 1)
+5. book the rescue.target window, then Phase 2
+```
+
+Step 3 cannot precede step 2. Measured directly, on 2026-11-07, an operator hit
+exactly this: `sudo env DRY_RUN=0 /usr/local/bin/jol-record-custody.sh` failed with
+`env: '/usr/local/bin/jol-record-custody.sh': No such file or directory` because
+installation had not been approved yet, and only three older scripts were present.
+
+That first failure is the benign one. The dangerous version of the same
+mis-ordering was in the tooling itself and is now fixed: the recorder used to check
+the gate helper **92 lines after** prompting for the keyslot and invoking
+`cryptsetup` for the passphrase. So a pre-installation run would ask a human to type
+the recovery secret, choose a location class, answer the reachability question and
+write the artifact — and only then discover there was nothing trustworthy to check it
+against, delete the artifact, and exit. The transcript looks like a verification that
+failed, and the natural (wrong) inference is that the passphrase is bad.
+
+The recorder now resolves the helper **before** it requires a terminal, and says so
+in those words (`Nothing has been asked of you yet, and nothing was written`).
+`DRY_RUN=1` reports the same chain read-only, so the prerequisite can be checked in
+advance rather than discovered mid-run. The point-of-use re-check was kept as well:
+the window between the two contains a human typing a secret, which is minutes of
+filesystem change, and settling trust once at the front would have traded a wasted
+passphrase entry for a TOCTOU gap.
+
+Fixtures 32a-32l pin the ordering. They assert it against the source by line number,
+**not** behaviourally, and the reason is a real coverage limit rather than laziness:
+no unprivileged fixture can reach that code at all, because the recorder asserts
+`LUKS_DEV` is a genuine block device before it touches `/dev/tty` and the passphrase
+exists only in a vault. Three locator alive-checks (32a-32c) guard against the
+failure mode that makes line-number tests worthless — a grep matching nothing and
+thereby making every "<" comparison trivially true.
+
 #### Then install, from the durable checkout
 
 ```bash
-sudo DRY_RUN=0 /opt/jol/delivery/jol-infrastructure-home-migration/scripts/maintenance/install-workstation-scripts.sh
+sudo env DRY_RUN=0 /opt/jol/delivery/jol-infrastructure-home-migration/scripts/maintenance/install-workstation-scripts.sh
 ```
+
+`sudo env VAR=…` rather than `sudo VAR=…`: the latter depends on a `setenv`
+permission in sudoers and fails without it, and an installation step should not hinge
+on a policy setting nobody checked. `DRY_RUN` defaults to `0` in this installer, so
+the value is written out loud anyway — the habit that matters is stating the mode
+that performs the mutation rather than trusting a default.
+
+Then, at a terminal, to record custody (step 3):
+
+```bash
+sudo env DRY_RUN=1 /usr/local/bin/jol-record-custody.sh   # plan; reports the trust chain, writes nothing
+sudo env DRY_RUN=0 /usr/local/bin/jol-record-custody.sh   # verifies the keyslot; the passphrase goes to cryptsetup alone
+```
+
+Measured from the shipped script, not assumed: `DRY_RUN` **defaults to 1**, and that
+mode prints `Nothing was verified and nothing was written. Re-run with DRY_RUN=0.`
+So **`DRY_RUN=0` is the value that actually performs verification**, and it requires
+uid 0 (measured abort: `needs root for DRY_RUN=0`) plus a usable `/dev/tty` — the
+recorder refuses a run with no controlling terminal, which is what stops it being
+scripted into fabricating an attestation. The passphrase is typed by the operator
+into `cryptsetup` directly; the script never sees, captures, stores, echoes or hashes
+it, and no agent must ever be given it.
 
 Sources are the six files in that clone's `scripts/maintenance/`; destinations are the
 seven rows above. `install -m "$mode" -o root -g root` creates a new inode, so the

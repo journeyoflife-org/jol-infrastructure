@@ -276,6 +276,22 @@ else
 fi
 
 if [[ "$DRY_RUN" == "1" ]]; then
+    # Read-only and safe unprivileged: resolve_reviewed_helper gathers filesystem
+    # facts and, at most, runs the pinned helper's --check-attestation against
+    # /dev/null. Reporting it here is the point — the operator learns NOW whether
+    # the trust chain can be satisfied, rather than after typing a passphrase into
+    # cryptsetup at the end of an interactive run.
+    if resolve_reviewed_helper; then
+        say "gate helper: $HELPER (provenance: $HELPER_PROVENANCE)"
+        say "       sha256 $CUSTODY_HELPER_SHA256 — the reviewed content is present and trusted"
+    else
+        say "FAIL (DRY_RUN=0 would abort HERE, before any prompt): no trusted gate helper (rejected:$HELPER_REJECTED)"
+        say "       Run install-workstation-scripts.sh FIRST. There is deliberately no"
+        say "       fallback, so the prerequisite is checked before the terminal is opened"
+        say "       and before cryptsetup is invoked: no passphrase would be requested by a"
+        say "       run that cannot complete. Reporting it here is so you do not have to"
+        say "       find out by starting the interactive run."
+    fi
     say "PLAN : prompt for the recovery slot index, then run"
     say "       cryptsetup luksOpen --test-passphrase --key-slot <N> $LUKS_DEV"
     say "       (cryptsetup reads the passphrase from YOUR terminal; this script never does)"
@@ -289,6 +305,30 @@ if [[ "$DRY_RUN" == "1" ]]; then
     say "Nothing was verified and nothing was written. Re-run with DRY_RUN=0."
     exit 0
 fi
+
+# --- resolve the gate helper NOW, before anything is asked of the operator -----
+# This is the fail-fast half of the trust chain. It runs before the terminal check
+# and long before the passphrase prompt, because the failure it prevents is the one
+# that costs the operator most: an interactive run that consumes a real passphrase
+# entry and then deletes its own artifact. A prerequisite discovered at line 400 is
+# not a prerequisite check.
+#
+# The self-check further down resolves AGAIN rather than reusing this result. That
+# is deliberate and not redundancy: between here and there sit the keyslot prompt,
+# a human typing a passphrase, the location choice and the reachability answer —
+# minutes during which the filesystem can change. Settling trust at the front and
+# re-settling it at the point of use is the only honest ordering.
+if ! resolve_reviewed_helper; then
+    die "no trusted gate helper at $CUSTODY_HELPER_ROOT/$CUSTODY_HELPER_NAME (rejected:$HELPER_REJECTED)
+Nothing has been asked of you yet, and nothing was written — deliberately. This
+recorder will not prompt for a recovery passphrase and then discover it has nothing
+trustworthy to check the result against.
+Expected content sha256 $CUSTODY_HELPER_SHA256.
+Fix: sudo env DRY_RUN=0 <checkout>/scripts/maintenance/install-workstation-scripts.sh
+If the gate source legitimately changed, update CUSTODY_HELPER_SHA256 in the same
+commit as the source; fixture group 31 fails CI if the two drift apart."
+fi
+say "gate helper accepted: $HELPER (provenance: $HELPER_PROVENANCE)"
 
 # --- the interactive part: needs a real terminal, and refuses without one -----
 # Silent failure here would be the worst kind: a gate recording a verification
@@ -405,9 +445,10 @@ chown root:root "$TMP_AT" || die "could not set ownership on the attestation"
 # decision, and it must never be described as one. Verifying an answer by
 # executing the thing under test proves nothing about it: a substituted helper
 # prints whatever its author wanted, and by then it has already run as root.
+# Re-resolve at the point of use (see the fail-fast block above for why both exist).
 if ! resolve_reviewed_helper; then
     rm -f "$TMP_AT"
-    die "no trusted gate helper at $CUSTODY_HELPER_ROOT/$CUSTODY_HELPER_NAME (rejected:$HELPER_REJECTED)
+    die "the gate helper stopped being trustworthy between the pre-check and here (re-check failed). Rejected:$HELPER_REJECTED
 There is deliberately no fallback: this recorder will not consult a copy it cannot
 prove is the reviewed one. Expected content sha256 $CUSTODY_HELPER_SHA256.
 Remedy: run install-workstation-scripts.sh, and if the source has legitimately
@@ -415,7 +456,7 @@ changed, update CUSTODY_HELPER_SHA256 here in the same commit as the gate source
 (fixture group 31 fails if the two drift).
 Nothing was written: an artifact I cannot check is not an attestation."
 fi
-say "gate helper: $HELPER (provenance: $HELPER_PROVENANCE, sha256 $CUSTODY_HELPER_SHA256)"
+say "self-check helper: $HELPER (provenance: $HELPER_PROVENANCE, sha256 $CUSTODY_HELPER_SHA256)"
 if [[ "$HELPER_PROVENANCE" == "dev-seam-pinned" ]]; then
     say "NOTE: DEV SEAM — unprivileged, so no artifact can be written by this run."
     say "      The digest and interface rules still applied; only the root-owner rule"
