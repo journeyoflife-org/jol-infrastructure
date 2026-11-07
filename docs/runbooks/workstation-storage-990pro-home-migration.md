@@ -877,30 +877,61 @@ exactly why root must take the capture. And `lsattr` returned `Permission denied
 **ext2 flags on those three files are UNVERIFIED** as well; only xattrs were settled,
 by `os.listxattr`, which needs no read permission on the file.
 
-#### Capture before installing — root, per-file, and aborting on failure
+#### Capture before installing — a tool, not a shell block
 
-The installer overwrites in place and keeps **no** copy of what it replaces, so the
-capture below is the only rollback point for the three pre-existing files. It is run
-as root, without a glob on the read side, and every step must succeed:
+The installer overwrites in place and keeps **no** copy of what it replaces, so a
+capture is the only rollback point for the three pre-existing files.
+
+This step used to be the fenced bash block above. It was wrong three times, and an
+operator found all three by pasting it into a login shell:
+
+1. It wrote to `/root/jol-bin-capture-<TS>`. `/root` is `700 root:root`, so the
+   `mkdir` failed for an unprivileged caller, the `cp` then targeted a directory
+   that did not exist, and the run produced only errors.
+2. Even aimed somewhere writable it could not work without root, because the three
+   pre-existing files are `750 root:root` and unreadable to uid 1000 — the very
+   reason their prior digests were recorded as UNVERIFIED.
+3. It aborted with `exit 1`. In a script that is right; pasted into a terminal it
+   closes the session, so the failure handler destroyed the place reporting it.
+
+A procedure whose correct use depends on the operator noticing it must be run as
+root, in a script, and not pasted, is not a rollback plan. It is now a tool:
 
 ```bash
-TS=$(date -u +%Y%m%dT%H%M%SZ); BK=/root/jol-bin-capture-$TS
-mkdir -m 700 -p "$BK/attrs" || exit 1
-for n in jol-fix-backup-mount.sh jol-backup-home.sh jol-provision-home-disk.sh \
-         jol-migrate-home.sh jol-record-custody.sh jol-write-bench.sh; do
-    p="/usr/local/bin/$n"
-    if [[ -e "$p" ]]; then
-        cp -a -- "$p" "$BK/$n"            || { echo "CAPTURE FAILED: $n"; exit 1; }
-        sha256sum "$BK/$n"                >> "$BK/manifest.txt" || exit 1
-        stat -c '%n mode=%a owner=%U:%G size=%s mtime=%y' "$p" >> "$BK/attrs/$n.txt" || exit 1
-        getfacl -p "$p"                   >> "$BK/attrs/$n.txt" || exit 1
-        lsattr "$p"                       >> "$BK/attrs/$n.txt" 2>/dev/null || echo "flags: UNVERIFIED" >> "$BK/attrs/$n.txt"
-    else
-        echo "$n ABSENT-PRE-INSTALL"      >> "$BK/manifest.txt"  || exit 1
-    fi
-done
-sync; echo "capture OK: $BK"
+# plan, no root, writes nothing — read what it found before escalating
+/opt/jol/delivery/jol-infrastructure-home-migration/scripts/maintenance/capture-installed-workstation-scripts.sh
+
+# capture
+sudo env DRY_RUN=0 \
+  /opt/jol/delivery/jol-infrastructure-home-migration/scripts/maintenance/capture-installed-workstation-scripts.sh
+
+# prove the capture before relying on it (read-only)
+.../capture-installed-workstation-scripts.sh --verify /var/backups/jol-workstation/pre-install-<TS>
 ```
+
+What the tool guarantees, and why each one is not decoration:
+
+- **Names are derived from the installer's own `TARGETS` array**, never recalled
+  here. A hand-copied list has already produced a probe wrong in both directions on
+  this host. An empty derived list aborts; a capture of nothing looks exactly like
+  success.
+- **Every copy is re-hashed against its original** before the run is called good.
+  `cp -a` exiting 0 is not evidence that the copy equals the source.
+- **`_CAPTURE_COMPLETE` is written last**, so an interrupted directory can never be
+  mistaken for a rollback point — and `--rollback` refuses one.
+- **`--verify` reports how many entries it examined** and fails on zero. The first
+  draft of that function filtered on the wrong manifest field, matched nothing, and
+  printed "capture verified" about files it had never opened; fixtures 4c/4d and the
+  entry-count check are what keep that from coming back.
+- **`xattrs:` is read via `python3 os.listxattr`**, because `getfattr` is not
+  installed on this host (measured: command not found). A missing binary reports
+  nothing, and nothing must not be written as "no xattrs".
+- **Destination is `/var/backups/jol-workstation`** — on `/`, so it survives a
+  reboot (unlike `/tmp`) and survives Phase 2 (unlike `/home`). Each directory level
+  is chmod 700 explicitly, because `mkdir -p -m` applies the mode only to the
+  deepest component.
+
+Abort rule unchanged: **if the capture fails, do not install.**
 
 Abort rule: **if capture fails, do not install.** A failed capture leaves the three
 existing files with no prior copy, and `install -o root -g root` will have replaced
@@ -915,7 +946,7 @@ hard prerequisite for recording custody. The chain is therefore strictly ordered
 running it out of order now fails rather than quietly degrading:
 
 ```
-1. capture the three pre-existing installed scripts   (root; abort everything on failure)
+1. capture-installed-workstation-scripts.sh             (root for the capture; abort on failure)
 2. install-workstation-scripts.sh                     (root)
 3. jol-record-custody.sh                              (root, DRY_RUN=0, at a terminal)
 4. jol-migrate-home.sh --preflight                    (root; expect rc 0 or 1)
@@ -1016,15 +1047,25 @@ Restore the three that existed, remove only the three recorded as
 `ABSENT-PRE-INSTALL`, and never with a wildcard:
 
 ```bash
-BK=/root/jol-bin-capture-<TS>
-for n in jol-fix-backup-mount.sh jol-backup-home.sh jol-provision-home-disk.sh; do
-    [[ -e "$BK/$n" ]] || { echo "no capture for $n — refusing to guess"; exit 1; }
-    install -m 750 -o root -g root "$BK/$n" "/usr/local/bin/$n" || exit 1
-    sha256sum "/usr/local/bin/$n" | sed "s|.*|restored $n|"
-done
-grep 'ABSENT-PRE-INSTALL' "$BK/manifest.txt" | while read -r n _; do
-    rm -f -- "/usr/local/bin/$n" && echo "removed $n (introduced by this install)"
-done
+sudo env DRY_RUN=0 \
+  /opt/jol/delivery/jol-infrastructure-home-migration/scripts/maintenance/capture-installed-workstation-scripts.sh \
+  --rollback /var/backups/jol-workstation/pre-install-<TS>
+```
+
+This replaced a hand-written loop that hardcoded `install -m 750 -o root -g root`
+for all three files. That number was this host's *current* mode, read off a
+directory listing, not a recorded invariant: the tool restores the mode and owner
+from the manifest row captured for that specific file, and re-hashes the restored
+file against the recorded digest before declaring success. It also removes only the
+names the capture measured as `ABSENT-PRE-INSTALL`, and refuses outright if
+`_CAPTURE_COMPLETE` is missing — so a half-finished capture cannot be used to
+delete a file whose prior state was never recorded.
+
+The judgement about `750` versus `755` still stands and is the operator's, not the
+tool's: restoring the recorded `750` reinstates the state where uid 1000 cannot read
+the scripts it runs, which is exactly what made those three files unverifiable. If
+the intent is to undo a *bad script* rather than to undo *the change*, install the
+copy at `755` afterward and say which was meant in the ledger row.
 systemctl daemon-reload    # unit files do not reference these, but the PATH cache may
 /usr/local/bin/jol-backup-home.sh --report   # the pre-existing trio still functions
 ```
