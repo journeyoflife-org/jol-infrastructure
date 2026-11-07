@@ -87,6 +87,42 @@ dirty_verdict() {
     printf 'DIRTY\n'
 }
 
+# -----------------------------------------------------------------------------
+# pre_destination_verdict — what will this install do to the file that is there now?
+#
+# Added 2026-11-07 after a real incident. The pre-install capture found that
+# /usr/local/bin/jol-backup-home.sh (sha256 78e63ff8…, 16573 bytes) matches NO
+# blob in any object database on this host — not in the shared checkout, not in
+# either worktree clone, not in any stash — while the tracked history for that
+# path begins at cd8fdc5, stamped 17:41, i.e. 72 minutes AFTER the 16:29 install
+# that put the file there. The host had been running an unrecorded draft for two
+# days. `install` replaces the inode, so the next install would have destroyed the
+# only copy of it, silently and irreversibly.
+#
+# The parity check that already exists reports exactly this fact — but only AFTER
+# the writes, in the verify pass. Discovering "host and repo differ" after you
+# have overwritten the host is not a check, it is an obituary. So the comparison
+# moves to the front, where it can still change the operator's mind.
+#
+#   $1 dst   $2 src   ->  ABSENT | UNVERIFIED | IDENTICAL | DIFFERS:<dst16>:<src16>
+#
+# UNVERIFIED is its own answer and is never folded into ABSENT: a destination that
+# exists but cannot be read is the state that hid this drift for two days.
+# -----------------------------------------------------------------------------
+pre_destination_verdict() {
+    local dst="${1:-}" src="${2:-}" a b
+    [[ -e "$dst" ]] || { printf 'ABSENT\n'; return 0; }
+    if [[ ! -r "$dst" ]]; then
+        printf 'UNVERIFIED\n'
+        return 0
+    fi
+    a="$(sha256sum "$src" 2>/dev/null | cut -d' ' -f1)"
+    b="$(sha256sum "$dst" 2>/dev/null | cut -d' ' -f1)"
+    if [[ -z "$a" || -z "$b" ]]; then printf 'UNVERIFIED\n'; return 0; fi
+    if [[ "$a" == "$b" ]]; then printf 'IDENTICAL\n'; return 0; fi
+    printf 'DIFFERS:%s:%s\n' "${b:0:16}" "${a:0:16}"
+}
+
 # --- guards ------------------------------------------------------------------
 HOST_ID="$(hostname -s 2>/dev/null || echo unknown)"
 for h in pve-prod-hv01 pbs01 llm-prod-lt01 rag-prod-lt01 mcp-prod-lt01 her-prod-lt01; do
@@ -100,6 +136,7 @@ fi
 say "=== install-workstation-scripts.sh (DRY_RUN=$DRY_RUN, host=$HOST_ID, target=$BIN_DIR) ==="
 
 FAILED=0
+SAME_COUNT=0; DIFF_COUNT=0; NEW_COUNT=0; UNKNOWN_COUNT=0
 for pair in "${TARGETS[@]}"; do
     src="$REPO_DIR/${pair%%|*}"
     rest="${pair#*|}"
@@ -167,8 +204,42 @@ for pair in "${TARGETS[@]}"; do
         fi
     fi
 
+    # --- say what is about to be overwritten, while it is still recoverable -----
+    PDV="$(pre_destination_verdict "$dst" "$src")"
+    case "$PDV" in
+        ABSENT)
+            say "target : $dst does not exist — install creates it (mode $mode)"
+            NEW_COUNT=$((NEW_COUNT + 1))
+            ;;
+        IDENTICAL)
+            say "target : $dst exists, content ALREADY MATCHES the reviewed source — install changes mode only"
+            SAME_COUNT=$((SAME_COUNT + 1))
+            ;;
+        UNVERIFIED)
+            say "target : $dst exists but is NOT READABLE by uid $(id -u) — content comparison IMPOSSIBLE from here."
+            say "         This is not 'absent' and not 'already correct'. Run the install as root, or read the"
+            say "         destination's digest first; an unreadable destination has hidden host/repo drift before."
+            UNKNOWN_COUNT=$((UNKNOWN_COUNT + 1))
+            ;;
+        DIFFERS:*)
+            say "target : $dst content DIFFERS from the reviewed source — install will REPLACE it"
+            say "         destination ${PDV#DIFFERS:}  source ${PDV##*:}"
+            say "         If that content exists in no commit, this is the only moment it can be saved:"
+            say "         run capture-installed-workstation-scripts.sh BEFORE DRY_RUN=0."
+            DIFF_COUNT=$((DIFF_COUNT + 1))
+            ;;
+    esac
+
     run install -m "$mode" -o root -g root "$src" "$dst" || { FAILED=1; continue; }
 done
+
+say ""
+say "destination survey: $SAME_COUNT already identical, $DIFF_COUNT content will change," \
+    "$NEW_COUNT new, $UNKNOWN_COUNT unreadable from uid $(id -u)"
+if (( DIFF_COUNT > 0 || UNKNOWN_COUNT > 0 )); then
+    say "NOTE  : a capture of $BIN_DIR is the difference between 'replace' and 'destroy'."
+    say "        scripts/maintenance/capture-installed-workstation-scripts.sh"
+fi
 
 echo
 say "=== verify ==="

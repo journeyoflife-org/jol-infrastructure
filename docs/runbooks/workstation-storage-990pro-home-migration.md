@@ -1097,6 +1097,56 @@ sudo /usr/local/bin/jol-migrate-home.sh --preflight
 
 The last line is the read-only root preflight. It does not copy, mount or write.
 
+### 4.4e A production artifact that exists in no commit (found 2026-11-07 by the capture)
+
+The pre-install capture made readable, for the first time, the three installed
+scripts that uid 1000 could never open. Two match committed content byte for byte.
+The third does not, and that is a finding in its own right:
+
+| installed name | captured sha256 | committed HEAD blob | verdict |
+|---|---|---|---|
+| `jol-fix-backup-mount.sh` | `8278a0c31bc14ecf…` | `8278a0c31bc14ecf…` | identical — install changes mode only |
+| `jol-provision-home-disk.sh` | `b58c737f8ff8032e…` | `b58c737f8ff8032e…` | identical — install changes mode only |
+| `jol-backup-home.sh` | `78e63ff8f0f235e8…` (16573 B) | `96039c4df64227ac…` (18231 B) | **DIFFERS — and the installed content is in no commit, in no ref, in no stash** |
+
+The search behind that last claim was validated positively before being trusted
+negatively: the same object scan **does** find HEAD's version (one blob of size
+18231, digest matching) in both repositories, so "zero blobs of size 16573" is a
+result and not a broken probe. Tracked history for `backup-workstation-home.sh`
+begins at `cd8fdc5`, stamped 2026-11-05 **17:41** — 72 minutes after the 16:29
+install that placed the file. So the host has been running a draft that was never
+committed, and the committed version is a later evolution of it.
+
+Three consequences, in order of importance:
+
+1. **The capture is the only reason this is recoverable.** `install` replaces the
+   inode; had step 2 run first, the 16573-byte version would have been destroyed
+   with no copy anywhere — not on the host, not in git, not in a stash. This is the
+   concrete justification for §4.4d's capture step, and it is why the installer now
+   prints a destination survey *before* writing (see below).
+2. **Review the difference before installing.** The committed file is 1658 bytes
+   larger, which most likely means the draft is simply older. But "most likely" is
+   not a check: if any host-only fix went into that draft, installing discards the
+   behaviour the host has actually depended on since 2026-11-05.
+3. **This is a CC8.1 finding, not just a curiosity.** An unversioned production
+   artifact ran for two days undetected because the file was unreadable to the
+   account doing the reviewing, and the parity check that would have named it runs
+   *after* the writes. The guard the installer already had compares the SOURCE
+   against HEAD; nothing compared the DESTINATION against HEAD until now.
+
+Tooling change made in response: `install-workstation-scripts.sh` now classifies
+every destination **before** it writes — `ABSENT`, `IDENTICAL`, `DIFFERS` (with both
+digests), or `UNVERIFIED` when the destination exists but cannot be read — prints a
+survey tally, and names the capture tool whenever content would be replaced or
+cannot be inspected. The existing parity check still runs afterwards; what changed is
+that the operator learns it while the file is still there. `UNVERIFIED` is kept
+separate from `ABSENT` deliberately: that collapse is exactly what hid this drift.
+Covered by fixtures 1a-1o in the new `tests/test-installer-survey.sh`, including 1g,
+which asserts the two tokens are not the same answer. A separate suite rather than a
+group inside `test-installer-guard.sh` because that suite's group 5 depends on its
+pinned `BIN_DIR` staying empty, and this one's whole purpose is to populate a
+`BIN_DIR` with destinations in four different states.
+
 ### 4.5 Gate
 `df -h /home` shows the new volume; `ls -Z`/`stat` permissions match; the IDE starts; the agent starts;
 `git -C /opt/jol/repos/jol-infrastructure status` is clean; SSH keys still authenticate
