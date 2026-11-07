@@ -123,15 +123,44 @@ sudo tune2fs -m 1 /dev/nvme1n1p7
 df -h /home        # Avail should rise by ~3.7 GiB
 ```
 
-This is mitigation, not a fix. **The growth figure this section originally carried — "`/home` is
- growing ~3–4 GiB/day and will cross the bar again within days" — was measured on 2026-11-06 and is
- wrong by roughly two orders of magnitude.** `capacity-samples.tsv` holds 15-minute MiB-resolution
- samples: `/home` free space moved 8512 → 8568 → 8563 → 8940 MiB across the recorded window, i.e. it
- *gained* ~0.4 GiB, and the watchdog's own 584-minute window measures **27 MiB/day**. Short 15-minute
- windows extrapolate to 0.1–2.8 GiB/day because IDE and agent caches refill in bursts; that burstiness
- is real and is what makes an individual write fail, but it is not a drain rate. Derive any remaining-
- time figure from the samples file with the awk recipe in `workstation-capacity-check.sh`'s header,
- which refuses on fewer than two samples or under an hour of history. Do not restate a rate here.
+This is mitigation, not a fix.
+
+> **Both rates this section has carried are wrong, and the second one was mine.**
+>
+> Measured 2026-11-07 17:15Z from 106 samples of `capacity-samples.tsv`, spanning
+> **1.91 days**: availability ran 8512 → 7684 MiB, a net **−828 MiB**, i.e.
+> **≈ −434 MiB/day**. Taken per local day by the *minimum* availability observed:
+>
+> | day | min avail | max avail | day-over-day change of min |
+> |---|---|---|---|
+> | 2026-11-05 | 8512 MiB | 9249 MiB | — |
+> | 2026-11-06 | 8066 MiB | 9010 MiB | **−446 MiB** |
+> | 2026-11-07 | 7674 MiB | 7950 MiB | **−392 MiB** |
+>
+> So the original claim of **3–4 GiB/day was ~8× too high**, and my 2026-11-06
+> replacement of **27 MiB/day was ~15× too low** — and I wrote into this file that
+> the original was wrong "by roughly two orders of magnitude", which is itself now
+> falsified. The direction of my error is the part worth dwelling on: it made the
+> problem look like it could wait.
+>
+> **Why both went wrong the same way.** They extrapolated from a short window. This
+> filesystem is dominated by episodic IDE/agent cache writes and cleanups, so free
+> space oscillates within a day by ~700–1100 MiB (compare each day's min with the
+> next day's max). Any window shorter than a full oscillation cycle measures the
+> phase, not the trend. A 584-minute window that happened to catch a cleanup
+> produced +0.4 GiB and a reassuring "27 MiB/day"; a 15-minute burst produced
+> multi-GB/day and an alarming one.
+>
+> **Method, so the next reader does not repeat it:** derive the rate from the
+> per-day **minimum**, over at least three days, and report the two-day deltas
+> alongside. Never from first-to-last sample, and never from a window shorter than
+> the oscillation amplitude.
+>
+> **What that means for urgency.** At ≈ 400 MiB/day and `CAP_MIN_FREE_MIB=4096`,
+> `/home` crosses the watchdog's alert floor in roughly **8–9 days**, or about
+> **20 days** if §2.0's reserve change is applied first. It is not a today
+> emergency and it is not the near-steady-state my last figure implied. Both
+> numbers are projections from 1.9 days of data; re-measure rather than restate.
 
 Nothing in this runbook proceeds until Phase 0 passes its gate. This is the step that makes every later
 step reversible.
@@ -148,7 +177,7 @@ unverified. **It has now been verified, and the recommendation was wrong.** Meas
 | `tcp/22` | **open** | the ADR-008 SSH grant works |
 | `tcp/8007` | **rc=124 — timeout** | **the PBS API is firewalled off from this box, by design** |
 | `proxmox-backup-client` | **not installed** | the client is absent as well |
-| `proxmox-backup-file-restore` | absent | so no local restore drill is possible yet |
+| `proxmox-backup-file-restore` | absent | removes one route to a local restore drill, not all of them (a mounted PBS image, `pbs-proxy`, or an extracted group would each work). The absence describes the tool; the absence of a *record* is the finding — see §4.4e |
 
 ADR-008 added `tcp dport 22 ip saddr 192.168.88.249/32 accept` and **deliberately left 8007 alone** — it
 stays restricted to `10.10.10.0/24`, `10.60.60.0/24` and `10.30.30.10`. So the §2.2/§2.3 procedure below
@@ -729,7 +758,7 @@ expensive.
 | 3 | The scripts are actually installed on the host | **FAILING** — probed against the names derived from the installer's own `TARGETS` array: three of six are absent from `/usr/local/bin` (`jol-migrate-home.sh`, `jol-record-custody.sh`, `jol-write-bench.sh`), and the three that exist (`jol-fix-backup-mount.sh`, `jol-backup-home.sh`, `jol-provision-home-disk.sh`) are all mode `750 root:root` and so unreadable by uid 1000 — and after the reclassification landed in this same thread, **all three** of them are manifest-`755` but deployed-`750`, i.e. the per-target-mode change is not on the host at all. Their content is therefore **UNVERIFIABLE** by uid 1000 — not "drifted", unreadable | owner: one `DRY_RUN=0 sudo install-workstation-scripts.sh` (or the repo copy) re-run |
 | 4 | §3.6 sustained-write measurement recorded | **OPEN, and it is a planning prerequisite, not a code-enforced gate** — measured 2026-11-06: nothing in `migrate-home-to-jolhome.sh` or `backup-workstation-home.sh` reads the benchmark evidence, so no gate will refuse the cutover without it. Its stated purpose is to size the copy window; until it exists the window is a guess, and a window that runs out mid-migration leaves `/home` unmounted. Run it, but do not describe it as blocking when it is not | owner, as root |
 | 5 | Boot posture is not a trap | **PASS** — crypttab options `luks`, and both `Automatic-Reboot` and `Automatic-Reboot-Time` are commented out in `50unattended-upgrades`, so nothing reboots the machine into a prompt nobody is there to answer. The gate fails if the pair ever becomes real | automatic |
-| 6 | `tune2fs -m 1` on `/home` | **OPEN, and not urgent** — the documented rate recipe refuses to extrapolate on the artifact as it stands (exit 1: "only 0.773 h of history"), which is the designed refusal, so **no fill rate is derivable yet**. Raw: 9 samples, avail 8512 → 8568 → 8551 MiB, net +39 MiB first-to-last and −17 MiB peak-to-last — fluctuation, no sustained fill. Do this for headroom, not for time | owner, as root |
+| 6 | `tune2fs -m 1` on `/home` | **OPEN — and the cheapest risk reduction available on this host, wrongly deprioritised twice.** Re-measured 2026-11-07 over 106 samples / 1.91 days: drain ≈ **400 MiB/day** (§2.0 has the method and the per-day table), so at `CAP_MIN_FREE_MIB=4096` the alert floor is ~**8–9 days** away untreated and ~**20 days** after this change. The row previously read "not urgent" and claimed "no fill rate is derivable yet"; that rested on a 9-sample / 0.773 h window and on a 27 MiB/day figure that was ~15× too low. Both now superseded. It returns ≈4.7 GiB of the 5 % root reserve for one command and no data movement | owner, as root |
 | 7 | **NEW 2026-11-06** — the source can be staged offline: `/home` unmounted and its partition mounted read-only at `/mnt/home-src` | **NOT YET EXERCISED** — the corrected quiescence gate treats a live read-write `/home` as `LIVE_RW_SOURCE` and refuses the cutover from it. This is the intended shape, not a regression: the old guard could never be satisfied at all | owner, inside the rescue.target window (§4.4) |
 
 Item 3 blocks items 1, 2 and 4 in practice: the operator cannot run what is not installed.
