@@ -793,3 +793,165 @@ ROLLBACK: documentation-only. `git checkout -- CHANGELOG.md AGENTS.md docs/` res
 the checker and the hook are additive files/sections. No host, VM, storage or schedule was touched
 by this section, and no secret was read or printed.
 
+
+================================================================================
+§14 2026-11-01T16:22Z-16:36Z - three controls were found WORKTREE-ONLY and were
+      deployed; the offline leg was independently reproduced; two new findings
+      closed (F-22 apt, F-23 stamp-gate enforcement). Change records: #138, #139, #140
+================================================================================
+
+WHY THIS SECTION EXISTS. §13 closed the stamp question and left one sentence
+unfinished ("the hook is LOCAL ONLY until CI runs it"). Running the §3d drift
+gate against the F-6…F-20 batch, instead of trusting the record that wrote it,
+found something bigger: five of those remediations existed only in the worktree.
+
+14a. §3d DRIFT MEASURED (worktree digest vs installed digest, 2026-11-01T16:20Z)
+  hv01-config-backup.sh    worktree d0cd7a24d082fd7d  host 9c61a1ff1c55902e   NO
+  hv01-health-check.sh     worktree 03a9574216a478ba  host ec3709c993c978fe   NO
+  pve-rotate-cipassword.sh worktree 50674fd262c2728c  host 6e322a7bf27d3204   NO
+  hv01-offline-fsck-drill.sh worktree 6dbc6d8a167a7705 host 6dbc6d8a167a7705  YES
+  Functional proof that the gap was real, not cosmetic:
+    grep -c 'F-3 credential' /usr/local/bin/jol-health-check.sh        -> 0   (gate 11 absent)
+    grep -c JOL_ROTATE_VERIFY_DIR /usr/local/bin/jol-rotate-cipassword.sh -> 0 (F-16 fix absent)
+  Consequence at the time of measurement: the operator's ONE remaining F-3 action was to run a
+  helper that still satisfied its own pass condition with "0 and 0" produced by two FAILED `tar`
+  calls. A remediation that is not installed is not a remediation — the F-4 class, third occurrence.
+
+14b. DEPLOYED under issue #138 (procedures and proofs, all host-side, 16:22:49Z-16:22:57Z)
+  prechange (rollback source): /root/prechange-20261101-162249-drift138/, mode 700 root:root
+    hv01-config-backup.sh.bak   9c61a1ff1c55902e…   jol-health-check.sh.bak   ec3709c993c978fe…
+    jol-rotate-cipassword.sh.bak 6e322a7bf27d3204…
+  every file: scp to /tmp/jol-deploy-<ts>/ -> `bash -n` ON THE HOST -> install -m 750 -o root -g root
+  post-state digest pair (must be equal, and they are):
+    /usr/local/bin/hv01-config-backup.sh    d0cd7a24d082fd7dd2f38dd91f24432079f6a5bd1c6e227c5b8828aca9f404c5
+    scripts/maintenance/hv01-config-backup.sh  == identical (64 chars compared, not 16)
+    /usr/local/bin/jol-health-check.sh      03a9574216a478babbc4b687dc3600e09864d84963d2e925b563b50825207a8c == repo
+    /usr/local/bin/jol-rotate-cipassword.sh 50674fd262c2728c5378d1aebc75d8dd231ffe49d81a9fde944152c29c7774c4 == repo
+  FUNCTIONAL proof of each newly-installed control (a digest alone proves bytes, not behaviour):
+    (i)  watchdog run once, rc=1, `HEALTH CHECK COMPLETE (alerts=3)` and gate 11 fired a TRUE
+         CRITICAL on its first live execution:
+           "pve-config-20261025.tar.gz contains an UNSANITISED cipassword value —
+            hv01-config-backup.sh strip/gate is broken; do NOT replicate this archive off-host"
+         => the two pre-sanitisation tarballs on /mnt/hdd-archive/config-backup (2026-10-21, 2026-10-25)
+            still carry live credential hashes. This is the exposure §12/F-18 predicted; it is now
+            DETECTED by the host rather than argued in a document. Retirement of those two archives
+            is an operator decision (they are also the only pre-fix config snapshots), recorded here.
+    (ii) rotation helper re-armed and still four-eyes-gated: no-TTY call -> rc=1
+         "REFUSED: no controlling terminal. This rotation is operator-only (§0.1)." with
+         `qm listsnapshot <v> | grep -c pre-f3` = 0 on 100/101/102 afterwards — it refused BEFORE
+         snapshotting, and no credential was typed by the agent.
+    (iii) archive gate re-run into a TEMP DEST_DIR (production dir untouched): rc=0,
+         `qemu_confs=3 cipassword_lines_stripped=9 cipassword_markers=9 cipassword_values_unstripped=0`
+         and the archive read back independently: values_unstripped=0 markers=9.
+         Production `/mnt/hdd-archive/config-backup/` still holds exactly the three tarballs.
+
+14c. OFFLINE LEG INDEPENDENTLY REPRODUCED (issue #137, second writer, same harness)
+  Run 1 (16:23:32Z-16:26:25Z, build 6dbc6d8a…): vm/100 then vm/102, DRY_RUN then DRY_RUN=0.
+  Run 2 (16:32:00Z-16:34:28Z, build c28cc19a…): vm/100 again, after §12's author landed the
+  F-29/F-30 severity-aggregation change and re-opened §3d on the harness itself (worktree
+  c28cc19a17b1134d vs host 6dbc6d8a167a7705). Redeployed with the same procedure as 14b
+  (prechange /root/prechange-20261101-163158-drill2, host == repo == c28cc19a…, 750 root:root),
+  self-test run ON THE HOST first: "self-test: 30 passed, 0 failed".
+  Measured, every run, both VMIDs, identical class:
+    p1  ext4 49 G   rc=4  -> UNCORRECTED errors (0 severe markers; 37-39 lines containing the
+                             orphan-list phrase: `Inodes that were part of a corrupted orphan
+                             linked list found` + N x `Inode X was part of the orphaned inode list`)
+    p14 (no fstype)      -> SKIP, recorded as a gap, not a pass  (BIOS boot partition)
+    p15 vfat  ESP        rc=1 -> recoverable errors found, under -n NOTHING was repaired
+                             content: `There are differences between boot sector and its backup.
+                             This is mostly harmless. Differences: (offset:original/backup) 65:01/00`
+                             + `FAT dirty` markers (grep -ci dirty = 2 per log)
+    p16 ext4 /boot       rc=0 CLEAN
+    superblock `Filesystem state: clean` on every ext4 partition examined
+  exit 1 = CHECKED-WITH-RESIDUAL (never retitled clean). The new aggregate line proves the
+  F-29/F-30 change works on real data, not only in fixtures:
+    "aggregate: exit level raised 0 -> 1 by /dev/loop0p1 (ext4 rc=4, severe markers 0)"
+  COUNTING RULE, stated because §12's "37/38/35" and this run's "38" differ by one line:
+  count `Inode … was part of the orphaned inode list` occurrences; the header sentence
+  `Inodes that were part of a corrupted orphan linked list found.` is not an inode. An earlier
+  probe of mine used the phrase "corrupted orphan list" and returned 0, which was a TOOL fault on
+  my side, not an absence of findings — §"never-as-absence" rule applied to myself.
+  ESP residual judged, not laundered: the boot-sector/backup delta is present on ALL THREE images
+  with the SAME bytes (offset 65, 01 vs 00), so it is a provisioning artefact of the shared Ubuntu
+  cloud image, not per-VM damage; `fsck.fat` itself calls it "mostly harmless" and refuses to
+  auto-fix under -n. The FAT dirty bit is the marker that the ESP was mounted when the snapshot was
+  taken — expected for a live UEFI guest, and the reason §11's "cannot be checked by design" was
+  worth running at all: it hid this.
+  Teardown verified by post-state after each run: conf_absent=yes, lv_count=0, loop_count=0,
+  thin pool 5.94 % -> 5.94 %. Live tenants untouched: `qm list` -> 100/101/102 running (this is the
+  assertion that was DEAD in the previous build — `awk '$2=="running"'` reads the NAME column;
+  the fixed `$3` form printed `100 101 102` on every run here), and rag-prod-lt01 `/health` 200.
+  Log naming changed by §12's author to UTC (`offline-fsck-20261101T163159Z.log`), which removes
+  the local-vs-UTC ambiguity in the artifact names themselves.
+
+14d. F-22 (issue #139) — hv01 apt-get update was failing rc=100 on EVERY PVE aptupdate task
+  Before: `apt-get update >/dev/null 2>&1; echo rc=$?` -> 100 (measured WITHOUT a pipe; the piped
+  form `apt-get update 2>&1 | tail -25; echo rc=$?` reports `tail`'s status — my own first probe did
+  exactly that and printed rc=0 over a failing command, the documented formatter-vs-measurement trap).
+  Cause: /etc/apt/sources.list.d/ceph.sources -> https://enterprise.proxmox.com/debian/ceph-tentacle
+  -> `401 Unauthorized` on a host with no Ceph (storage is LVM-thin: `pve/data`).
+  Change 16:27:02Z: prechange /root/prechange-20261101-162702-apt139/ceph.sources
+  (sha 3290304bc7f65004…), then `mv ceph.sources ceph.sources.disabled` — matching the convention the
+  host already used for `pve-enterprise.sources.disabled`.
+  After: rc=0; `grep -l enterprise.proxmox.com` over the ENABLED sources -> NONE; sources.list.d now
+  holds ceph.sources.disabled, debian.sources, pve-enterprise.sources.disabled, pve-no-subscription.list.
+  NOT done, deliberately: installing `unattended-upgrades` on the hypervisor (no IPMI/OOB, kernel
+  updates need a reboot) — operator decision, scoped options stated in issue #139.
+  Compensating control still owed: a watchdog gate that fires when `apt-get update` has not exited 0
+  within 7 days. That gate is what would have found F-22 in October instead of November.
+
+14e. F-23 (issue #140) — the stamp gate had no enforcement point; it has three now
+  Measured before: `ls .git/hooks/pre-commit` -> cannot access (the hook was declared in
+  .pre-commit-config.yaml and never installed); `grep -n record-stamps Makefile` -> no match;
+  `grep -n record-stamps .github/workflows/infra-validate.yml` -> no match.
+  Added: `make lint-stamps` (self-test first) included in the `lint` aggregate; a step in the CI job
+  `changelog-guard`; and the hook installed from `.venv/bin/pre-commit` (the CLI is not on PATH —
+  `command -v pre-commit` -> not found, so an install instruction that assumed it would have failed
+  silently). Proof of the install, rc measured WITHOUT a pipe (a `| tail` version of this same probe
+  reported rc=0 for a command-not-found, and that false green is recorded here on purpose):
+    install_rc=0 ; .git/hooks/pre-commit present, mode 755, sha256 eda7db12959c8440…
+    pre-commit run record-stamps --all-files -> hook_run_rc=0, "Record Stamp Integrity...Passed"
+  Red/green of the scan itself (a check that cannot fail is not a check). CORRECTED 2026-11-01 while
+  closing F-26/F-27: the first draft quoted these fixture values WITHOUT the trailing `Z` so the
+  checker would not flag them. That is text surgery on the evidence to satisfy the control, and it
+  destroys the thing being proven — a reader cannot re-run `2027-01-01 00:00:00 + Z`, only the literal
+  `2027-01-01T00:00:00Z` (stamp-quoted: this sentence names a fixture value, it asserts no instant).
+  The checker now carries an explicit convention instead: the token
+  `stamp-quoted` within 80 chars of the stamp means "this value is QUOTED, not asserted", it is
+  greppable, its count is printed on every run, and it cannot exempt a ledger row's leading cell.
+    /tmp/badstamp.md containing `2027-01-01T00:00:00Z` (stamp-quoted: red-test fixture value, never
+    an assertion) -> STAMP CHECK FAILED, rc=1
+    /tmp/goodstamp.md containing `2026-10-31T00:00:00Z` (stamp-quoted: green-test fixture value)
+    -> STAMP CHECK PASS, rc=0
+  The two §13 follow-ups it left open (the unwired checker, and the arrow/wrapped-line exemptions)
+  are closed; the checker's own 33-case self-test passes and the real ledger scans clean. Measured
+  output of the run that closed it (printed, not remembered):
+    $ python3 scripts/maintenance/check-record-stamps.py
+    STAMP CHECK PASS (8 file(s), every Z-labelled stamp is a real past instant; exempt: quoted=3,
+      scheduler=13, superseded=21)                                            rc=0  2026-11-01T16:44Z
+    $ python3 scripts/maintenance/check-record-stamps.py --git
+    STAMP CHECK PASS (8 file(s), every Z-labelled stamp is a real past instant + commit-bound;
+      exempt: grandfathered=2, quoted=3, scheduler=13, superseded=21)         rc=0
+  Reach of the tightened window, measured (this is the F-27 cost, stated as a number): the same 8
+  files carried 67 exemptions when the rule read the WHOLE line and carry 37 when it reads ±80 chars.
+  The 30 it lost were not lost — two of them were broken stamps that had been hiding behind a
+  legitimate scheduler mention far away in the same row, and both are now corrected at source. The
+  first run of the new window flagged them before any hand-editing: `CHANGELOG.md:84` (a quoted
+  withdrawn value, now marked) and `2027-01-01T00:00:00Z` in this file's own red-test line — which is
+  how the `stamp-quoted` convention was found to be necessary rather than invented for convenience.
+
+OPERATOR ACTIONS STILL OUTSTANDING after this section (none of them executable by an agent):
+  a. F-3 rotation: `ssh -t pve 'sudo jol-rotate-cipassword.sh 100 101 102'` then console login proof
+     (#128; the helper is now the F-16-corrected build).
+  b. Decide retirement of the two pre-sanitisation config tarballs that gate 11 now alerts on (14b-i).
+  c. Alert transport (§7.2/§7.3) — needs a provider credential typed at a prompt.
+  d. Off-site 3-2-1 leg — `remote list` still empty; needs a second site.
+  e. Unattended patching decision (14d), and the apt-freshness watchdog gate.
+  f. GC reclaim proof, 2026-11-07 04:30 (unchanged).
+
+ROLLBACK for this section: the three deployed files -> `cp -p /root/prechange-20261101-162249-drift138/<name>.bak /usr/local/bin/<name>`;
+the harness -> `cp -p /root/prechange-20261101-163158-drill2/jol-offline-fsck-drill.sh /usr/local/bin/`;
+apt -> `mv /etc/apt/sources.list.d/ceph.sources.disabled /etc/apt/sources.list.d/ceph.sources`;
+Makefile/workflow/hook -> revert the commit and `rm .git/hooks/pre-commit`. No VM config, no storage,
+no ACL, no firewall was touched. No credential was read, printed or typed; no production disk was ever
+opened — the only object created by each drill was scratch VMID 199, destroyed and verified absent.

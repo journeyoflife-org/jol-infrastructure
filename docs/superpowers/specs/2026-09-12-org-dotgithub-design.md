@@ -212,7 +212,7 @@ Mirror of `jol-infrastructure` id `18809087` with CI-dependent rules removed.
 | Direct push refused | `git push origin main` after ruleset | rejected **only if the actor lacks bypass — see note below** |
 | Delete/force refused | `git push --delete origin main` | rejected **only if the actor lacks bypass — see note below** |
 | Signature real | `git log -1 --pretty='%G?'` | `G` |
-| Public-exposure leak scan | `grep -rEi '10\.(10|30|40|60)\.|iDRAC|prox[0-9]|pve-prod|pagerduty|CHANGE_ME' .` and `git-secrets --scan` / `trufflehog filesystem .` | **zero** findings |
+| Public-exposure leak scan | `grep -rEi '10\.(10\|30\|40\|60)\.\|iDRAC\|prox[0-9]\|pve-prod\|pagerduty\|CHANGE_ME' .` and `git-secrets --scan` / `trufflehog filesystem .` | **zero** findings |
 | Org profile renders | WebFetch `https://github.com/journeyoflife-org` | profile text present |
 | YAML templates parse | `python -c "import yaml,sys,glob; [yaml.safe_load(open(f)) for f in glob.glob('.github/ISSUE_TEMPLATE/*.yml')]"` | no exception |
 | Issue-template labels absent | `grep -rn 'labels:' .github/ISSUE_TEMPLATE/` | zero hits |

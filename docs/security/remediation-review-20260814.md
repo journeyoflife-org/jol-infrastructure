@@ -84,9 +84,9 @@ documented human-gated follow-up.
 
 | # | Observation | Severity | Disposition |
 |---|---|---|---|
-| O1 | If `age` fails mid-write at L114, `set -e` exits leaving an orphaned partial `.age` under `encrypted/`; no explicit ABORT log line for this path (plaintext is still safe) | Info | Add `trap ERR` handler or `|| { log ABORT; exit 1; }` in a future hardening pass |
+| O1 | If `age` fails mid-write at L114, `set -e` exits leaving an orphaned partial `.age` under `encrypted/`; no explicit ABORT log line for this path (plaintext is still safe) | Info | Add `trap ERR` handler or `\|\| { log ABORT; exit 1; }` in a future hardening pass |
 | O2 | L187 chmod-600 lands after the file briefly exists at default umask perms between L43 and L187; content in that window is non-secret metadata, dir is `700` anyway | Info | Optionally `install -m 600` the log at creation |
-| O3 | `find ... || true` (L161–164) masks find errors (e.g., unreadable subtree) | Info | Acceptable: script runs as root; inventory completeness is re-verified by post-run audit |
+| O3 | `find ... \|\| true` (L161–164) masks find errors (e.g., unreadable subtree) | Info | Acceptable: script runs as root; inventory completeness is re-verified by post-run audit |
 
 ## 6. Gate decision
 
