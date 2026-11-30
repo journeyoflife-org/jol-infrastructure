@@ -1,24 +1,37 @@
 # Tool Version Matrix
 
-Pinned versions for all infrastructure tooling. Update quarterly during maintenance window.
+Minimum-version **floors** for the tooling this repository runs, plus the versions actually measured
+on the workstation. Corrected 2026-11-01 (finding F-36/F-37): the previous table was a
+"Wishlist of pinned versions" — it listed AWS CLI/tfsec/kube-bench as tooling for a platform that has
+no AWS, kept **Qodana** although it was retired fleet-wide, named Terraform 1.9.x while the workstation
+runs 1.16.1, and asserted that `check-tools.sh` "validates CLI tools against minimum versions" when the
+script compared nothing (it printed the floor and ignored it). Every number below was read from the
+machine on 2026-11-01 with `./scripts/utils/check-tools.sh`; the CI column says where the tool is
+really enforced.
 
-| Tool | Version | Purpose | Install |
-|------|---------|---------|---------|
-| Terraform | 1.9.x | Infrastructure as Code | `brew install terraform` |
-| kubectl | 1.30.x | Kubernetes CLI | `brew install kubectl` |
-| Helm | 3.15.x | Package manager | `brew install helm` |
-| AWS CLI | 2.17.x | AWS management | `brew install awscli` |
-| pre-commit | 3.7.x | Git hooks | `pip install pre-commit` |
-| checkov | 3.2.x | Terraform policy | `pip install checkov` |
-| tfsec | 1.28.x | Terraform security | `brew install tfsec` |
-| OPA | 0.67.x | Policy engine | `brew install opa` |
-| kube-bench | 0.7.x | CIS benchmark | `brew install kube-bench` |
-| trivy | 0.54.x | Vulnerability scanner | `brew install trivy` |
-| syft | 1.8.x | SBOM generator | `brew install syft` |
-| jq | 1.7.x | JSON processor | `brew install jq` |
-| yq | 4.44.x | YAML processor | `brew install yq` |
-| Qodana | 2024.1.x | Code quality | JetBrains plugin |
-| Qoder plugin | 2026.917.73315602 | Agentic AI coding assistant (auto-update disabled; full IDE matrix below) | JetBrains plugin |
+| Tool | Floor (mandatory) | Workstation 2026-11-01 | Enforced by | Note |
+|------|-------------------|------------------------|-------------|------|
+| Terraform | ≥ 1.9.0 | 1.16.1 (`/usr/bin/terraform`) | `make lint-terraform`, CI `checkov-scan` | the AWS trees are frozen; Proxmox provider work lives in `jol-deploy` |
+| OPA | ≥ 0.60 | 1.18.2 (`/usr/local/bin/opa`) | `make opa-test`/`opa-fmt`, CI `opa-test` | |
+| checkov | ≥ 3.0 | 3.3.16 (`~/.local/bin/checkov`) | CI `checkov-scan` | 23 passed / 0 failed / 8 skipped on `main` (measured 2026-11-01) |
+| **trivy** | **≥ 0.76** | ⚠ **0.52.2 (`/snap/bin/trivy`) — FAILS the floor** | CI `trivy-scan` (trivy-action pinned by sha) | measured: 0.52.2 cannot scan this tree — `fs … terraform/` exits FATAL (walk error) and `fs … .` exits 0 with `Detected config files num=0`, a green from a scan that parsed nothing. `make trivy` now refuses a `num=0` result. Upgrade the snap before treating the local run as evidence |
+| Helm | ≥ 3.14 | **absent** | CI `helm-lint` | charts are linted in CI; local `make helm-lint` cannot run — UNVERIFIED locally, not a pass |
+| pre-commit | ≥ 3.5 | `.venv/bin/pre-commit` 4.6.0 **and** `/usr/bin/pre-commit` 4.5.1 (both measured 2026-11-23) | git hook (re-installed 2026-11-23, see the venv note below) + CI `pre-commit-autoupdate` | the hook dispatches through the venv interpreter (`INSTALL_PYTHON` in `.git/hooks/pre-commit`); the PATH copy is only a fallback, so verify with `.venv/bin/pre-commit --version`, not `command -v pre-commit` |
+| jq | ≥ 1.7 | 1.7 | scripts | |
+| yq | ≥ 4.0 | **absent** | — | no gate in this repo invokes it; listed because scripts/ may grow to need it |
+| shellcheck | ≥ 0.9 | 0.9.0 | `make lint-shell`, CI `shell-lint` | |
+| yamllint | ≥ 1.35 | 1.38.0 (`.venv/bin/yamllint`; **absent from PATH**) | `make lint-yaml`, CI `yaml-lint` | two-pass: repo-wide strict + cloud-init userdata (`comments` relaxed, reach-proved). `make lint-yaml` invokes `yamllint` bare, so it only runs with the venv active — measured 2026-11-23: `PATH="$PWD/.venv/bin:$PATH" make lint-yaml` -> rc=0 |
+| Ansible | ≥ 2.16 | **absent** | host-side runs (`cd ansible && ansible-playbook … --check`) | the playbooks are the deployment path for rag/llm/mcp hosts; run from the venv or admin01 |
+| kubectl | ≥ 1.28 | 1.35.1 | pilot manifests | no managed cluster today; manifests are staged for the pilot VLAN |
+| Python (repo venv) | 3.12 | 3.12.16 (`.venv/bin/python`, uv-managed base) | checkers (`check-changelog-table.py`, `check-record-stamps.py`) | stdlib-only by design so CI needs no setup-python |
+| Node.js | 20.x | 20.20.2 (`/usr/bin/node`) | front-end repos, not this one | an nvm-managed 20.11.0 also exists — resolve with `which node` |
+| pnpm | 10.30.3 | per jol-hub `packageManager` | front-end fleet | never substitute `npm install` |
+
+**Advisory, never a failure** (AWS-era stack; this platform is 100% on-prem Proxmox — AGENTS.md §0.2):
+`aws` (present, unused), `tfsec` (absent, deprecated — replaced by trivy), `kube-bench` (absent, no
+managed cluster), `syft` (present, SBOMs are built in CI). Qodana is **removed from this matrix** — it
+was retired fleet-wide (paid-job removal), so keeping a row for it documented a control that no longer
+exists.
 
 ## Workstation IDE and agent-runtime matrix
 
@@ -45,12 +58,40 @@ workstation 2026-09-17 by file inspection.
 | context7 / playwright / chrome-devtools-mcp plugins | 1.0.0 / 1.0.0 / 1.2.0 | front-end track; each needs a reachable browser or network, so expect them to fail closed on an air-gapped host |
 | Node.js | 20.20.2 | `/usr/bin/node`, system-wide. An nvm-managed 20.11.0 also exists and is **not** the active interpreter — resolve with `which node` |
 | pnpm | 10.30.3 | required by jol-hub and every `jol-site-*` spoke (`packageManager`); never substitute `npm install` |
-| Python (repository venv) | 3.12.3 | `.venv/bin/python` |
+| Python (repository venv) | 3.12.16 | `.venv/bin/python` (uv-managed base under `~/.local/share/uv/python/`) |
 
-`scripts/utils/check-tools.sh` validates CLI tools against minimum versions and
-covers none of the rows above — IDE and agent-runtime drift is checked manually
-at gate **G3** of [qoder-setup.md](qoder-setup.md), after every IDE or plugin
-change and during the quarterly maintenance window.
+`scripts/utils/check-tools.sh` enforces the FLOOR column above (real `sort -V` comparison since
+2026-11-01 — before that it printed the floor and never compared it, finding F-37). It covers none of
+the IDE or agent-runtime rows: that drift is checked manually at gate **G3** of
+[qoder-setup.md](qoder-setup.md), after every IDE or plugin change and during the quarterly
+maintenance window.
+
+## Repository `.venv` rebuild record (2026-11-23)
+
+The workstation checkout moved `/opt/jol/repos/jol-infrastructure` -> `/opt/projects/journeyoflife/repos/jol-infrastructure`
+and the OS was upgraded to Ubuntu 26.04, which removed `/usr/bin/python3.12`. Both events were silent failures: the
+environment kept existing on disk but every entry point in it became unresolvable. Measured 2026-11-23T12:40Z before the fix:
+
+| Probe | Result |
+|-------|--------|
+| `readlink -f .venv/bin/python` | `/usr/bin/python3.12` — **no such file** (system python is 3.14.4), so PyCharm reported "No interpreter" |
+| `head -1 .venv/bin/pre-commit` | `#!/opt/jol/repos/jol-infrastructure/.venv/bin/python` — retired path; all 60+ wrappers alike |
+| `.git/hooks/pre-commit` `INSTALL_PYTHON` | `/opt/jol/repos/...` — the venv branch could never fire; the hook survived only on the `/usr/bin/pre-commit` 4.5.1 fallback |
+| `.venv/lib/python3.12/site-packages` | 191 distributions, including the whole `jol-hub` Django/Celery application stack — no `.py` file in this repo imports it (the checkers are stdlib-only; only `pexpect` is used, by `.staging/` helpers) |
+
+Rebuilt minimal, on the documented 3.12 floor, and archived rather than deleted:
+
+```bash
+# archived env: /opt/projects/journeyoflife/scratch/jol-infrastructure-dotvenv-orphan-20261123-124017
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python pre-commit==4.6.0 yamllint==1.38.0 pexpect
+.venv/bin/pre-commit install && .venv/bin/pre-commit install-hooks
+# re-verify: .venv/bin/python -V (3.12.16); .venv/bin/pre-commit --version (4.6.0);
+#            .venv/bin/yamllint --version (1.38.0); sed -n '5p' .git/hooks/pre-commit (INSTALL_PYTHON path)
+```
+
+Application dependencies are deliberately NOT restored here: AGENTS.md §1 keeps application logic out of this repository,
+and an infra venv that carries a Django stack is how drift becomes invisible. Install them in `jol-hub`'s own environment.
 
 ## Verification
 ```bash

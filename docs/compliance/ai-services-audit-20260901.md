@@ -373,7 +373,7 @@ During the audit, the following additional stale references were identified
 | D2 | `inventory/prod/hosts.yml` L103 | Comment "# vmbr1 NAT" on rag-prod-lt01 — vmbr1 is L2 direct bridge, not NAT | LOW | Remove "NAT" from comment |
 | D3 | `inventory/prod/hosts.yml` L119 | Comment "# vmbr1 NAT" on mcp-prod-lt01 — same issue | LOW | Remove "NAT" from comment |
 | D4 | `inventory/prod/hosts.yml` L135 | Comment "# vmbr1 NAT" on her-prod-lt01 — same issue | LOW | Remove "NAT" from comment |
-| ~~D5~~ | ~~`docs/servers/her-prod-lt01.md`~~ | ~~No `host_vars/her-prod-lt01.yml` exists~~ | ~~MEDIUM~~ | **RESOLVED 2026-09-01** | Created |
+| ~~D5~~ | ~~`docs/servers/her-prod-lt01.md`~~ | ~~No `host_vars/her-prod-lt01.yml` exists~~ | ~~MEDIUM~~ | **RESOLVED 2026-09-01** \| Created |
 
 Findings D1-D4 are LOW severity documentation drift — they don't affect
 runtime behavior but create confusion about the actual network topology.

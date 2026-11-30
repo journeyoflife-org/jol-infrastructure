@@ -21,7 +21,7 @@
 # =============================================================================
 set -uo pipefail
 
-SRC="${1:-/opt/jol/repos/jol-infrastructure/scripts/maintenance/hv01-health-check.sh}"
+SRC="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/hv01-health-check.sh}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
