@@ -21,7 +21,7 @@
 # =============================================================================
 set -uo pipefail
 
-SUT="${1:-/opt/jol/repos/jol-infrastructure/scripts/maintenance/hv01-config-backup.sh}"
+SUT="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/hv01-config-backup.sh}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 [[ -f "$SUT" ]] || { echo "FATAL: $SUT not found" >&2; exit 2; }
