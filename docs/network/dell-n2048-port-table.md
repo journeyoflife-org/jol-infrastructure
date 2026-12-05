@@ -5,7 +5,18 @@
 >
 > **Compliance**: SOC 2 Type II / GDPR (EU 2016/679) / ISO 27001:2022
 >
-> **Last verified**: 2026-07-31 (post-configuration audit)
+> **Last verified**: 2026-07-31 (post-configuration audit); Gi1/0/3–Gi1/0/6 rows
+> re-verified 2026-12-05 via serial console (hv03 commissioning).
+>
+> **Updated 2026-11-30**: Gi1/0/7 + Gi1/0/8 commissioned for pve-prod-hv02 (issue #170); D4 resolved.
+>
+> **Updated 2026-12-05**: the former hv01 chassis was reinstalled as **pve-prod-hv03**
+> (JolArca Marketplace dedicated, mgmt 10.60.60.22). Gi1/0/5 re-issued as its access-60
+> mgmt port; Gi1/0/6 re-issued as **trunk allowed vlan 50 with port-security removed**.
+> pve-prod-hv01 is decommissioned — 10.60.60.20 retired; its PBS namespace `jol-hv01`
+> is RETAINED under the backup-retention gate (sole surviving copies of VMIDs 100–102).
+> Gi1/0/3 + Gi1/0/4 **shut and saved** — they received hv03's cables during the
+> 2026-12-04 mispatch incident (see Notes).
 >
 > **Configuration applied**: 2026-07-31 — see `n2048-config-2026-07-31.txt`
 >
@@ -42,9 +53,11 @@ These ports are verified against the repository source of truth.
 
 | Port | Hostname | Description | VLAN | Mode | IP | Status |
 |------|----------|-------------|------|------|----|--------|
-| Gi1/0/4 | llm-prod-lt01 | LLM bare-metal (2026-08 rebuild: new board/CPU, 1 TB M.2 NVMe, headless) | 30 | access | 10.30.30.10 | **Active** (2026-08-08: commissioned — see Notes on Gi1/0/4) |
-| Gi1/0/5 | pve-prod-hv01 | Proxmox VE 9.2 hypervisor (GA-AX370, nic1) | 60 | access | 10.60.60.20 | **Active** (vmbr0 migrated 2026-07-31) |
-| Gi1/0/6 | pve-prod-hv01 (nic0) | Proxmox VM traffic (Killer E2500) → vmbr1 | 40 | access | — | **Active** (2026-08-08: VLAN 50 drift corrected to 40; VMs reachable — see Notes on Gi1/0/6) |
+| Gi1/0/4 | — (was llm-prod-lt01) | Bare-metal LLM retired (inference moved to a VM on pve-prod-hv02); port received hv03's mgmt cable during the 2026-12-04 mispatch | 30 | access | — | **Free — SHUT + saved** (2026-12-05; former history in Notes on Gi1/0/4) |
+| Gi1/0/5 | pve-prod-hv03 (nic1) | Proxmox VE 9.3.1 hypervisor — vmbr0 management (Intel `1C:1B:0D:9F:4E:A8`) | 60 | access | 10.60.60.22 | **Active** (2026-12-05: re-issued from hv01 after chassis reinstall — see Notes on Gi1/0/5 / Gi1/0/6 (pve-prod-hv03)) |
+| Gi1/0/6 | pve-prod-hv03 (nic0) | JolArca guest trunk (`1C:1B:0D:9F:4E:A6`) → vmbr1 | 50 | trunk | — | **Active** (2026-12-05: trunk scoped to VLAN 50, port-security removed, SAVED + post-save re-read verified — issue #182; guest attach authorized pending host-side `bridge vlan show` nic0:50) |
+| Gi1/0/7 | pve-prod-hv02 (nic1) | Proxmox VE 9.3.1 hypervisor — vmbr0 management (Intel I211-AT `24:4b:fe:55:b1:c4`) | 60 | access | 10.60.60.21 | **Active** (2026-11-30: converted off installer fallback 192.168.100.2 — see Notes on Gi1/0/7 / Gi1/0/8) |
+| Gi1/0/8 | pve-prod-hv02 (nic0) | Proxmox VM traffic (Realtek `24:4b:fe:55:b1:c5`) → vmbr1 | 30,40 | trunk | — | **Active** (2026-11-30: scoped from UNUSED allow-all to trunk allowed vlan 30,40, port-security removed, saved — see Notes) |
 | Gi1/0/47 | admin01 | Ubuntu admin workstation | 10 | access | 10.10.10.50 | **Active** |
 | Gi1/0/48 | — | MikroTik RB5009 ether2 — uplink/router (STP root) | 10,20,30,40,50,60,70,85,90 | trunk | — | **Active** |
 
@@ -81,7 +94,7 @@ These ports are verified against the repository source of truth.
   (Ollama :11434 from VLAN 40) — see `docs/servers/llm-prod-lt01.md`.
   Change request: issue #26.
 
-### Notes on Gi1/0/5 (pve-prod-hv01)
+### Notes on Gi1/0/5 (pve-prod-hv01 — HISTORICAL; port re-issued to pve-prod-hv03 2026-12-05)
 
 - **Hardware**: GA-AX370-GAMING 5, AMD Ryzen 7 3700X, 64 GB DDR4 (non-ECC),
   **two onboard NICs** (nic0 + nic1), no IPMI/BMC.
@@ -102,7 +115,7 @@ These ports are verified against the repository source of truth.
   vmbr1 uses nic0 (Gi1/0/6, VLAN 40) for VM traffic — direct L2, no NAT.
   VMs route via MikroTik 10.40.40.1 (inter-VLAN firewall enforced).
 
-### Notes on Gi1/0/6 (pve-prod-hv01 nic0 — vmbr1)
+### Notes on Gi1/0/6 (pve-prod-hv01 nic0 — vmbr1 — HISTORICAL; port re-issued to pve-prod-hv03 2026-12-05)
 
 - **2026-08-29**: found **UNCABLED** during the fleet VLAN audit (F1) — pve
   nic0 NO-CARRIER, all 3 VLAN 40 VMs unreachable. Fixed on-site: CAT6 patch
@@ -130,6 +143,85 @@ These ports are verified against the repository source of truth.
   shutdown`, verified in running config 2026-08-08); running config
   saved 2026-08-08.
 
+### Notes on Gi1/0/7 / Gi1/0/8 (pve-prod-hv02)
+
+- **Hardware**: ASUS ROG Crosshair VIII Hero, AMD Ryzen 9 3950X, 64 GB DDR4
+  (non-ECC), repurposed from the retired bare-metal `llm-prod-lt01`. No IPMI/BMC.
+- **NIC mapping** (verified 2026-11-30 by bridge-MAC comparison):
+  - `nic1` (Intel I211-AT, MAC 24:4b:fe:55:b1:c4) → Gi1/0/7, VLAN 60 — vmbr0 management (10.60.60.21/24)
+  - `nic0` (Realtek 2.5 GbE, MAC 24:4b:fe:55:b1:c5) → Gi1/0/8, trunk 30,40 — vmbr1 VM traffic, no host IP
+- **Gi1/0/7**: previously "Shutdown — parked pending D4" (§6) and (older draft) a
+  phantom "rag01" bare-metal. D4 is now resolved — the device is pve-prod-hv02
+  management (VLAN 60 access), `no shutdown`, up 1000 FD.
+- **Gi1/0/8 scoped 2026-11-30** over the serial console (10.10.10.2 unreachable —
+  see N2048 access notes): was `UNUSED` allow-all `(1),2-4093` with sticky
+  port-security. Applied `switchport mode trunk`, `switchport trunk allowed vlan
+  30,40` (**bare-list replace — this firmware has NO `only` keyword**; the
+  running-config *display* misleadingly renders `...only 30,40`), `no
+  port-security`, `description TRUNK-PVE-PROD-HV02-GUESTS`, `no shutdown`, `copy
+  running-config startup-config`.
+- **Verification gates** (authoritative): `show running-config interface
+  gigabitethernet 1/0/8` → description + `switchport mode trunk` + `switchport
+  trunk allowed vlan 30,40` + **no port-security lines**; `show interfaces status`
+  VLAN column → `(1),30,40` (`(1)` = platform native/untagged, present on every
+  fleet trunk, harmless as no guest attaches untagged and VLAN 1 has no SVI).
+  Runtime: VID-40 gateway-originated frames captured inbound on `nic0` prove
+  router→host forwarding; **guest→gateway datapath pending first tagged workload.**
+- **Why port-security was removed**: a trunk carries a dynamic MAC set; sticky
+  `maximum 1 / violation shutdown` would err-disable the whole port on the first
+  guest MAC, dropping every VM. Compensating controls are VLAN segmentation,
+  MikroTik inter-VLAN firewall, host pve-firewall and key-only SSH.
+- **Deviation**: this host runs PVE **9.3.1** on **ext4**, vs the fleet baseline
+  9.2 / ZFS — recorded in `docs/servers/pve-prod-hv02.md` and issue #170. Kept
+  standalone (not clustered) pending signed segregation risk acceptance + RAM upgrade.
+- **CLI traps on this device**: `configure terminal` is rejected from the `>`
+  user-EXEC prompt (must `enable` to `#` first); multi-line paste silently no-ops
+  unless the prompt shows `(config-if-Gi1/0/8)`; `show mac-address-table` is not a
+  recognised verb — use the router `/interface bridge host print where vid=<n>`.
+
+### Notes on Gi1/0/5 / Gi1/0/6 (pve-prod-hv03, applied 2026-12-05)
+
+- **Chassis**: the retired `pve-prod-hv01` board (GA-AX370-GAMING 5, Ryzen 7 3700X,
+  NIC MACs `1C:1B:0D:9F:4E:A8` / `…4E:A6`) reinstalled as **pve-prod-hv03**
+  (JolArca Marketplace dedicated). Server doc: `docs/servers/pve-prod-hv03.md`.
+- **NIC mapping** (verified 2026-12-04/05 by bridge-MAC comparison + ping ladder):
+  - `nic1` (Intel I211, `1C:1B:0D:9F:4E:A8`) → Gi1/0/5, access VLAN 60 — vmbr0 management (10.60.60.22/24)
+  - `nic0` (Killer E2500/`alx`, `1C:1B:0D:9F:4E:A6`) → Gi1/0/6, **trunk allowed vlan 50** — vmbr1 guest bridge, no host IP
+- **Why the guest port moved off VLAN 40**: VLAN 40 is the JOL **church** AI-services
+  segment; hv03 hosts **JolArca marketplace** tenants (separate data controller).
+  Placing marketplace guests on VLAN 40 would merge two controllers' L2 audit surfaces
+  (AGENTS.md §0.2, ISO 27001 A.8.13, PCI-DSS segmentation). Guests attach as
+  `bridge=vmbr1,tag=50`, gateway/resolver 10.50.50.1.
+- **Mispatch incident (root cause of the 2026-12-04 gateway-ARP failure)**: after the
+  reinstall, hv03's two patch cables were physically in **Gi1/0/3 and Gi1/0/4**, not in
+  the assigned Gi1/0/5/6. Signature: host NICs `UP,LOWER_UP` + ARP `FAILED` for
+  10.60.60.1, while Gi1/0/5+6 read **Link Down** and their stanzas were innocent.
+  Re-seated 2026-12-05 → workstation ping 20/20, rtt 0.69–1.21 ms, mdev 0.101.
+  Lesson: cabling claims are runtime state — re-measure after any physical work.
+- **Gi1/0/6 commands applied (serial, prompt-gated)**: `description
+  TRUNK-PVE-PROD-HV03-GUESTS`, `switchport mode trunk`, `switchport trunk allowed
+  vlan 50` (bare-list replace — no `only` keyword on this build), port-security
+  removal required **parent + per-sub-stanza negations**: `no switchport
+  port-security` alone left `maximum 1` / `violation shutdown` residue in the
+  config — then `no switchport port-security maximum` + `no switchport
+  port-security violation`. The residual `switchport access vlan 40` line is inert
+  in trunk mode (status column renders `(1),50`) and is deliberately left.
+- **Verification gates**: `show running-config interface gigabitethernet 1/0/6` →
+  trunk + `allowed vlan 50` + **zero port-security lines** ✅ pre-save read-back
+  2026-12-05; `show interfaces status` VLAN column → `(1),50` ✅. **CLOSED
+  2026-12-05T20:12Z: `copy running-config startup-config` executed AFTER the clean
+  pre-save verification, and the post-save re-read shows the same clean stanza**
+  (evidence comment on issue #182). Two earlier saves had persisted the unclean
+  stanza before the residue was found — superseded by this save; startup-config now
+  survives a power-cycle in the correct state. Remaining guest-attach half: host-side
+  `bridge vlan show` lists `nic0: 50` (B1 on #182).
+- **Gi1/0/5**: unchanged access VLAN 60; sticky port-security retained (single-MAC
+  access port, MAC matches this chassis). Description rename `PVE-PROD-HV03-MGMT`
+  ✅ applied, saved and post-save verified 2026-12-05.
+- **Gi1/0/3 / Gi1/0/4**: `shutdown` applied, saved and verified in
+  `show interfaces status` (Link State Disable) 2026-12-05 — a future mispatch
+  now shows dark LEDs instead of a silent wrong-VLAN path.
+
 ### Notes on Gi1/0/10 / Gi1/0/11 (prox01 — Dell R640 Node 1)
 
 - **Hardware**: Dell PowerEdge R640, Service Tag JBJ1BW2, iDRAC9 on
@@ -151,7 +243,7 @@ These ports are verified against the repository source of truth.
 | Port | Hostname | Description | VLAN | Mode | IP | Status |
 |------|----------|-------------|------|------|----|--------|
 | Gi1/0/2 | — | Work PC #1 (ROG VIII Hero) | 20 | access | DHCP / 10.20.20.x | Ready |
-| Gi1/0/3 | — | Work PC #2 (ROG VIII Hero) | 20 | access | DHCP / 10.20.20.x | Ready |
+| Gi1/0/3 | — | Work PC #2 (ROG VIII Hero) — received hv03's guest cable during the 2026-12-04 mispatch; now empty | 20 | access | DHCP / 10.20.20.x | Free — **SHUT + saved** (2026-12-05) |
 | Gi1/0/10 | prox01-mgmt | R640 Node 1 — secondary NIC (spare/failover, bond candidate) | 60 | access | — | In provisioning (2026-08-06) |
 | Gi1/0/11 | prox01 | R640 Node 1 — primary Proxmox NIC | 60 | access | 10.60.60.10 | In provisioning (2026-08-06) |
 | Gi1/0/12 | prox02 | R640 Node 2 — Proxmox NIC | 60 | access | 10.60.60.11 | Ready |
@@ -202,8 +294,9 @@ These ports are verified against the repository source of truth.
 | Ports | Status |
 |-------|--------|
 | Gi1/0/1 | Shutdown — reserved future LAG (was old MikroTik trunk, link down) |
-| Gi1/0/7 | Shutdown — parked pending D4 decision |
-| Gi1/0/8, Gi1/0/9 | Shutdown — spare |
+| Gi1/0/3 | Shutdown APPLIED + saved 2026-12-05 (empty since re-patch; mispatch landing spot — see §2 Notes) |
+| Gi1/0/4 | Shutdown APPLIED + saved 2026-12-05 (empty since re-patch; mispatch landing spot — see §2 Notes) |
+| Gi1/0/9 | Shutdown — spare (Gi1/0/7 and Gi1/0/8 promoted to **Active** for pve-prod-hv02 on 2026-11-30 — see §2) |
 | Gi1/0/14 – Gi1/0/18 | Shutdown — future R740 (arriving 4–8 wks) |
 | Gi1/0/26 – Gi1/0/39 | Shutdown — future/unused |
 | Gi1/0/43 – Gi1/0/46 | Shutdown — future iDRAC (R740) |
@@ -234,7 +327,7 @@ but have no link (device not yet cabled or powered).
 | D1 | ~~Is pve-prod-hv01 migrating from 192.168.80.0/24 to VLAN 60 (10.60.60.20)?~~ | **DONE** — vmbr0 migrated 2026-07-31 | jol-admin |
 | D2 | ~~Will a second NIC be added?~~ | **RESOLVED** — second NIC (nic0) exists onboard, cabled to Gi1/0/6, available as spare | jol-admin |
 | D3 | Is there a separate physical MCP server (GA-AX370) distinct from pve-prod-hv01? | Original table listed "mcp01" on Gi1/0/5 as bare-metal. Repo says MCP is a VM (VMID 101). | jol-admin |
-| D4 | Is "rag01" on Gi1/0/7 a NEW bare-metal machine, or confusion with rag-prod-lt01 (VM)? | If new: needs hostname (e.g., rag-prod-lt02), VLAN decision, Ubuntu 24.04 (NOT 22.04). | jol-admin |
+| D4 | ~~Is "rag01" on Gi1/0/7 a NEW bare-metal machine, or confusion with rag-prod-lt01 (VM)?~~ | **RESOLVED 2026-11-30** — Gi1/0/7 is pve-prod-hv02 management (VLAN 60 access, 10.60.60.21); the "rag01 bare-metal on Gi1/0/7" was a phantom. rag-prod-lt01 remains a VM (VMID 100) on pve-prod-hv01. | jol-admin |
 | D5 | ~~Where does marketplace (market01.lt) connect?~~ | **RESOLVED** — Gi1/0/6 device was pve-prod-hv01 nic0 (MAC 1C:1B:0D:9F:4E:A6), not market01. market01.lt location TBD. | jol-admin |
 | D6 | HP P4500 PBS backup traffic: separate NIC on VLAN 85, or via mgmt NIC (VLAN 10)? | Affects port assignment and backup network isolation. | jol-admin |
 
@@ -247,7 +340,9 @@ but have no link (device not yet cabled or powered).
 | Hostname | IP | VLAN | Role | Hardware | Site |
 |----------|----|------|------|----------|------|
 | llm-prod-lt01 | 10.30.30.10 | 30 | GPU/LLM inference (Ollama) | bare-metal (2026-08 rebuild: Ryzen 9 3950X, 1 TB M.2 NVMe, headless) | On-site |
-| pve-prod-hv01 | 10.60.60.20 | 60 | Proxmox VE 9.2 hypervisor | GA-AX370, Ryzen 7 3700X | On-site |
+| pve-prod-hv01 | ~~10.60.60.20~~ **RETIRED** | 60 | **DECOMMISSIONED 2026-12-03** — chassis reinstalled as pve-prod-hv03; all disks removed (custody/rotation gates open); PBS ns `jol-hv01` RETAINED under backup-retention gate | GA-AX370, Ryzen 7 3700X | On-site |
+| pve-prod-hv02 | 10.60.60.21 | 60 | Proxmox VE 9.3.1 hypervisor (deviation vs baseline 9.2; ext4 not ZFS) | ROG Crosshair VIII Hero, Ryzen 9 3950X | On-site |
+| pve-prod-hv03 | 10.60.60.22 | 60 | Proxmox VE 9.3.1 hypervisor — **JolArca Marketplace dedicated** (single controller; guests VLAN 50; PVE 9.3.1 deviation) | GA-AX370, Ryzen 7 3700X (former hv01 chassis) | On-site |
 | rag-prod-lt01 | 10.40.40.10 | 40 | RAG / vector DB (VM 100) | Virtual (pve-prod-hv01) | On-site |
 | mcp-prod-lt01 | 10.40.40.11 | 40 | MCP server (VM 101) | Virtual (pve-prod-hv01) | On-site |
 | her-prod-lt01 | 10.40.40.12 | 40 | Hermes agent (VM 102) | Virtual (pve-prod-hv01) | On-site |
