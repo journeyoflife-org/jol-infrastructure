@@ -25,21 +25,48 @@ repos:
         pass_filenames: true
 
   # --- Terraform ---
+  # Only the format check runs locally. The three scanning and validation hooks that used to sit
+  # beside it were retired 2026-12-06, on measurement rather than on opinion: no commit had staged
+  # a file under terraform/ since 963b5b6 on 2026-09-21, and the present hook was written by
+  # `.venv/bin/pre-commit install` on 2026-11-23, so all three fired for the first time on
+  # 2026-12-06 and every one of them failed.
+  #   terraform_tfsec    -> exits 127 on any terraform file. `command -v tfsec` is absent and the
+  #                         hook is deprecated upstream in favour of trivy; its own script prints
+  #                         that notice before failing. It cannot pass and cannot be repaired.
+  #   terraform_checkov  -> reports "Unable to open config file: policies/checkov/.checkov.yaml"
+  #                         although that file is tracked and present at the repo root, because the
+  #                         hook invokes checkov from inside each terraform directory, so a
+  #                         repository-relative --config-file cannot resolve from that cwd.
+  #   terraform_validate -> fails on terraform/bootstrap: e48284e (2026-09-20) raised the aws
+  #                         constraint from "~> 5.60" to "~> 6.54" and staged versions.tf alone,
+  #                         leaving .terraform.lock.hcl recording 5.100.0 with constraints
+  #                         "~> 5.60" (last touched by c9c17cb). Control measurement in a clean
+  #                         worktree with no hook environment: init and validate both exit 0 for
+  #                         terraform/modules and for environments dev, prod and staging. The lock
+  #                         drift is therefore the only real defect, and it belongs to e48284e, not
+  #                         to 963b5b6, which the following day only annotated the already-bumped
+  #                         line as frozen while staging the same five versions.tf files that
+  #                         terraform fmt still rejects.
+  # ⚠ The validate hook is additionally unsafe, and that is the decisive reason not to restore it.
+  # pre-commit exports GIT_DIR into the hook environment, and `terraform init` spawns git
+  # subprocesses to fetch modules, which inherit it. Measured 2026-12-06: one such subprocess
+  # overwrote a linked worktree's index with the index of the upstream terraform-aws-iam repository
+  # — 138 foreign entries against the 574 in the tree — after which `git status` died with
+  # "fatal: unable to read 14c0b089" and `git reset --mixed` could not repair it, because it aborts
+  # on the first unreadable blob. The object store survived: every blob of 0baebb1, 7160a85 and
+  # 266136a reads back, and remote.origin.promisor is unset, so this is not a partial clone. But a
+  # commit gate that can destroy the index it is meant to inspect is a corruption vector, not a
+  # control.
+  # Enforcement is CI, on a fresh checkout with pinned actions: infra-validate.yml runs
+  # bridgecrewio/checkov-action over terraform/ and trivy-action with scan-ref terraform/. Still
+  # owed to issue #143 and deliberately not claimed as done here: the CI format-check step and the
+  # five versions.tf files must land in the same commit, because `terraform fmt -check -recursive`
+  # exits 3 until they are formatted.
   - repo: https://github.com/antonbabenko/pre-commit-terraform
     rev: v1.92.0
     hooks:
       - id: terraform_fmt
         name: Terraform Format
-      - id: terraform_validate
-        name: Terraform Validate
-      - id: terraform_checkov
-        name: Checkov Policy Scan
-        args:
-          - --args=--config-file=policies/checkov/.checkov.yaml
-      - id: terraform_tfsec
-        name: tfsec Security Scan
-        args:
-          - --args=--config-file=policies/tfsec/config.yaml
 
   # --- YAML ---
   - repo: https://github.com/adrienverge/yamllint
