@@ -194,10 +194,23 @@ probe_missing() { alert "probe unavailable: $1 not found (PATH=$PATH) — gate $
 # Desktop notification, decoupled from its own transport: a missing/broken notify-send
 # is recorded, never swallowed — otherwise this watchdog would fail silently, the exact
 # defect it exists to detect.
+#
+# ⚠ SUCCESS IS LOGGED TOO (added 2026-12-06, same fix as fleet-health-pull.sh). Before
+# this, the only evidence of a delivered notification was the ABSENCE of a failure line,
+# and the caller's dedupe suppresses every later run — so a working transport and a dead
+# one produced identical logs. rc=0 means the D-Bus call reached a notification daemon,
+# NOT that a human read it; the wording says so rather than claiming delivery.
 push_note() {
-    [[ "$NOTIFY" == "1" ]] || return 0
+    if [[ "$NOTIFY" != "1" ]]; then
+        info "notify disabled (NOTIFY=${NOTIFY:-unset}) — desktop transport not attempted"
+        return 0
+    fi
     command -v notify-send >/dev/null 2>&1 || { info "notify-send absent — desktop transport unavailable"; return 0; }
-    notify-send -u "$1" -t 0 "$2" "$3" 2>/dev/null || info "notify-send failed — desktop transport also dead"
+    if notify-send -u "$1" -t 0 "$2" "$3" 2>/dev/null; then
+        info "desktop notification accepted by the session bus (urgency=$1, rc=0) — a human reading it is NOT provable from here"
+    else
+        info "notify-send failed — desktop transport also dead"
+    fi
 }
 
 emit "[$(date '+%Y-%m-%d %H:%M:%S')] === JOL WORKSTATION CAPACITY CHECK START (host=$HOST_ID) ==="
