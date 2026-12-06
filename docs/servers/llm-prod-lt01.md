@@ -1,5 +1,30 @@
 # llm-prod-lt01
 
+> **⚠ DELETED / RETIRED 2026-12-06 — this bare-metal host no longer exists.** Measured
+> dead, not assumed: `ssh 10.30.30.10` from the custodian workstation returns
+> **`No route to host`**, and from pve-prod-hv02 (the VLAN 30 neighbour) `ping` shows
+> **100 % packet loss with an empty ARP/neighbour entry**. N2048 **Gi1/0/4 is SHUT +
+> saved**, and the chassis and RAM were repurposed as **pve-prod-hv02**
+> (`docs/servers/pve-prod-hv02.md`). **Nothing on this page is a current configuration
+> source.** Its `inventory/prod/hosts.yml` `llm` group and
+> `inventory/prod/host_vars/llm-prod-lt01.yml` were removed 2026-12-06;
+> `inventory/prod/group_vars/llm.yml` is deliberately **retained** as the VLAN 30
+> hardening template.
+>
+> ⚠ **THE FLEET HAS NO LLM INFERENCE HOST AT ALL.** The port table previously claimed
+> inference "moved to a VM on pve-prod-hv02"; that claim is **not supported** —
+> `docs/servers/pve-prod-hv02.md` records **0 VMs/templates** and "no production
+> workloads". The Ollama endpoint `10.30.30.10:11434` that `jol-rag-server` depended on
+> therefore has **no successor**, and `ansible/playbooks/harden-ai-hosts.yml` now has
+> **zero targets**. Re-adding an inference host is an open item, not a completed migration.
+>
+> 🛑 **PBS `ns/jol-llm/host/llm-prod-lt01` is RETAINED on pbs01 (11 snapshots, newest
+> `2026-11-10T01:15:01Z`) but UNRECOVERABLE** — the client-side encryption key `pbs01.enc`
+> is lost, so no restore can ever read it. The `mistral:7b-instruct` rollback blob
+> (`6577803aa9a0`), which the registry no longer serves upstream, is therefore **not
+> actually recoverable** despite this page's Rollback-retained gate claiming it was.
+> See `docs/compliance/erasure-log.md`.
+
 | Field              | Value                                      |
 |--------------------|--------------------------------------------|
 | **Hostname**       | llm-prod-lt01                              |

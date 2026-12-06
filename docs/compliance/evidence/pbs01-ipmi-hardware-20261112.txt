@@ -1,0 +1,1601 @@
+pbs01 IPMI/BMC hardware ground truth, gate 10, and the fleet alert-delivery defect — evidence record
+captured: 2026-11-12T11:26:29Z (workstation timer apply) and 2026-11-12T11:51:59Z–11:52:21Z (pbs01) from
+          operator workstation 192.168.88.249 via the ADR-008 SSH path `ssh root@10.10.10.30`
+method: read-only `ipmitool -I open` (in-band KCS, no credentials, no network listener), read-only host
+        inventory probes, plus ONE production change: the pbs01 watchdog gained gate 10 and was reinstalled
+change applied: pbs01:/usr/local/bin/jol-pbs01-health-check.sh (repo scripts/maintenance/pbs01-health-check.sh)
+                sha256 1036796f557d… → 220ce1c95514… (gate 10) → 45d3738dd4ac… (comment/classification
+                corrections found by re-reading the deployed gate against its own docs), 750 root:root,
+                byte-identical to repo at each step
+                workstation: ~/.config/systemd/user/jol-fleet-health.timer OnCalendar=*:0/15 + Persistent=true
+prechange backup: pbs01:/usr/local/bin/jol-pbs01-health-check.sh.bak.20261112T115159Z (reads back 1036796f557d…)
+                  pbs01:/usr/local/bin/jol-pbs01-health-check.sh.bak.20261112T121203Z (reads back 220ce1c95514…)
+                  workstation: jol-fleet-health.{service,timer}.bak.20261112T112629Z
+
+AMENDED 2026-11-12T14:09Z (the block above is the state as written at 11:52Z and is NOT edited — this file is
+append-only, so the header is superseded by this marked block rather than rewritten):
+  1. CAPTURE WINDOWS EXTENDED. §20 was captured 13:00–15:45 EET, §21 15:55–16:00 EET, and a final
+     re-verification pass 16:05–16:09 EET. Measured then, not from memory: pbs01
+     /usr/local/bin/jol-pbs01-health-check.sh sha256 edbfe8d92d36… == repo, 750 root:root, 32 075 B, mtime
+     2026-11-12 15:24:51 EET; workstation ~/.local/bin/jol-fleet-health-pull.sh sha256 49988a8e0e49… == repo;
+     jol-fleet-health.timer LastTrigger 16:00:00 EET / Next 16:15:00 EET — a SECOND observed autonomous
+     activation after §15, which is the standard this record set for itself (property read-back is not proof);
+     ipmi.state sel_entries=9 bmc_fails=0; chassis `Drive Fault`, `Cooling/Fan Fault` and
+     `Main Power Fault` all false;
+     pbs01 uptime -s = 2026-11-11 11:46:20 (corroborates §20a independently of the journal).
+  2. "plus ONE production change" UNDERSTATES IT. Three installs landed on pbs01, not one: the sha chain above
+     stops at 45d3738dd4ac… (install 2) while the live file is edbfe8d92d36… (install 3), which corrected a
+     false outage attribution that had been pushed into a script comment BEFORE it was measured and added gate
+     10d (.bak.20261112T132450Z reads back 45d3738dd4ac…). The workstation also changed more than its timer:
+     ~/.local/bin/jol-fleet-health-pull.sh was replaced (§20g; backup .bak.20261112T133416Z reads back
+     d4f30558ed5b…). Every install remains individually reversible — three timestamped .bak files verified on
+     the host at 16:05 EET, each reading back the sha recorded for it.
+  3. Probe-tooling note: `journalctl -o short-utc` is not a valid output format on pbs01's systemd (rc=1, "Unknown
+     output format"). Use `-o short-iso` / `--utc`. A rc=1 there is a wrong argument, not a host defect — the same
+     class as the `sudo: command not found` rc=127 trap in §21a.
+
+AMENDED 2026-11-12T14:34Z (second amendment to the same block; §22 and §23 below were captured after the
+block above was written, and the counts in it are superseded by them):
+  1. THE SHA CHAIN DOES NOT STOP AT INSTALL 3. It is 1036796f557d… → 220ce1c95514… → 45d3738dd4ac… →
+     edbfe8d92d36… → **b263c69364e8…** (install 4, §23e). Four installs, four reversibility artifacts:
+     .bak.20261112T115159Z reads back 1036796f557d…, .bak.20261112T121203Z reads back 220ce1c95514…,
+     .bak.20261112T132450Z reads back 45d3738dd4ac…, .bak.20261112T143325Z reads back edbfe8d92d36….
+     Live file at 16:33:27 EET: 750 root:root, 33 233 B, sha b263c69364e8… == repo, byte-identical.
+  4. SUPERSEDED AGAIN 14:39Z — there is a FIFTH install and the chain ends at install 5, not 4:
+     b263c69364e8… → **c26a960b7df7…** (16:38:47 EET, 750 root:root, 33 885 B, == repo). .bak.20261112T143843Z
+     reads back b263c69364e8…. §23h records what changed and why. Every install remains individually
+     reversible; five timestamped .bak files now exist on the host, each reading back the sha recorded for it.
+  2. "§20 carries the corrections" UNDERSTATES THE COUNT. This record now carries EIGHT self-corrections
+     (§12, §20a–§20h, §22 framing, §23b interval, §23e shipped-code defect). §22d's "~9 hours" is wrong and
+     is corrected in §23b rather than edited, per the append-only rule stated above.
+     [AMENDED 2026-11-12T17:06Z — that count is a snapshot and is deliberately NOT rewritten here, per the
+     rule in the line below. §24 extends it. Scope matters: two of §24's withdrawals concern claims made to the
+     operator IN CONVERSATION that never reached any artifact, so the issue body's own statement — NINE
+     body-level corrections — remains true about the body and is not amended by §24.]
+  3. §4's "Redundancy state is UNVERIFIED" is NOW PARTLY SUPERSEDED by gate 10d (both PSU wattage
+     channels present and non-zero at 14:15:07Z and 16:28:23Z), but the residual UNVERIFIED is narrower and
+     different from the one §4 describes — see §23g. Anyone reading §4 alone will over-state what is unknown.
+
+WHY THIS RECORD EXISTS
+----------------------
+An operator-visible symptom ("the fans on pbs01 are running very hard") was investigated without
+assumptions and produced three findings that the repository's own documentation actively contradicts:
+(a) pbs01 DOES have a working BMC/IPMI, documented as "None"; (b) the chassis is NOT single-PSU, and the
+second PSU has asserted "Failure detected" seven times since 2026-07-03, the last one 27 seconds before
+the log gap of a 21 h 47 m outage; (c) the fleet's only alert-delivery path had been dead since 2026-11-08
+and every status check on it read green. Section 12 lists the claims made earlier in this investigation
+that measurement overturned, including my own.
+
+=== 1. GATE: BMC answers in band, and no new attack surface was created ===
+$ ipmitool -I open mc info
+Device ID                 : 17
+Device Revision           : 1
+Firmware Revision         : 2.33
+IPMI Version              : 2.0
+Manufacturer ID           : 11
+Manufacturer Name         : Hewlett-Packard
+Product ID                : 8192 (0x2000)
+Product Name              : Unknown (0x2000)
+Device Available          : yes
+Provides Device SDRs      : yes
+Additional Device Support :
+    Sensor Device
+    SDR Repository Device
+    SEL Device
+    FRU Inventory Device
+exit=0
+
+Security note (deliberate, not incidental): every probe in this record uses `-I open`, i.e. the KCS
+in-band interface through /dev/ipmi0 as root on the host itself. No IPMI-over-LAN was enabled, no
+BMC user was created, no BMC password exists or was handled, and `ipmitool` was not given any
+`-H/-U/-P` arguments. The management-side attack surface of this host is therefore exactly what it
+was before this record. ISO 27001 A.8.20 expects the out-of-band plane to stay segregated; enabling
+it would be a separate, ADR-gated change (§1 rule 3), not a side effect of a health check.
+
+=== 2. chassis status — verbatim, with the exact label spellings ===
+$ ipmitool -I open chassis status          # rc=0, elapsed 2 s
+System Power         : on
+Power Overload       : false
+Power Interlock      : inactive
+Main Power Fault     : false
+Power Control Fault  : false
+Power Restore Policy : previous
+Last Power Event     :
+Chassis Intrusion    : inactive
+Front-Panel Lockout  : inactive
+Drive Fault          : false
+Cooling/Fan Fault    : false
+Front Panel Control  : none
+
+Two of these labels are load-bearing for the gate implementation and were the cause of a real defect
+(see §10): the fan flag is `Cooling/Fan Fault`, NOT `Cooling-Fan Fault`, and every fault label contains
+internal spaces. A parser that compares against a de-spaced constant while leaving the captured key's
+spaces intact matches nothing and reports a healthy chassis.
+
+`Power Restore Policy : previous` matters operationally: after the 2026-11-10 power event the chassis
+was expected to come back on its own, and the fact that pbs01 came up but hv01 did not is therefore a
+host/power-domain question, not an IPMI policy question. `Drive Fault : false` is a real hardware signal
+from the backplane — it is not a substitute for per-disk SMART (see §7/§8), but it is a genuine second
+witness that the six-volume array is not reporting a cabinet-level drive fault right now.
+
+=== 3. sel info — the log is small, readable, and NOT overflowing ===
+$ ipmitool -I open sel info                # rc=0, elapsed 2 s
+SEL Information
+Version          : 1.5 (v1.5, v2 compliant)
+Entries          : 9
+Free Space       : 1015 bytes
+Percent Used     : 12%
+Last Add Time    : 11/10/2026 01:59:50 PM EET
+Last Del Time    : 06/30/2026 07:04:53 PM EEST
+Overflow         : false
+Supported Cmds   : 'Reserve'
+
+`Last Add Time` is the single most important field in this record: the newest System Event Log entry on
+the backup custodian's BMC was written at 2026-11-10 13:59:50 EET. `Last Del Time` 2026-06-30 proves the
+log was cleared in June and has only accumulated since, so nine entries in ~4.5 months is the natural
+baseline, not a truncated incident log.
+
+=== 4. sel list — the PSU finding, verbatim (rc=0, elapsed 8 s) ===
+$ ipmitool -I open sel list
+   1 | 05/07/2011 | 12:47:14 AM EEST | Power Supply #0x08 | Failure detected | Asserted
+   2 | 05/07/2011 | 01:56:45 AM EEST | Power Supply #0x09 | Failure detected | Asserted
+   3 | 07/03/2026 | 08:17:30 PM EEST | Power Supply #0x09 | Failure detected | Asserted
+   4 | 07/03/2026 | 10:30:02 PM EEST | Power Supply #0x09 | Failure detected | Asserted
+   5 | 07/03/2026 | 11:03:54 PM EEST | Power Supply #0x09 | Failure detected | Asserted
+   6 | 07/03/2026 | 11:12:09 PM EEST | Power Supply #0x09 | Failure detected | Asserted
+   7 | 07/04/2026 | 12:05:54 AM EEST | Power Supply #0x09 | Failure detected | Asserted
+   8 | 10/22/2026 | 06:53:07 PM EEST | Power Supply #0x09 | Failure detected | Asserted
+   9 | 11/10/2026 | 01:59:50 PM EET  | Power Supply #0x09 | Failure detected | Asserted
+
+Reading, stated conservatively:
+- TWO power-supply sensor slots exist and are reported by the BMC: #0x08 and #0x09. The chassis is
+  therefore NOT single-PSU, which falsifies `docs/servers/pbs01.md` §Risk Acceptance line "Single PSU
+  (P4500 chassis)".
+- #0x08 has asserted exactly once, in 2011 (factory/log lifetime). #0x09 has asserted SEVEN times since
+  2026-07-03 and is the only sensor that has fired in the operational era. Entry 9 at 2026-11-10
+  13:59:50 EET is the one that matters (see §13).
+- What the SEL does NOT prove: which physical bay, whether the assertion was a lost AC feed, a fan-in-PSU,
+  or a dying supply; and whether a "Failure detected" was ever Deasserted (it was not — there is no
+  Deasserted record for any of the nine, which is normal for HP ESM event formats but means the log cannot
+  by itself say "recovered"). Only the ESM web UI / `show psu` on the management controller or a physical
+  inspection can distinguish those. This record therefore raises a *finding with a decision attached*, not
+  a root cause.
+- Redundancy state is UNVERIFIED: `sdr list` and `sel elist` both hang on this ESM (§5), and no
+  per-supply presence/input-voltage sensor could be read. Whether the box is currently running on one
+  supply with the other dead, or on both with a flaky second, cannot be determined from in-band IPMI here.
+  ⚠ UNVERIFIED — manual check required (ESM UI or physical).
+
+=== 5. Probe usability matrix — measured cost, not assumption (THIS is why gate 10 is shaped as it is) ===
+Run twice: first at 11:45Z before the gate existed, then at 12:04Z with gate 10 installed, so the table is
+not a pre-change snapshot. Each command given a 45 s `timeout`.
+command                          rc     elapsed   usable?   note
+ipmitool -I open mc info         0        ~2 s    yes       identity/firmware only, cheap
+ipmitool -I open chassis status  0        2 s     yes       12 flags, the only reliable liveness signal
+ipmitool -I open sel info        0        2 s     yes       counts + Last Add/Del + Overflow, no parsing of bodies
+ipmitool -I open sel list        0        8 s     yes       COMPLETE list, this is the record above
+ipmitool -I open sel elist       124      45 s    NO        HANGS. Descriptions force extra per-record reads
+ipmitool -I open sdr list        124      45 s    NO        HANGS on firmware 2.33 — no temperature numbers
+ipmitool -I open sensor list     124      45 s    NO        HANGS; same SDR-repository path
+ipmitool -I open sdr elist       124      45 s    NO        HANGS; same path
+KCS bus contention observed      —         —      —         prometheus-node-exporter-ipmitool-sensor.service was
+                                                            in `activating/start` for the whole window
+
+Two consequences, both implemented:
+1. My earlier working conclusion "SEL listing is unusable, gate on `sel info` counters only" was WRONG.
+   `sel list` completes in 8 s; only `sel elist` (and the SDR-repository reads) hang. Gate 10 therefore
+   does read the SEL list, and gets real event text.
+2. No numeric temperature or fan-RPM threshold can be encoded, because this BMC cannot be made to return
+   temperatures reliably in-band. A gate that invented one would be asserting an unmeasured quantity —
+   the exact defect class already recorded for gate 3 (F-5/#129) and for the rasdaemon count in the
+   2026-10-21 watchdog. Gate 10 therefore asserts only booleans and counters that IPMI genuinely returns:
+   chassis fault flags, SEL growth, SEL fullness/overflow, and BMC reachability. Fixture group 9 pins
+   this so a future contributor cannot quietly add a fake `Temp 2 > 40` threshold.
+Budget: 2 s + 2 s + 8 s worst case, each wrapped in `timeout` (25 s short probes, 40 s SEL), total live run
+measured 5 s — inside the 180 s `TimeoutStartSec` of the workstation pull.
+
+=== 6. The fan symptom is real and its actuator is identified (carried from the prior session) ===
+The HP ESM holds a ~47–49.8 % global fan setpoint while the in-OS `coretemp` readings are 13–23 °C. The
+ESM's own `Temp 2 (CPU 1)` sensor sits at exactly 40.000 °C, which equals that sensor's upper
+non-critical threshold, i.e. it is reading at (or pinned to) its threshold rather than reporting a
+measured die temperature. The load hypothesis was tested and rejected: no CPU, iostat or ZFS arc
+pressure explains it. That is a firmware/sensor-domain question on a 2010-era ESM which cannot be
+fixed in-band, and it is the reason the thermal gate deliberately alerts on fault FLAGS and not on a
+duty-cycle number.
+
+=== 7. Storage-path reality: smartd covers 1 of 7 disks — and zero of the six that carry every backup ===
+$ systemctl is-active smartd    → active
+$ systemctl is-enabled smartd   → alias            # ← not "enabled"; see the note below
+$ grep -v '^#' /etc/smartd.conf →
+DEVICESCAN -d removable -n standby -m root -M exec /usr/share/smartmontools/smartd-runner
+
+$ lsblk
+sda   119.2G  DREVO X1 SSD TA1710900270             ← the OS disk (root LVM + swap)
+sdb   558.9G  LOGICAL VOLUME PACCRID12500D5N        ← one of SIX, all logical volumes
+sdc   558.9G  LOGICAL VOLUME PACCRID12500D5N
+sdd   558.9G  LOGICAL VOLUME PACCRID12500D5N
+sde   558.9G  LOGICAL VOLUME PACCRID12500D5N
+sdf   558.9G  LOGICAL VOLUME PACCRID12500D5N
+
+$ smartctl --scan-open
+/dev/sda -d sat # /dev/sda [SAT], ATA device        ← that is the ENTIRE scan result
+
+$ timeout 25 smartctl -i /dev/sdb   → (no output)
+$ timeout 25 smartctl -i /dev/sdc   → (no output)
+
+$ lspci | grep -iE 'smart|array|raid'
+09:00.0 RAID bus controller: Hewlett-Packard Company Smart Array G6 controllers (rev 01)
+$ lsmod | grep hpsa
+hpsa  122880  6                                      ← exactly the six logical volumes
+
+Reading: the six backup spindles are presented to the OS by a Smart Array G6 in (RAID/ logical-drive)
+mode, so SMART is terminated at the controller, not passed through. `smartd` with `DEVICESCAN` therefore
+monitors the DREVO X1 SSD that holds `/` and nothing else. The documented control
+"smartd: active, disk health monitoring" (docs/servers/pbs01.md line 77, and its use as the mitigation
+for "No IPMI/OOB management" at line 263) has always covered **1 of 7 disks and 0 of the 6 carrying every
+off-host copy in the fleet**. `-d cciss,N` is not available on this kernel/driver combination (hpsa, not
+cciss), and the smartmontools `hpa`/`cciss` path is not present, so there is no zero-install way to reach
+the physical disks from smartctl.
+Note on `is-enabled` = `alias`: the unit is enabled through the sysv compatibility alias, not a native
+systemd alias target. It is running, so the finding does not depend on this; recorded so nobody reads
+"alias" as "not enabled" and re-raises it.
+
+=== 8. ssacli: NOT installable from anything this host is configured to use ===
+$ command -v ssacli        → ssacli NOT installed
+$ apt-cache policy ssacli  → (no candidate)
+$ grep -rhE '^deb ' /etc/apt/sources.list /etc/apt/sources.list.d/
+deb http://download.proxmox.com/debian/pbs trixie pbs-no-subscription
+
+The operator's proposal was "worth installing ssacli to get the six disks into SMART". Measured: the
+package is absent AND absent from every configured repository. Doing it means adding either the HPE
+Service Pack for ProLiant/microfocus vendor repository or an externally downloaded .deb to a GDPR Art. 9 /
+PCI-DSS host — new third-party package origin, new supply-chain trust decision, GPG key custody, and a
+kernel-module-adjacent utility. That is a change-controlled decision (§0.3 + ADR if it crosses a trust
+boundary), not a one-line `apt install`. **Status: NOT DONE, raised as a decision for the owner.** The
+compensating controls in §9 are what currently cover the gap; the correct order is to keep those sharp
+(gate 10 now adds the BMC `Drive Fault` witness) and treat vendor tooling as an improvement, not as the
+only thing standing between us and silent disk loss.
+
+=== 9. What actually does protect the six disks today (compensating controls, measured) ===
+$ zpool status backup-pool
+  pool: backup-pool
+ state: ONLINE
+  scan: scrub repaired 0B in 00:02:05 with 0 errors on Sun Nov  8 00:26:06 2026
+config:
+        NAME                                        STATE     READ WRITE CKSUM
+        backup-pool                                 ONLINE       0     0     0
+          raidz2-0                                  ONLINE       0     0     0
+            scsi-3600508b1001c4969829b3fd2305348de  ONLINE       0     0     0
+            scsi-3600508b1001c3e4334482ff3fc21b64b  ONLINE       0     0     0
+            scsi-3600508b1001cfb246143547c553e7022  ONLINE       0     0     0
+            scsi-3600508b1001cac911b3b1e5952a0eab6  ONLINE       0     0     0
+            scsi-3600508b1001cb4ddc4c77765bdc5202c  ONLINE       0     0     0
+            scsi-3600508b1001c0210dee50a39bd0519fb  ONLINE       0     0     0
+errors: No known data errors
+- vdevs are bound by SCSI WWID, not `/dev/sdX` — so a device-order change on reboot cannot silently
+  substitute the wrong disk into the pool. That is a genuine, durable control.
+- RAIDZ2 tolerates two concurrent device failures; READ/WRITE/CKSUM are all zero on every vdev.
+- The last completed scrub is dated 2026-11-08 and repaired nothing.
+⚠ That scrub predates the 2026-11-10 13:59 power event. A RAIDZ2 pool that was written to and then lost
+  power is exactly the case where a dirty-log replay hides a media-level problem that only a scrub finds.
+  `zpool scrub backup-pool` is a read-only, low-risk, ~2 minute verification that the ONLY off-host copies
+  in the fleet are still intact. Recommended immediately, owner-gated only because it is a production
+  action on pbs01; it is I/O load on the box whose fans are already at ~50 %, which is a reason to run it
+  in the window you would anyway choose, not a reason to skip it.
+
+=== 10. GATE 10 — design, the defect the fixture caught, fixtures, and deploy evidence ===
+Added to scripts/maintenance/pbs01-health-check.sh (gates 1–9 unchanged):
+10a Chassis fault flags — CRITICAL for `Drive Fault`, `Cooling/Fan Fault`, `Main Power Fault`,
+    `Power Control Fault`, `Power Overload`; CRITICAL for `Chassis Intrusion: active`; WARN if the
+    chassis went off (`System Power` != on) or if the probe output is missing a flag it must report.
+10b SEL growth — compares the newest SEL record ID against the previous run's baseline (persisted in
+    /var/log/jol-pbs01/ipmi.state). A new record matching the CRITICAL families actually implemented
+    (`Power Supply`, `Failure detected`, `Critical`, `Non-recoverable`, `Uncorrectable`, `Voltage`,
+    `Transient`, case-insensitive) → CRITICAL; anything else → WARN, so an unknown event class is never
+    silent. Note the mechanism: it is HP's event WORDING, not the sensor name, that puts the dangerous
+    classes inside that list — a fan trip is recorded as `Fan #0xNN | Failure detected` and an over-temp as
+    `Temperature #0xNN | Upper Critical going high`. Cleared-SEL detected via `Last Del Time` moving
+    backwards vs baseline (CRITICAL — someone wiped the witness). Entry-count drop without a delete →
+    wrap/overflow. `Overflow: true` → CRITICAL; `Percent Used` >= 90 → WARN.
+10c BMC liveness — a failed probe is NEVER a pass: WARN on the first miss, escalated to CRITICAL on the
+    third consecutive miss. The persisted SEL baseline SURVIVES blind runs, so a BMC that is briefly
+    unavailable cannot reset the growth detector and make a real event invisible (the F-5 class).
+
+Real defect found by the fixture, not by inspection: the first revision of `chassis_flag()` normalised
+whitespace on the captured key but NOT on the wanted label, so `Main Power Fault`, `Drive Fault` and
+`Cooling/Fan Fault` never matched. Every flag in §2 would have been silently skipped, i.e. a live
+`Drive Fault : true` would have produced "all chassis flags clean". Fixture group 5 (a synthetic chassis
+with `Drive Fault : true`) returned `alerts=0 warns=0` against that revision. Fix:
+    BEGIN { gsub(/[[:space:]]/, "", want) }
+This is the same failure class as §2's label spelling — a parser that quietly matches nothing reads green.
+
+Fixtures — scripts/maintenance/tests/test-pbs01-gate10.sh (9 groups, gate text extracted from the script
+under test, never copied; probes stubbed as shell functions):
+  final:           27 passed, 0 failed   (rc=0)
+  pre-gate10 file: negative control aborts rc=2 (extraction empty → the fixture cannot pass vacuously)
+  shellcheck -x:   CLEAN on both files
+  sibling gate-3 fixture still 15 passed, 0 failed (shared script not regressed)
+`make test-gates` rc=0 across all suites, with the new fixture auto-discovered.
+Two coverage additions after the first green run: (a) group 3 now asserts the WARN half of the
+classification (a new record outside the CRITICAL families must still be visible) — before that, code could
+have dropped every non-PSU event silently and still passed; (b) group 8's forbidden-call list now includes
+`sdr elist`, measured rc=124 at the 45 s timeout. The first green run was 25/0 against 25 checks, so the added checks cover a
+claim the prose was already making, which is the order it should happen in.
+
+Deploy + live verification (§0.3) — two installs, because re-reading the deployed gate against its own
+documentation turned up two inaccuracies in the code's comments and one in my prose:
+  INSTALL 1  STAMP 20261112T115159Z; backup reads back 1036796f557d… (pre-change size 13 831 B);
+             installed 25 001 B / 404 lines, 750 root:root, sha256 220ce1c95514… == repo
+  RUN 1 11:52:01–11:52:05Z, elapsed 5 s, exit=1, alerts=5 (all five are the real stale-snapshot CRITICALs) +
+             `WARN: IPMI gate armed: SEL baseline recorded at 9 entries`
+  RUN 2 11:52:21Z, exit=1 (same 5 stale CRITICALs, no new alert — correct: a stateful gate must go quiet):
+             `sel unchanged at 9 entries`
+             chassis: power=on drive=false fan=false mainpw=false intrusion=inactive
+  INSTALL 2  STAMP 20261112T121203Z; backup .bak.20261112T121203Z reads back 220ce1c95514…;
+             installed 26 331 B / 420 lines, 750 root:root, sha256 45d3738dd4ac… == repo, `bash -n` OK
+  RUN 3 12:12:05–12:12:08Z, real 3.7 s, exit=1, alerts=5, gate 10 silent (baseline armed, SEL unchanged)
+             vm/100/101/102 now 60 h, host/pve-prod-hv01 58 h, host/llm-prod-lt01 58 h
+  state written: /var/log/jol-pbs01/ipmi.state  sel_entries=9  sel_last_del=06/30/2026 07:04:53 PM EEST  bmc_fails=0
+  Rollback (latest first): cp -p /usr/local/bin/jol-pbs01-health-check.sh.bak.20261112T121203Z \
+    /usr/local/bin/jol-pbs01-health-check.sh   (reads back 220ce1c95514…); to reach the pre-gate-10 host use
+    .bak.20261112T115159Z (reads back 1036796f557d…), then rm -f /var/log/jol-pbs01/ipmi.state
+  Compliance: monitoring gap closed by a LOCAL check (ISO 27001 A.8.16, SOC 2 CC7.2). No port opened, no
+  credential created, no daemon added, nothing leaves the host; evidence stays in /var/log/jol-pbs01 (700
+  root:root) and only CRITICAL lines are pulled by the workstation.
+
+=== 11. Fleet alert-delivery defect (jol-fleet-health.timer) — closed, and it needed two fixes ===
+Symptom: `systemctl --user list-timers` showed NO row for jol-fleet-health.timer; `LastTriggerUSec`
+frozen at Sun 2026-11-08 14:15:31 EET. `is-enabled` = enabled, `is-active` = active (elapsed) — both read
+green on a timer that could never fire again, because it carried only monotonic triggers
+(`OnBootSec`/`OnUnitActiveSec`), and `Persistent=true` is inert against monotonic triggers (it re-fires
+*calendar* jobs missed while the machine was off). Consequence: the operator had no alerting of any kind
+for four days — which is precisely why a 21 h 47 m outage of the fleet's only off-host backup target was
+never reported to a human.
+
+DEFECT #2, found by running the fix rather than by reading it: `systemctl --user enable --now` does NOT
+"ensure the unit is running with the new configuration" — it means "enable, and start it if it is not
+already started". The broken timer was already `active (elapsed)`, so `enable --now` was a no-op and
+`daemon-reload` does not recompute the elapse of an already-active timer. The installer aborted on its own
+control (`ABORT: jol-fleet-health.timer has NO next elapse`) with a correct file on disk. Without that
+assertion the corrected unit would have been deployed to every host in the fleet and still not fired —
+a fix that silently fails everywhere it is applied is worse than no fix, because it closes the issue.
+Added: `systemctl --user restart jol-fleet-health.timer` before the arm assertion.
+
+SECOND defect, also mine, found on the next apply: `assert_armed` raced the very catch-up run that
+`Persistent=true` is supposed to produce. The restart triggered a run at 13:25:04; while a `Type=oneshot`
+trigger is in flight systemd legitimately reports `SubState=elapsing` with `NextElapseUSecRealtime` empty,
+so a single-shot read saw "not armed" on a timer that was working. Proved, not assumed —
+`systemd-analyze calendar '*:0/15'` → `*-*-* *:00/15:00`, next elapse Thu 2026-11-12 13:30:00 EET,
+identical to the known-good sibling jol-workstation-capacity.timer; named properties read
+`NextElapseUSecRealtime=Thu 2026-11-12 13:30:00 EET`, `SubState=waiting`, `Result=success`.
+Fixed with a bounded retry (poll 5 s up to a 150 s deadline, retrying only while `elapsing`/`activating`).
+
+Tooling trap recorded: `systemctl show --value` prints properties in systemd's INTERNAL order, not the
+order requested — an 11-property `--value` read came back as 7 ambiguous lines. Any assertion on
+`--value` output must use named output (`systemctl show -p Prop` without `--value`) or ask
+`systemd-analyze calendar`. The failure path now prints named diagnostics for exactly this reason.
+
+Live apply evidence:
+  BACKUP: jol-fleet-health.service → .bak.20261112T112629Z ; jol-fleet-health.timer → .bak.20261112T112629Z
+  ARMED: next elapse Thu 2026-11-12 13:30:00 EET
+  NEXT  Thu 2026-11-12 13:30:00 EET   LEFT 3min 29s   LAST Thu 2026-11-12 13:25:04 EET
+  OK   : service exited 1 — alert raised as designed (expected while hv01 is down)
+  the delivered alert set (real, not simulated): vm/100, vm/101, vm/102 at 59 h; host/pve-prod-hv01 at 57 h;
+  "=== fleet health: 2 host(s) need attention ==="
+  installer rc=0. Fixtures scripts/maintenance/tests/test-fleet-health-timer-unit.sh: 21 passed, 0 failed
+  (rc=0); negative control against HEAD's installer: 10 passed, 11 failed. `Persistent=true` catch-up was
+  observed end to end (run at 13:25:04, completed 13:25:09) — the first time that option has ever done
+  anything on this unit.
+  Rollback: cp -p ~/.config/systemd/user/jol-fleet-health.timer.bak.20261112T112629Z \
+    ~/.config/systemd/user/jol-fleet-health.timer && systemctl --user daemon-reload && \
+    systemctl --user restart jol-fleet-health.timer  (back to a monotonic, inert timer — do not)
+  Note: `Linger=no` is still set for this user. The timer only runs while a session of this user exists.
+  ⚠ UNVERIFIED / open: a workstation reboot or logout stops user-manager timers, so delivery is still
+  session-dependent. Masking `Linger` on is the durable fix and is a separate owner decision.
+
+=== 12. Claims made earlier in this investigation that measurement overturned (own-injury list) ===
+1. "SEL listing is unusable, gate on counters only" → WRONG. `sel list` completes in 8 s; only `sel elist`
+   and SDR/sensor reads hang. Gate 10 therefore does parse event text.
+2. "The ipmitool-sensor collector is Debian-package-owned, so masking it would be reverted by an upgrade"
+   → WRONG. `dpkg -S` finds no package owning either
+   /etc/systemd/system/prometheus-node-exporter-ipmitool-sensor.{timer,service}. It is local, unmanaged
+   config that appears nowhere in this repository — itself a CC8.1 finding (a production control with no
+   version control, no owner, no rollback artifact).
+3. "smartd gives us disk health" → WRONG for 6 of 7 disks (§7).
+4. "Installing ssacli is worth doing" → not executable as proposed (§8): no candidate in any configured
+   repository; it is a vendor-repo/supply-chain decision, not a package install.
+5. "pbs01 has two stale risk-acceptance rows" → there are FIVE stale hardware/monitoring claims
+   (§13 below lists them with line numbers), and one of them ("no IPMI exists") is the reason the PSU
+   finding was invisible for four months.
+6. "Temp 2 = 40.000 °C is a real temperature reading the fans are reacting to" → the value equals the
+   sensor's own upper non-critical threshold exactly and does not move while coretemp reports 13–23 °C;
+   the honest reading is "pinned/at-threshold", which is why no thermal NUMBER is encoded in gate 10.
+7. My own first draft of this record and of issue #157 described 10b's CRITICAL classes as
+   "Power Supply / Temperature / Fan / Processor / Memory / Correctable / Uncorrectable". The shipped
+   regex is `Power Supply|Failure detected|Critical|Non-recoverable|Uncorrectable|Voltage|Transient`.
+   The difference matters: the gate does NOT alert on the words "Fan" or "Temperature" — it alerts on HP's
+   fault WORDING, which happens to put those sensors inside the list. The prose was corrected to match the
+   code, and a fixture check was added so the WARN path the prose promised is now actually asserted.
+8. The deployed gate's own comment said "pbs01 was dead for 21 h 47 m". That is false and inverts the
+   finding: **pve-prod-hv01** was offline; pbs01 stayed up the whole time, which is precisely why its BMC
+   holds the witness nobody read. Corrected in the file and redeployed (INSTALL 2 above). A comment that
+   misattributes an outage is how a future reader concludes the backup target itself failed.
+
+=== 13. Documentation corrections applied in this change (docs/servers/pbs01.md) ===
+line 36   "| IPMI/BMC | None (legacy HP iLO may exist, unconfigured) |"
+          → an HP ESM BMC IS present and functional (Device ID 17, firmware 2.33, IPMI 2.0). Note also
+            that "iLO" is the wrong product family here: a P4500 LeftHand node carries an iLO2-class ESM,
+            and the working interface is in-band KCS, not a configured LAN-facing iLO port.
+line 77   "- smartd: active, disk health monitoring"
+          → true only for the OS SSD; the six backup volumes are Smart Array G6 logical volumes that
+            smartd cannot see (§7). Rewritten to state the coverage and the compensating controls.
+line 167  "**Physical console** on the P4500 — no IPMI exists (§Risk Acceptance)"
+          → IPMI does exist; the console row is now the in-band BMC path plus the console fallback.
+line 263  "| No IPMI/OOB management | Physical access documented; smartd alerts |"
+          → risk no longer exists as written; replaced by the actual residual risk (in-band only, no
+            remote console, SDR/sensor reads hang, no alerts without the local watchdog).
+line 265  "| Single PSU (P4500 chassis) | UPS; documented acceptance |"
+          → falsified by two PSU sensors in the SEL. The acceptance was granted against a premise that is
+            not true, which voids it: accepting "single PSU" while actually having a *failing redundant*
+            PSU is a materially different risk (no N+1, and the surviving supply is unproven).
+§Risk Acceptance rows are decision records; correcting them does not change any accepted posture. The
+single-PSU acceptance in particular is now re-opened for the owner to re-accept or remediate.
+
+=== 14. Outage correlation — the reason this is a finding and not a curiosity ===
+2026-11-10 13:59:23 EET  last log line observed on pve-prod-hv01 (host stopped logging)
+2026-11-10 13:59:50 EET  SEL entry 9 on pbs01: Power Supply #0x09 | Failure detected | Asserted
+2026-11-10 13:59       EET  pbs01 /var/lib/prometheus/node-exporter/sponge.ebNwQm — an orphaned,
+                         zero-byte `sponge` temp file dated to that minute (a collector killed mid-write)
+2026-11-11 11:46:28 EET  hv01 back online → outage 21 h 47 m
+2026-11-12T11:52Z      newest snapshot ns/jol-hv01/vm/100 = 59 h old → last successful backup ran
+                         2026-11-10 ~02:00–02:52 EET (the nightly `hv01-nightly-pbs` job), i.e. the
+                         backups did not fail before the power event; the power event stopped them.
+Two nights missed (2026-11-11, 2026-11-12). RPO 24 h → actual ≈59 h, BREACHED. llm-prod-lt01 (bare metal,
+VLAN 30) is independently reported 58 h stale by pbs01's own watchdog — its `backup-ollama-models` push is
+the `ns/jol-llm/host/llm-prod-lt01` group — so the same event took the hypervisor AND the LLM host. The
+SEL entry 27 s before hv01's logs stopped is consistent with one site power event affecting the rack, with
+pbs01 (behind its own UPS/PSU pair) surviving and hv01/llm not. Whether the trigger was the failing PSU
+#0x09 or an upstream feed cannot be determined from this evidence, and that is stated as the limit.
+Independence note: this is the fleet's only off-host copy set, so a pbs01 fault is not covered by any
+other witness. The 3-2-1 third leg (`pbs-jol01` remote sync) has been pending since 2026-08-01.
+
+=== 15. OPEN — handed to the owner, deliberately not executed here ===
+1. PSU #0x09: physical/ESM-UI inspection of both bays; replace-or-confirm is the owner's call (§4 limits).
+2. `zpool scrub backup-pool` after the unclean power event (§9) — read-only, ~2 min, recommended now.
+3. ssacli / Smart Array vendor tooling decision (§8) — supply-chain + repo-origin change.
+4. Fan experiment (disable the ipmitool-sensor collector timer, re-read duty after 20–30 min): NOT
+   recommended as a blind first move (§12.2, §16). Re-pace the collector to a calendar schedule and bring
+   it under repository management FIRST, then the experiment becomes a reversible, recorded change with a
+   rollback artifact instead of an untracked edit on the fleet's backup custodian.
+5. `Linger=no` on the workstation user session (§11) — delivery still dies on logout/reboot.
+6. Third leg `pbs-jol01` remote sync — pending since 2026-08-01; until it exists, pbs01 is a single point
+   for every off-host copy, and this outage demonstrated the compounding: hypervisor down AND the alert
+   path down simultaneously.
+
+=== 16. The collector, measured (context for open item 4) ===
+$ systemctl is-active prometheus-node-exporter-ipmitool-sensor.timer → active
+$ systemctl show prometheus-node-exporter-ipmitool-sensor.timer -p Unit -p NextElapseUSecRealtime
+  Unit=prometheus-node-exporter-ipmitool-sensor.service   NextElapseUSecRealtime=   ← empty: monotonic-only
+$ systemctl show prometheus-node-exporter-ipmitool-sensor.service -p ActiveState -p SubState -p ExecMainStartTimestamp
+  ActiveState=activating  SubState=start  ExecMainStartTimestamp=Thu 2026-11-12 13:52:30 EET
+$ ls -l /var/lib/prometheus/node-exporter/
+  -rw-r--r-- 1 root root   932 Nov 12 13:39 apt.prom
+  -rw-r--r-- 1 root root  2528 Nov 12 13:52 ipmitool_sensor.prom
+  -rw-r--r-- 1 root root  2169 Nov 12 13:39 nvme.prom
+  -rw-r--r-- 1 root root 16517 Nov 12 13:39 smartmon.prom
+  -rw------- 1 root root     0 Oct  6 12:10 sponge.D4Z0Oz
+  -rw------- 1 root root     0 Oct 13 14:53 sponge.dCM236
+  -rw------- 1 root root     0 Nov 10 13:59 sponge.ebNwQm   ← the outage minute (§14)
+Facts that bear on the fan question: the collector's own timer is ALSO monotonic-only (same defect class
+as the fleet timer, so its cadence is "at boot and then never rescheduled" rather than the intended
+interval); its service was still `activating` minutes after start, i.e. it is not a short poll but a
+process sitting on the KCS bus; nothing is scraping the textfiles (no Prometheus exists since admin01
+went offline), so the collector produces a file nobody reads at the cost of blocking the BMC interface
+that gate 10 now needs. The orphaned `sponge.*` files are three, dated Oct 6, Oct 13 and Nov 10 — the
+Nov 10 one is a fossil of the power event, which is also evidence the collector was running when power
+dropped.
+
+=== 20. CORRECTIONS AND ADDITIONS, later the same day (13:00-15:45 EET) ===
+This file is append-only, so §1-§19 stand as written and this section records what measurement later
+falsified. Three of the four items below were errors THIS session introduced itself, not inherited ones.
+⚠ AMENDED 2026-11-12T14:09Z — "three of the four" was true while §20 held 20a-20d; the section has since grown
+  to 20h and the file to §21. The count of session-introduced statements worth withdrawing is FIVE: 20a (outage
+  attribution), 20b ("sensor list hangs, so no numeric signal"), 20c ("collector is untracked production
+  control"), the "firmware 2.33 cannot walk the SDR" reading that 20d supersedes, and the judgement — made in
+  §16 item 4 and in issue #157's body — that the owner's own fan experiment was contra-indicated. All five were
+  introduced by this investigation; none was inherited from the repository. Ledger with the observation that
+  killed each one: issue #157, comment "Correction record", 2026-11-12.
+
+20a. THE 21 h 47 m OUTAGE WAS PBS01'S OWN, NOT ONLY hv01's. §14 attributed it to pve-prod-hv01 and an
+installed script comment went so far as to assert "pbs01 stayed up the whole time". Both false:
+  $ uptime -s                      → 2026-11-11 11:46:20
+  $ journalctl --list-boots        → -1 Tue 2026-11-10 10:xx → 13:59:23 EET ; 0 Wed 2026-11-11 11:46:28 EET
+  $ last -x | head                 → Nov  1 10:13 ... crash (no shutdown record = power taken)
+  21:47:05 between journal stop and next boot. The SEL record `11/10/2026 01:59:50 PM EET
+  Power Supply #0x09 | Failure detected | Asserted` falls ~27 s INSIDE that gap, i.e. minutes before this
+  host died — not "27 s after the last line on hv01". ⚠ BMC-vs-OS clock agreement at that instant is not
+  proven (chrony is healthy NOW: `ns2.telecom.lt` stratum 3, 0.0002 s fast, reach 377 on four sources).
+  Corrected in the script comment (install 3) and in issue #157's body.
+
+20b. "SDR/sensor reads HANG, therefore no numeric hardware signal is obtainable" — WRONG in
+interpretation, right in the rc. Re-run with a 120 s budget, `ipmitool sensor` STREAMS usable rows:
+  Temp 1 | 9.000 | unc 40.000 | cr 42.000 ; Temp 2 (CPU 1) | 40.000 | unc 40.000 | cr 82.000
+  Power Supply 1 = 35 W ; Power Supply 2 = 60 W ; 33 rows captured before the timeout fired.
+So the values AND their firmware thresholds are reachable; what is unreachable is a *timely completion*
+for a concurrent caller — see 20d. Gate 10d was built on this finding.
+
+20c. THE COLLECTOR IS PACKAGE-OWNED; the "untracked production control (CC8.1)" claim is WITHDRAWN.
+  $ dpkg -l | grep prometheus → ii prometheus-node-exporter-collectors 0.0~git20241119.a2b43e1-1 all
+  $ dpkg -L prometheus-node-exporter-collectors | grep ipmitool
+      /usr/lib/systemd/system/prometheus-node-exporter-ipmitool-sensor.service
+      /usr/lib/systemd/system/prometheus-node-exporter-ipmitool-sensor.timer
+      /usr/share/prometheus-node-exporter-collectors/ipmitool
+  WHY THE FIRST PROBE LIED: `dpkg -S /lib/systemd/system/prometheus-…service` → "no path found", and
+  `-S /etc/systemd/system/…` → the file does not exist. On this merged-usr host the dpkg database records
+  the `/usr/lib/...` spelling; `dpkg -S` does not canonicalise across the `/lib → /usr/lib` symlink, so it
+  answers "no package owns this" about a file the package definitely owns. TOOLING RULE: for ownership
+  questions use `systemctl show -p FragmentPath` and then `dpkg -L <pkg>`; never conclude "untracked" from
+  one `dpkg -S` miss.
+
+20d. ROOT-CAUSE MECHANISM FOR THE KCS CONTENTION (reorders the fan decision, §16 open item 4).
+  $ cat /usr/lib/systemd/system/prometheus-node-exporter-ipmitool-sensor.service
+      ExecStart=/bin/sh -o pipefail -c "/usr/bin/ipmitool sensor | … | sponge …prom"
+  → NO timeout, Type=oneshot. Cycle measured from the journal: start 15:40:13 → Finished 15:41:21 →
+    restarted the same second; repeat at 15:41:21→15:42:29, 15:42:29→15:43:37. **~68 s of work per ~68 s
+    cycle: the in-band KCS interface is busy essentially 100 % of the time.** That is the most plausible
+    explanation for (i) §5's rc=124 results for `sdr list`/`sel elist`/`sensor list` from a concurrent
+    caller and (ii) why 2-8 s chassis/sel reads still succeed (short reads get windows). Labelled
+    HYPOTHESIS — best-supported, not proven; the discriminating test is 20e.
+  CONSEQUENCE FOR THE FAN QUESTION, measured (not inferred):
+      Fan Block 1..4 = 47.040000 % (all four), Power Meter 194-198 W, Temp 1 9.0 °C (unc 40 / cr 42),
+      Temp 2 (CPU 1) 40.000 °C == exactly its own upper-NON-critical threshold, host load average 0.05.
+  So "running very hard" is NOT corroborated by duty, and no OS-side thermal or load cause is present;
+  the one sensor sitting at a threshold is the BMC-side `Temp 2`, which coretemp contradicts (13-23 °C).
+  That makes the owner's proposed experiment *better*-motivated than §16 assumed, not worse.
+
+20e. THE EXPERIMENT, as recommended to the owner (NOT executed — production change on the custodian).
+  1. `systemctl disable --now prometheus-node-exporter-ipmitool-sensor.timer` (rollback: `enable --now`;
+     the unit is package-owned so nothing in this repo must change, and an upgrade will not re-enable it).
+  2. Immediately time a single `ipmitool sensor list` again. If it now COMPLETES in tens of seconds, 20d is
+     confirmed and the timeout-based gate can be re-scoped.
+  3. Read fan duty at T+20 and T+30 min directly from the bus (the cache file stops ageing — expected, and
+     gate 10d correctly WARNs `verdict withheld` rather than reusing stale numbers).
+  4. Re-enable the timer, re-read duty once more. Duty that moves with the collector's presence is a
+     BMC-load artefact; duty that does not move was never the collector's doing.
+  Cost: minutes. Risk: PSU/fan telemetry paused for the window (the cache ages out at 600 s by design) and
+  SEL growth is still detected throughout, because 10a-10c read chassis/sel, not the SDR walk.
+
+20f. PBS01'S OWN WATCHDOG COUNTS, corrected: `smartctl --scan-open` → exactly one line,
+  `/dev/sda -d sat # /dev/sda [SAT], ATA device`, so 1 of 7 block devices (six members are LOGICAL VOLUME
+  over `sas`, HP Smart Array G6 rev 01 per lspci, driver `hpsa` via /sys/class/scsi_host/*/proc_name).
+  `apt-cache policy ssacli` prints NO candidate. ZFS scrub is scheduled by
+  `/etc/cron.d/zfsutils-linux:8` (second Sunday, 00:24 window), NOT by zfs-zed (active, but fault-response
+  only); last scrub Sun Nov 8 00:26:06 2026 repaired 0B / 0 errors / 2 m 05 s — predating the power event.
+
+20g. PULL OVER-COUNT, found and fixed (issue #157 §B). `ALERT pbs01: 6 CRITICAL(s)` at 11:25:09Z and
+  11:26:35Z against exactly 5 records in ALERTS.log; the sixth match was the watchdog's own summary line
+  `pbs01 watchdog: 5 CRITICAL — see …` printed to stderr and merged by `ssh … 2>&1`. After the fix,
+  13:34:24Z logs `5 CRITICAL(s)` live. Verbatim captured stream used as the fixture:
+      5 × `[2026-11-12 13:24:51Z] CRITICAL: STALE: …` + `[13:24:55Z] === PBS01 HEALTH CHECK COMPLETE
+      (alerts=5) ===` + `pbs01 watchdog: 5 CRITICAL — see /var/log/jol-pbs01/ALERTS.log`.
+
+20h. LAYER 3'S OWN COVERAGE GAP, measured: last pull.log entry before today 2026-11-08T12:15:36Z
+  (`OK pbs01: all gates pass`), next 2026-11-12T11:25:07Z — 3 d 23 h 09 m with ZERO runs, covering the whole
+  outage window. Cause is structural, not the trigger defect fixed in §15: the timer is a USER unit and
+  `loginctl show-user` → `Linger=no`, so it only exists inside a login session. `state.pbs01` mtime Nov 8
+  14:15 EET corroborates. Therefore the outage was found retrospectively from logs, not by real-time
+  alerting, and "we caught it by listening" needs that qualification.
+
+=== 21. THE WATCHDOG'S OWN CADENCE, measured later the same day (15:55-16:00 EET) ===
+ Found while re-verifying live state for the change record, not while making it: the same blindness
+ class fixed at layer 3 exists at layer 1, one level down, and it is worse than a trigger defect.
+
+21a. HOW pbs01 SCHEDULES ITS OWN WATCHDOG — cron, once a day, no catch-up.
+  $ cat /etc/cron.d/jol-pbs01-health
+      PATH=/usr/sbin:/usr/bin:/sbin:/bin
+      15 6 * * * root /usr/local/bin/jol-pbs01-health-check.sh >/dev/null 2>&1
+  $ systemctl list-timers --all | grep -i jol   ->  NO_JOL_TIMERS (rc=0, no match)
+  $ systemctl is-active cron; is-enabled cron   ->  active / enabled
+  $ anacron -l  ->  bash: line 1: anacron: command not found ;  /usr/sbin/anacron: No such file
+  So 06:15 LOCAL (EET) = 04:15 Z, ONE run per day, and with no anacron a daily /etc/cron.d entry is
+  simply LOST if the host is down across 06:15 — cron does not retry it. ⚠ Tooling note for future
+  probes: the ADR-008 SSH path lands as **root** on PBS and there is **no sudo package on pbs01**
+  (`sudo sha256sum …` -> `sudo: command not found`, rc=127). A rc=127 there is a wrong command, not a
+  host defect.
+
+21b. CONSEQUENCE, measured from the logs themselves (not inferred).
+  $ cat /var/log/jol-pbs01/2026-11-09-health.log  -> 812 B, exactly ONE run: [04:15:01Z] START …
+      [04:15:02Z] COMPLETE (alerts=0)
+  $ cat /var/log/jol-pbs01/2026-11-10-health.log  -> 812 B, one run, alerts=0
+  $ ls /var/log/jol-pbs01/                        -> **no 2026-11-11-health.log AT ALL**
+  The host recovered at 11:46:28 EET on 2026-11-11, i.e. AFTER that day's 06:15 slot, so **the
+  custodian's own watchdog ran zero times on the day after the power event** — and ran once, clean, on
+  each of the two days before it. 2026-11-12's first run is [04:15:02Z] with alerts=5 (the stale-snapshot
+  CRITICALs), then nothing until [11:25:08Z].
+
+21c. WHERE THE 15-MINUTE CADENCE ACTUALLY COMES FROM — the workstation, not the host.
+  19 `COMPLETE` markers in 2026-11-12-health.log: one at 04:15:02Z (the local cron) and the rest at
+  :00/:15/:30/:45, which are remote invocations by `fleet-health-pull.sh:51`
+  ("pbs01|/usr/local/bin/jol-pbs01-health-check.sh"). Combined with §20h (user-session timer,
+  `Linger=no`, silent 3 d 23 h 09 m) the geometry is: **the hardware witness added today has a 24-hour
+  cadence on the machine it describes, and the sub-hourly cadence lives on a different machine that is
+  only awake when a human is logged in.** Neither layer is independently armed, and a reboot day erases
+  layer 1 entirely.
+
+21d. LOG RETENTION — undefined, measured, and honestly sized.
+  $ ls /etc/logrotate.d/  -> alternatives apt btmp chrony dpkg fail2ban prometheus-node-exporter wtmp wtmpdb
+  $ grep -rl jol-pbs01 /etc/logrotate.d/  -> NOT_IN_LOGROTATE
+  The script itself has no prune either (contrast scripts/maintenance/hv01-health-check.sh:409,
+  which does `find "$LOG_DIR" -name '*-health.log' -mtime +90 -delete`). Measured 2026-11-12T14:00Z:
+  directory 808 KB, 20 daily health.log files, ALERTS.log 15 613 B holding 102 CRITICAL records
+  (~153 B/record, 5 records/run — consistent with 19 runs plus manual RUNs), root fs 92 G with 5.0 G
+  used / 83 G avail (6 %). NOTE the projection below is for the PROPOSED 15-min cadence, not today's
+  rate: at one run/day the same arithmetic gives ~2.5 KB/day. 96 runs/day x ~1.7 KB health.log =
+  ~167 KB/day plus 480 alert records/day x 153 B = ~73 KB/day, i.e. **~240 KB/day ≈ 88 MB/year**.
+  That is an unbounded-growth and audit-hygiene defect (CC7.2 evidence whose retention is undefined),
+  NOT an outage risk at 83 G free — stated at that size on purpose, because the same script raises
+  "retention undefined" as a CRITICAL for prune jobs (gate 4).
+
+21e. ORDERING CONSTRAINT, and the only recommendation here that has a dependency inside it.
+  Raising the cadence multiplies today's ~2.5 KB/day by 96, so **rotation is a prerequisite for
+  cadence, not a parallel nicety.** Proposed, NOT executed (production change on the custodian, §0.3):
+  (i) add /etc/logrotate.d/jol-pbs01 (daily, rotate 12, compress, missingok, create 0600 root root) or
+  an in-script +90 prune mirroring hv01; (ii) then replace the cron with a systemd timer on pbs01 —
+  OnCalendar=*:0/15 + Persistent=true + RandomizedDelaySec, unit committed to the repo with an
+  installer, which also closes the "install recipe lives only in a script comment" gap (the cron line is
+  authored at pbs01-health-check.sh:39 as a paste instruction, not by a tested installer). Note §15's
+  two traps still apply: `enable --now` cannot re-arm an active timer, and verification must be an
+  OBSERVED activation — with a realtime OnCalendar, Persistent=true genuinely catches up (unlike the
+  monotonic-only case that made it inert). Gate 10 tolerates the extra runs by design: it holds the SEL
+  baseline in /var/log/jol-pbs01/ipmi.state (measured sel_entries=9 bmc_fails=0 at 14:00Z) and WARNs
+  before it CRITICALs on BMC misses.
+
+=== 22. THE COLLAPSE — measured while sizing the log growth §21d had just declared undefined (16:14-16:17 EET) ===
+§21d asked how big the logs get. Answering it required counting RUNS per daily file rather than bytes, and the
+count turned out to carry a history that §21 itself had not stated. This section is a CORRECTION OF FRAMING, the
+sixth of the day: §21 is not falsified — the host cron really is once a day and 2026-11-11 really produced zero
+runs — but §21 presented a 1-run/day cadence as if it were the custodian's effective coverage, when the corpus
+shows the effective coverage was ~40-57 runs/day until 2026-11-08 and then COLLAPSED to the host's own single
+daily run. The collapse is the fossil record of the dead fleet timer, written on pbs01's own disk.
+
+22a. THE CENSUS, every daily file present, run = one COMPLETE marker.
+  $ for f in /var/log/jol-pbs01/*-health.log; do printf '%s ' $(basename $f); grep -c COMPLETE $f; done
+      2026-10-23  13   2026-10-24  45   2026-10-25  44   2026-10-26  53   2026-10-27  39
+      2026-10-28  28   2026-10-29  59   2026-10-30  18   2026-10-31  56   2026-11-01  41
+      2026-11-02  51   2026-11-03  46   2026-11-04  39   2026-11-05  56   2026-11-06  57
+      2026-11-07  47   2026-11-08  12   2026-11-09   1   2026-11-10   1   (no 2026-11-11 file)
+      2026-11-12  20   (re-measured 16:16 EET; it was 19 an hour earlier — the repair is still delivering)
+  $ cat /var/log/jol-pbs01/*-health.log | grep -c COMPLETE      ->  726 total runs since the watchdog shipped
+  Twenty files, contiguous 2026-10-23 .. 2026-11-10 plus 2026-11-12; the only gap is 2026-11-11 (§21b).
+
+22b. WHERE THE EXTRA RUNS CAME FROM — not the host. Three hypotheses, all separated by measurement.
+  H1 spacing: 2026-11-05's markers run [22:00:53Z] [22:16:04Z] [22:31:04Z] [22:46:05Z] [23:01:05Z] [23:16:05Z]
+     [23:31:53Z] [23:47:53Z] — ~15-16 min apart, i.e. the workstation pull's cadence, and the file is a LOCAL-day
+     file so 22:00Z opens it and 21:45Z closes it.
+  H2 the cron file was never touched after install: mtime = ctime = 2026-10-23 22:56:57.580943284 +0300. So the
+     host schedule has been 15 6 * * * for the entire corpus; nothing was silently retyped.
+  H3 exhaustive scheduler census — no third caller exists on the host:
+     $ grep -rl jol-pbs01-health-check /etc/cron.* /etc/systemd/system /usr/lib/systemd/system
+         -> /etc/cron.d/jol-pbs01-health   (one match)
+     $ crontab -l -> no crontab for root ; /etc/cron.hourly is empty ; cron.daily has only
+         apt-compat dpkg logrotate man-db
+  Therefore every run in the corpus that is not the host's own 06:15-local run was delivered from OUTSIDE the
+  host: fleet-health-pull.sh:51 over the ADR-008 SSH path (plus this investigation's own manual RUN 1-4).
+
+22c. THE HOST'S OWN SHARE, counted exactly, and a DST trap found while counting it.
+  A first fingerprint grepping '\[04:15:0.*COMPLETE' returned 18 across 18 files — WRONG by one, because it
+  constrained the seconds as well as the minute. Widened to '\[0[34]:15:[0-9]{2}Z':
+      1 x [03:15:02Z]     <- 2026-10-24, when local 06:15 was still EEST (UTC+3). Host tz Europe/Vilnius;
+                              EU summer time ended 2026-10-25, which is why the stamp moves 03:15Z -> 04:15Z
+      3 x [04:15:01Z]
+     15 x [04:15:02Z]
+  = 19 host-local runs, exactly one on each of the 19 days whose 06:15 slot the host was awake for (Oct 23 had
+  no slot: installed 22:56 local; Nov 11 had none: recovered 11:46 EET).
+  THE NUMBER THAT MATTERS: 19 of 726 = **2.6 % of every health record ever written on the fleet's backup
+  custodian came from the custodian itself. 707 (97.4 %) came from a timer on an operator's desktop.**
+
+22d. THE COLLAPSE, read off both machines at the same instant.
+  Nov 8's own file contains the transition: [22:08:45Z] [22:24:45Z] [22:40:29Z] [22:55:45Z] [23:11:45Z]
+  [23:27:45Z] [23:43:45Z] [23:59:45Z] [00:15:36Z] — nine pulls at ~16 min — then [04:15:02Z] the lone cron, then
+  [12:00:07Z] [12:15:36Z] and NOTHING FURTHER. That last pair is the workstation's final activity before
+  jol-fleet-health.timer's LastTriggerUSec froze at Sun 2026-11-08 14:15:31 EET (§15/§20h, measured on the
+  OTHER machine). Nov 9 and Nov 10 hold exactly one run each, Nov 11 zero. So one event is now corroborated by
+  two independent hosts: the workstation says "my timer stopped", pbs01's own log says "and after it stopped,
+  I was heard from once a day".
+  Consequence for the 21 h 47 m outage: it was not only undelivered (pull.log silent 3 d 23 h 09 m) — the
+  custodian was also barely *observed* during those three days, at 1 sample per 24 h against an outage that
+  began at 13:59 EET on Nov 10, i.e. ~9 hours after that day's single sample.
+  ⚠ AMENDED 14:34Z — "~9 hours" in the sentence above is WRONG, the true interval is 7 h 44 m. The error and
+  its measurement are in §23b; the paragraph is left intact because this file is append-only.
+
+22e. WHAT THIS CHANGES AND WHAT IT DOES NOT.
+  Changes: the sentence in §21c/issue FINDING 4 — "the hardware witness added today has a 24 h cadence on the
+  machine it describes" — is true but was told as a property of the host, when the corpus shows it is what is
+  LEFT when layer 3 fails. Framing corrected to: the custodian's effective cadence has always been the
+  workstation's, the host's own 1/day is a floor that survived the timer's death by four days, and that floor is
+  what a reviewer would have seen if they had looked at the schedule file only.
+  Does NOT change: Decision 7's ordering (rotation before cadence) — strengthened, because 15-min host-local
+  runs would raise the count from 19/726 toward parity, which is exactly why retention must be settled first;
+  gate 10's design and findings 1-3; every §0.3 rollback artifact; and the fact that both fixes are owner-gated.
+  Method note for whoever re-measures this: count RUNS, not BYTES. A 812-byte file is one run because the run is
+  short, and a 57-run day is 57 runs because they are — byte size alone would have told me the two days were
+  ordinary.
+
+=== 23. SEVENTH AND EIGHTH CORRECTIONS: the missed-slot mechanism verified, my own interval was wrong, and
+    gate 10d itself was found paging on an absence (16:22–16:35 EET; .staging/r142-census.sh, r144-anacron.sh,
+    r146-alerts.txt, r147-psu.txt, r149-cache.txt, r152-red.txt, r154-negctl.txt, r155-deploy4.txt) ===
+
+23a. ANACRON IS GENUINELY ABSENT — AND EVEN IF IT WERE NOT, IT COULD NOT RESCUE THIS JOB.
+  $ ls -l /usr/sbin/anacron      -> ls: cannot access '/usr/sbin/anacron': No such file or directory
+  $ dpkg -l anacron              -> "un  anacron <none> <none> (no description available)"  (un = NOT installed)
+  $ cat /etc/anacrontab          -> No such file or directory
+  $ ls -l /var/spool/anacron/    -> No such file or directory
+  $ systemctl is-active anacron  -> inactive
+  $ cat -T /etc/cron.d/jol-pbs01-health
+      PATH=/usr/sbin:/usr/bin:/sbin:/bin
+      15 6 * * * root /usr/local/bin/jol-pbs01-health-check.sh >/dev/null 2>&1
+  FINDING 4's mechanism has a stronger form than "no anacron": anacron is the ONLY missed-schedule catch-up
+  Debian ships, and it covers /etc/cron.{daily,weekly,monthly} — it never reads /etc/cron.d. So installing
+  anacron would still not make up a missed 06:15 run. A /etc/cron.d job that meets a down machine is simply
+  gone, by schedule class rather than by omission of a package. This is no longer theoretical: 2026-11-11 has
+  no health log because pbs01 returned at 11:46:28 EET, 5 h 31 m after its own slot, and nothing ran late.
+
+23b. THE SEVENTH CORRECTION: "~9 HOURS" IN §22d IS 7 h 44 m. I WROTE IT BEFORE MEASURING IT.
+  Endpoints, both re-read from the host rather than recalled:
+    that day's only sample  [04:15:02Z] == 06:15:02 EET, corroborated by pbs01's own cron journal:
+                            "Nov 10 06:15:01 pbs01 CRON[375042]: (root) CMD
+                             (/usr/local/bin/jol-pbs01-health-check.sh >/dev/null 2>&1)"
+    first lost second       journalctl -b -1 -n 3 -> "Nov 10 13:59:23 pbs01 kernel: nft-drop: …"
+  27861 s = 7 h 44 m, computed with date(1) on the two stamps. The wrong number had already been written into
+  §22d, into the issue body, and into the third comment — all three caught BEFORE the corrected body and the
+  comment were published, which is the only reason this stays an internal correction rather than a ninth
+  public one. Direction matters: my error OVERSTATED the blind interval by about 16 %, so the correction makes
+  the monitoring argument slightly weaker, not stronger. The conclusion is untouched — 7 h 44 m is still the
+  whole of a working morning observed once.
+
+23c. WHAT THE LAST SAMPLE ACTUALLY CONTAINED — the most useful record in the corpus, and it is one line short
+  of being the only one. The 2026-11-10 06:15:02 run is not a bare COMPLETE; it is a full green snapshot of the
+  fleet's off-host posture, taken 7 h 44 m before the custodian stopped logging:
+      fresh ns/jol-hv01/vm/100:             newest=2026-11-10T00:00:01Z age=4h
+      fresh ns/jol-hv01/vm/101:             newest=2026-11-10T00:00:05Z age=4h
+      fresh ns/jol-hv01/vm/102:             newest=2026-11-10T00:00:09Z age=4h
+      fresh ns/jol-hv01/host/pve-prod-hv01: newest=2026-11-10T01:45:01Z age=2h
+      fresh ns/jol-llm/host/llm-prod-lt01:  newest=2026-11-10T01:15:01Z age=3h
+      alerts=0
+  So the last proof that every nightly group was landing is a single daily sample, and at the cadence restored
+  today the same 7 h 44 m would have held 31 samples instead of 1.
+
+23d. RPO AS MEASURED AT 16:33 EET — this is the answer to "restore or confirm hv01", host-side.
+  Newest copy per group, from the install-4 live run's own `fresh` lines:
+      vm/100 62 h, vm/101 62 h, vm/102 62 h, host/pve-prod-hv01 60 h, ns/jol-llm 61 h  (all > 26 h ⇒ CRITICAL)
+  Both nightly windows after the event (2026-11-11 and 2026-11-12 at 02:00) produced nothing, because hv01 has
+  not come back. Reachability, re-measured at 16:25 EET from TWO independent vantage points — 10.60.60.20
+  (pve), 10.40.40.10 (rag VM), 10.30.30.10 (llm) are NO_ROUTE from the workstation AND from pbs01; from the
+  workstation `ssh pve` -> "connect to host 10.60.60.20 port 22: No route to host". The fleet therefore carries
+  a 60–62 h RPO right now with no restore path from either machine, and it is growing, not static.
+  ⚠ UNVERIFIED from here: whether the site power event has been repaired. Nothing reachable from pbs01 can see
+  the rack, and in-band IPMI on pbs01 says nothing about hv01's chassis.
+
+23e. THE EIGHTH CORRECTION IS ABOUT CODE I DEPLOYED TODAY: gate 10d paged on an ABSENCE.
+  Re-reading the deployed gate against the cache it consumes (16:29 EET, verbatim):
+      node_ipmi_power_watts{sensor="Power Supply 1"} 40.000000
+      node_ipmi_power_watts{sensor="Power Meter"}   198.000000
+      node_ipmi_power_watts{sensor="Power Supply 2"} 60.000000
+  Both PSU channels present and non-zero, so the live verdict "BOTH supplies delivering" is correct — but the
+  code path beside it was wrong on the ASYMMETRIC case. If exactly one of the two sed extractions returns empty
+  while the other reports live watts, LIVE=1 fell through to the alert branch and printed "only 1 of 2 power
+  supplies is delivering non-zero watts (bay1=no-reading bay2=60.000000W)" — a CRITICAL derived from a MISSING
+  measurement, which is the error gate 10's own header forbids and which the BOTH-absent case had already been
+  written to avoid. I had stated the principle in the fixture comment and applied it only symmetrically.
+  Reproduced before fixing, using the fixture that was missing (new suite vs the deployed install-3 copy):
+      FAIL one vanished PSU channel is neither a page nor a pass — want [0 1] got [1 0]
+      FAIL the partial-metric case did not declare which verdict it withheld
+      FAIL an absent metric was rendered as a hardware fault
+      gate 10 fixtures: 37 passed, 3 failed
+  (identical want [0 1] got [1 0] against the pre-fix working tree — red first, as required.)
+  Fix: count MISSING and MEASURED_ZERO separately. An absent channel with no measured zero anywhere is
+  UNVERIFIED — WARN, naming the unsighted bay, claiming neither fault nor redundancy. A measured 0 W still
+  alerts, because that is a reading. 38 passed / 0 failed; shellcheck -x rc=0; bash -n rc=0.
+  Deployed as install 4 (16:33:27 EET): live sha b263c69364e8… == repo, 750 root:root, 33 233 B, backup
+  .bak.20261112T143325Z reads back edbfe8d92d36…, live run rc=1 alerts=5 in 3.455 s, gate 10d line unchanged
+  on real hardware ("BOTH supplies delivering (bay1=35.000000W bay2=60.000000W)"). The new branch was then
+  fired on the host against a COPY of the cache, leaving the real file untouched (2528 B, mtime advanced only
+  by the collector):
+      WARN: PSU delivery UNVERIFIED for 1 of 2 bays (bay1=no-reading bay2=60.000000W) — an absent metric
+      cannot be told from a dead supply, so no single-rail alert is raised and no redundancy is claimed;
+      check the collector's metric names, then both bays physically
+  Not a hypothetical: the cache is one `ipmitool sensor` walk piped to sponge, and walks on this ESM are slow
+  and contention-limited (§20d). If a walk ever ended between the two PSU rows, the old code would have paged
+  the fleet about a supply that was fine. No partial file has been observed — the defect is that the gate could
+  not tell the difference, in either direction.
+
+23f. FIVE PROBE DEFECTS FOUND DOING THE ABOVE — recorded so these needles are not re-used.
+  1. `timeout 25 ipmitool sensor | grep -i power` returns NOTHING while ipmitool demonstrably has rows. stdout
+     is a pipe, so glibc FULL-buffers it and timeout's SIGTERM discards the buffer before flush. The same
+     command to a terminal prints rows. "ipmitool said nothing" through a pipe measures buffering, not hardware.
+  2. `journalctl -b 0 -n 1 --reverse` yields the NEWEST entry of boot 0 (it returned my own ssh session scope at
+     16:25:06), not its first. Boot-start claims come from `--list-boots` or `--since … | head -1`.
+  3. `cat /etc/timezone` -> "No such file or directory" on pbs01. Pasted alone that reads like a host with no
+     timezone; it has Europe/Vilnius — read it from `date +%Z` (returned "EET") or timedatectl.
+  4. `grep -c` counts LINES, not runs. `grep -cE '2026-11-12T1[34]' pull.log` -> 27 is 27 matching LINES, because
+     each pull writes several; runs must be counted by their completion marker. Same class as the 18-vs-19
+     needle in §22c.
+  5. `ls /datastore/backups/*` finds nothing, and is NOT evidence of an empty datastore: PBS keeps groups under
+     `<datastore>/ns/<namespace>/{vm,host}/…`. A guessed path mimics a missing dataset (2026-10-22 lesson,
+     re-learned while writing §23d — the RPO numbers above come from the watchdog's `fresh` lines instead).
+  Also: `echo "rc=\$?"` inside a single-quoted ssh payload arrived as the literal text `rc=$?`, so that probe
+  evaluated nothing. Escaping through ssh needs `\\$?` or a here-doc; a probe that prints its own placeholder
+  is not evidence.
+
+23g. WHAT IS NOW PROVEN ABOUT PSU REDUNDANCY, AND WHAT IS NOT (supersedes §4's blanket UNVERIFIED).
+  Proven from in-band on 2026-11-12: two `Power Supply` wattage channels exist in the SDR-derived cache and
+  both report non-zero output at two independent instants (35/60 W at 14:15:07Z, 40/60 W at 16:28:23Z), so two
+  supplies are installed and both are producing output. `fru print` still cannot enumerate bays.
+  NOT proven, and now stated precisely: (a) that the two supplies are fed from independent circuits — the
+  chassis lost input power for 21 h 47 m while reporting a two-supply arrangement, and hv01 stopped logging
+  at the SAME SECOND (13:59:23), which points at a shared upstream source rather than at either supply; (b)
+  that non-zero watts equals load-sharing — PS1+PS2 sum to 100 W against a `Power Meter` of 198 W, so these
+  channels are not a single consistent power model and the gate deliberately compares only against zero. The
+  wording "carrying load" is therefore weakened to "producing non-zero output" wherever it appears. Any
+  claim about which bay #0x09 is, or whether it was the machine's actual cause of death, remains an ESM-UI or
+  physical-inspection question.
+
+23h. INSTALL 5 — the message the fleet reads every 15 min was itself the overstatement (16:38:47 EET).
+  §23g concludes "the wording 'carrying load' is weakened wherever it appears", and one of those places was
+  the deployed gate's own INFO line: `power: BOTH supplies delivering (…) — redundancy is carrying load, not
+  merely installed`. Softening the prose while the log line kept asserting load-bearing redundancy is exactly
+  the docs-vs-code drift this record exists to catch, so the string moved too:
+      power: BOTH supplies delivering (bay1=35.000000W bay2=60.000000W) — both rails measuring non-zero
+      output, which is presence of output, not proof of load-sharing; fan duty: 47.040000 ×4
+  `BOTH supplies delivering` is kept because fixture line 384 asserts the pass names the measured wattage, and
+  the phrase is still what the data says. The fixture comment carrying the same inference (`"> 0 means this
+  supply is carrying load"`) was corrected in the same pass, since a comment next to an invariant that
+  overstates the invariant is how the next contributor adds the bad threshold.
+  Verified before shipping: gate 10 fixtures 38 passed / 0 failed, shellcheck -x rc=0 on script + test, bash -n
+  rc=0. Deployed as install 5: host sha c26a960b7df7… == repo, 750 root:root, 33 885 B, mtime 16:38:47.700705586
+  EET; .bak.20261112T143843Z reads back b263c69364e8…; live run rc=1 (the five real stale CRITICALs) and the
+  new line is in the daily log at 14:38:52Z, quoted verbatim above. §23e's install-4 quote is therefore the
+  wording as it stood at 16:33 EET and is not retracted — it is superseded by this section.
+  Total installs of this file today: 5, each reversible. Nothing else on the host changed.
+
+
+=== 24. THE SWEEP, AND TWO WITHDRAWALS INSIDE THIS SESSION'S OWN REPORT (16:45-17:06Z) ===
+
+24a. WITHDRAWN: "CHANGELOG.md is being rewritten by another session every ~14 s; the branch was switched to
+  main @ 20261a78 and back." I reported that to the operator as the reason for declining to write the ledger.
+  Three commands falsify the mechanism, and I ran them instead of defending the story:
+      $ git reflog -1 --date=iso
+        e68d22a HEAD@{2026-11-07 22:30:00 +0200}: commit: tooling: wrapper rev8 …      <- HEAD has not moved TODAY
+      $ git cat-file -t 20261a78
+        fatal: Not a valid object name 20261a78                                        <- that commit does not exist
+      $ git worktree list
+        /opt/jol/repos/jol-infrastructure          e68d22a [docs/cc81-offline-fsck-all-three-vmids]
+        /opt/jol/repos/jol-infrastructure-f14f21   ae5c7e9 [fix/cc81-f14-f21-closeout]
+  The sibling worktree is real and is the concurrent session, but its CHANGELOG.md is 83 lines / 174 209 B with
+  mtime 2026-11-01 20:14, so it is not the 338-line / ~334 KB file I said I was watching oscillate either.
+  `main` is an ANCESTOR of this branch (`git rev-list --count HEAD..main` → 0; `main..HEAD` → 30), so nothing
+  "overwrote" my work from upstream. **Locus unresolved and therefore not re-asserted.** What is reproducible
+  now, and is the only version of this I will put in a compliance record: CHANGELOG.md has been byte-stable at
+  sha256 fb72eee1d8a1… / 332 853 B with mtime 13:57:41Z for ~70 min across six samples, and my
+  2026-11-12T13:52:05Z row is present and intact in it. The row this section was written to describe was
+  therefore committed to the ledger at 17:06Z, ~3 h later than planned, which is the correct cost of refusing
+  to write into a file I could not characterise — but the *explanation* I gave for the refusal was wrong.
+  Methodological note kept deliberately: I compared `sha256sum` output of a working file against `git cat-file`
+  for the same hex prefix, which can never match — a blob id is SHA-1 and my probe hashes SHA-256. That test
+  proved nothing and should not have been cited as though it did.
+
+24b. THE §19b TRAP RECURRING UNDER AUDIT — and this time it nearly corrupted three CORRECT numbers.
+  While reconciling the ledger against the issue body I flagged an apparent contradiction: the body reports the
+  pull delivering "vm/100/101/102 at 59 h" at "13:25:04" and this record reports 62 h at the "14:15:04Z" run —
+  3 h of RPO growth in 50 minutes. I went to the source rather than editing either figure, and the premise
+  collapsed: **"13:25:04" in that section is EET (11:25:04Z), not UTC.** Verified against the ground truth on the
+  host — newest group in every one of the five namespaces is a 2026-11-10 snapshot:
+      ns/jol-hv01/vm/100            2026-11-10T00:00:01Z
+      ns/jol-hv01/vm/101            2026-11-10T00:00:05Z
+      ns/jol-hv01/vm/102            2026-11-10T00:00:09Z
+      ns/jol-hv01/host/pve-prod-hv01 2026-11-10T01:45:01Z
+      ns/jol-llm/host/llm-prod-lt01  2026-11-10T01:15:01Z
+  Gate 4's ages are then EXACT by integer truncation at every run sampled: 11:25:04Z → 59 h; 14:15:04Z → 62 h;
+  15:45:04Z → 63 h; 16:00:04Z → 64 h; 16:45:04Z → 64 h; 17:00:04Z → 65 h (vm/100). The `00:00:01Z`/`01:45:01Z`
+  stamps are also the local 02:00/03:45 EET slots of `hv01-nightly-pbs`, which independently confirms the
+  EEST/EET rendering rule §19b raised. **No number in the published body needed correction.** Recorded because
+  the failure mode is the one this file exists to catch: reading a mixed-timezone corpus and "fixing" arithmetic
+  that was never wrong.
+
+24c. REPO-WIDE SWEEP for the claim classes proven false today (`git grep` over tracked *.md/*.sh/Makefile), not a
+  targeted patch of the page under edit. Four genuine hits, three of them on pages this investigation had never
+  opened — every one is the same defect: an unqualified cadence or a superseded artifact citation:
+    - docs/servers/pve-prod-hv01.md:15  certified jol-fleet-health.timer as "active — last 23:02:57 → next
+      23:17:57". That is a property read-back on the unit that then produced ZERO runs for 3 d 23 h 09 m.
+      Withdrawn; replaced by the three-part proof standard (non-empty NEXT, an autonomous activation, and that
+      activation visible on the MONITORED host) plus the six 2026-11-12 activations as the first evidence of it.
+    - docs/runbooks/hv01-storage-backup-reconfiguration.md:797 (layer 3) "every 15 min" + "timer enabled",
+      unqualified, and its sha 2591b5b36fdd… superseded by 49988a8e0e49… (the CRITICAL over-count fix).
+    - same table, line 796 (layer 2) sha ad056ff3979e… superseded through five installs by c26a960b7df7…, and
+      its gate enumeration predated hardware coverage entirely. Only LAYER 1 of that table had ever been
+      marked stale — the marking convention existed and was simply never applied to the other two rows.
+    - docs/servers/pbs01.md §Monitoring restated "every 15 min" on the very page documenting the 3 d 23 h 09 m
+      silence. Qualified, with the qualifier living in §7.2 where the mechanism belongs.
+  Deliberately NOT changed: workstation-capacity-check.sh:103, install-workstation-capacity-timer.sh and
+  install-fleet-health-timer.sh all say "every 15 min" about timers that genuinely are calendar-triggered at
+  15 min — those are correct statements, and sweeping for a phrase must not become editing every occurrence of
+  it. The historical Change-History rows on pve-prod-hv01.md:393 and in the ledger likewise stay as written:
+  they record what was measured on 2026-10-31, and are dated as such.
+
+24d. STATE AT 17:06Z, read from pbs01 (/usr/local/bin/jol-pbs01-health-check.sh still c26a960b7df7…, 33 885 B,
+  750 root:root, mtime 16:38:47 EET — install 5 unmodified since deploy; host clock agrees with the workstation
+  to the second at 17:04:30Z):
+      chassis: power=on drive=false fan=false mainpw=false intrusion=inactive
+      sel unchanged at 9 entries        gate 10 state: sel_entries=9 bmc_fails=0
+      power: BOTH supplies delivering (bay1=35.000000W bay2=60.000000W) — both rails measuring non-zero output,
+             which is presence of output, not proof of load-sharing; fan duty: 47.040000 ×4
+      === PBS01 HEALTH CHECK COMPLETE (alerts=5) ===   (the five real stale-snapshot CRITICALs, unchanged in kind)
+  Six consecutive scheduled activations 15:45:04Z → 17:00:04Z are present in the host's own daily log, which is
+  the corroboration class §24c now demands. **The original question — "are the fans running hard?" — is still
+  unanswered in the affirmative**: 5.5 h later the duty is bit-identical at 47.04 % on all four channels, no
+  chassis fault flag is set, the SEL has not grown, and load was 0.05. Nothing thermal or mechanical has changed
+  on this host across the whole investigation window.
+
+24e. JUDGEMENTS MADE THIS PASS (stated with the reason, not deferred as a menu):
+  - Collector-off fan experiment: **sequenced behind hv01's return, so not run.** My earlier reversal of the
+    reversal still stands on the science — it is the cheapest discriminating test — but the ordering changed for
+    a reason that did not exist when I recommended it: hv01 has been unreachable for the entire period since,
+    so pbs01 is the fleet's ONLY witness, and the experiment removes that witness's hardware telemetry for
+    ~30 min to resolve a symptom that every reading since 11:52Z says is not present. Cost now outweighs
+    information value; run it the moment the hypervisor is back.
+  - loginctl enable-linger: **owner-only, unchanged.** It starts the user manager at boot with no session, which
+    puts the ~/.ssh fleet keys behind an unattended timer on a Tier-1 custodian. Notifications are de-duplicated
+    by alert-set so this is not an alert-flood question; it is a credential-access question.
+  - Decision 7 (log rotation BEFORE cadence) unchanged; zpool scrub, ssacli (no candidate in any configured
+    repo), pbs-jol01 third leg, and hv01 restore (no route) all unchanged and none is agent-executable.
+  - Commit: **not performed.** No commit or push was authorised at any point in this session; everything here is
+    working-tree state on docs/cc81-offline-fsck-all-three-vmids.
+
+25. PASS 8 (2026-11-12T17:19Z -> 17:27Z) — EVERY LIVE CLAIM RE-MEASURED RATHER THAN RE-QUOTED, AND THE FAN
+    QUESTION ANSWERED BY READING. One repo file changed (Makefile), one doc section added, nothing deployed.
+
+25a. ENTRY STATE, re-read before writing anything: workstation clock 17:19:25Z; branch
+  docs/cc81-offline-fsck-all-three-vmids, HEAD e68d22a; `git status --porcelain | wc -l` = 43 dirty paths,
+  of which CHANGELOG.md is `MM` (staged AND unstaged) and this evidence file is still `??` (untracked, so
+  class B of the doc-claims checker does not read it yet — a fact about the ledger, not a pass).
+  pbs01 /usr/local/bin/jol-pbs01-health-check.sh sha256 still c26a960b7df7… == repo bytes (install 5, unchanged).
+
+25b. THE TIMER LAYERING, settled by reading BOTH machines in the same pass.
+  - pbs01 side: `systemctl list-timers` (correct flag, stderr NOT suppressed) → **15 armed timers**, 21 timer
+    unit files, five of them `prometheus-node-exporter-*-timer`. There is no `jol-pbs01-health.timer` unit on
+    pbs01 at all — the host's own schedule is `/etc/cron.d/jol-pbs01-health` = `15 6 * * * root …`, i.e. ONE
+    run per day, local 06:15 = 04:15Z. So the 15-min cadence is NOT a host property.
+  - workstation side: `~/.config/systemd/user/jol-fleet-health.timer` — `OnCalendar=*:0/15`, `Persistent=yes`,
+    `SubState=waiting`, `NextElapse=19:30 EET`, `LastTrigger=19:15 EET`, installed sha 9e18aa7b5329, three
+    `.bak.20261112T1119*/112503/112629` copies beside it. `loginctl show-user jol` → `Linger=no`, exactly one
+    session (`seat0`/`tty2`). The cadence therefore depends on a graphical session being open on the custodian.
+
+25c. FOUR DEFECTS IN MY OWN PROBE COMMANDS, each one capable of producing a FALSE ABSENCE. Recorded because
+  the absence read is the exact failure class gate 10 was built to stop, and this time the detector was me.
+  (1) I queried `jol-pbs01-health.timer` on pbs01 and got `not-found` / `Persistent=no` / empty NEXT, which
+      reads as "yesterday's fix is not live". Wrong unit NAME: the unit I fixed is the workstation user timer
+      (found by grepping scripts/maintenance/install-fleet-health-timer.sh, which writes
+      ~/.config/systemd/user/jol-fleet-health.timer). Host-side there was never anything to be stale.
+  (2) `systemctl list-timers --nolegend 2>/dev/null` printed NOTHING — the flag is `--no-legend`. Suppressed
+      stderr plus empty stdout is the worst combination available: it is indistinguishable from "this host has
+      no timers". Repaired read: 15 armed timers (25b).
+  (3) The RPO fresh-line pattern was written `^\[HH:MM:SS\] fresh` without the trailing `Z`, so vm/100's age
+      silently matched nothing and I nearly published an incomplete set. Corrected pattern gave all five ages
+      (25i).
+  (4) `awk '{print $2}'` over the collector cache returned the words `Block`, `2` and `Meter"}`, because the
+      Prometheus labels on those lines contain spaces. `$NF` fixed it. No published number was affected — the
+      values quoted in this file came from plain `grep` output — but a field-count error inside a pipeline is
+      how a wrong number reaches a document looking authoritative.
+
+25d. COLLECTOR TRIGGER CORRECTED AGAINST THE PACKAGE UNIT (17:23:28Z, `systemctl cat`).
+  `prometheus-node-exporter-ipmitool-sensor.timer` ships `OnBootSec=0` + `OnUnitActiveSec=1min` (monotonic),
+  gated by `ConditionFileIsExecutable=/usr/bin/ipmitool` and `ConditionDirectoryNotEmpty=/sys/class/ipmi`.
+  Timer `enabled`/`active`; service type `static`, observed `activating`; cache mtimes 68 s apart across a 75 s
+  window. So the "~68 s period" quoted elsewhere is 60 s re-arm + ~8 s runtime — an OBSERVED period, not the
+  configured trigger, and while a collection is in flight `NEXT` is legitimately empty. `PROM_MAX_AGE=600` in
+  gate 10d therefore tolerates roughly nine missed cycles before declaring itself UNVERIFIED.
+
+25e. CADENCE CENSUS, COUNTED FROM THE HOST LOG (not read off a unit property). Window 11:00-17:26Z, every
+  COMPLETE marker de-duplicated to a stamp: **35 distinct run stamps today**; scheduled `:00/:15/:30/:45`
+  slots **present = 24, missing = 2** — the two missing are **11:00 and 11:15**, both BEFORE the 11:25Z fix
+  landed, so no scheduled slot has been missed since the repair. **10 off-cadence runs** (11:25:08, 11:26:35,
+  11:52:05, 11:52:21, 12:12:08, 13:24:55, 13:34:24, 14:33:31, 14:33:35, 14:38:52) are the install-test runs of
+  this investigation, not timer behaviour. Largest gap of the day **25 806 s** (04:15:02Z -> 11:25:08Z), the
+  outage window itself. Activation lands 3-4 s after the boundary and the run takes 3-5 s
+  (16:45:03->16:45:08, 17:00:04->17:00:07, 17:15:04->17:15:08), each `alerts=5`.
+
+25f. THERMAL CENSUS — the answer to the originating question ("fans very hard, perhaps some kind of load").
+  All of it read, none of it mutated:
+  - CPU `Temp 2 (CPU 1)` **40.000000 °C** at 17:22:42Z and again at 17:25:35Z; DIMM channels 18-22 °C.
+  - `Fan Block 1..4` duty **47.040000 %**, and across **all 20 duty samples written today** (13:24:55Z ->
+    17:15:08Z) the value is 47.04 % **nineteen times**; the single exception is **48.608 %** on three of four
+    channels at 16:45:08Z, back to 47.04 % at the next sample. This is the first variation in duty observed in
+    the whole investigation, and it is 1.57 percentage points.
+  - Load: `/proc/loadavg` = **0.09 0.09 0.09**. PSI `cpu some avg10=0.00`, `memory some avg10=0.00`,
+    `io some avg10=0.08` — no resource is stalled on anything.
+  - Storage work: `zpool status -x` → all pools healthy; no scrub running, no GC in progress.
+  READING: a cool, idle box holding fan duty at a fixed 47 % for four hours is a **setpoint, not a thermal
+  response**. A controller reacting to load moves duty when temperature moves; over 3 h 50 m of samples neither
+  moved, and the one duty excursion coincided with nothing in the load or thermal channels. The "some kind of
+  load" hypothesis is therefore measured out rather than argued away.
+  LIMITS, stated in the same section rather than left implicit: **seven of 23 `Temp *` channels and the
+  aggregate `Fans` channel read 0.000 as ABSENT** (unpopulated on this board) — neither cold nor stopped, and
+  excluded from the reading above instead of averaged into it, per the absence doctrine adopted at §23e/§23h.
+
+25g. POWER CHANNELS DO NOT RECONCILE (this is why no wattage on this host may be read as load).
+  `Power Supply 1` 35.000000 W + `Power Supply 2` 60.000000 W = **95 W** of rails, against `Power Meter`
+  **194-198 W** measured twice (194 W in the 17:22:42Z dump, 196 W at 17:25:35Z). The rails are not a subset of
+  the meter under any arithmetic I can defend, so they are two models of power, not one. This corroborates the
+  install-5 wording change made at 14:38:52Z — "carrying load" was withdrawn in favour of "presence of output,
+  not proof of load-sharing" — and the withdrawal is now backed by a discrepancy rather than by caution.
+
+25h. DISK TELEMETRY, closed as a negative with the package manager's own answer.
+  `apt-cache policy` Candidate is **empty for ssacli, hpssacli, arcconf and storcli** — no candidate in any
+  configured repository, so "install Smart Array tooling" is a vendor-repo/supply-chain decision on a GDPR
+  Art. 9 host, not a package operation. What IS installed: `smartmontools 7.5-pve2`, `smartd` **active**,
+  `smartctl --scan` -> **`/dev/sda`** (one device, as §Risk Acceptance now says: the six RAIDz2 members are
+  Smart Array G6 logical volumes over `hpsa` and are not in SMART's view). `smartctl -i -H /dev/sda`: DREVO X1
+  SSD, SMART enabled, **Health PASSED**. The six disks stay outside SMART until someone chooses a repo.
+
+25i. RPO AT THE 17:15:04Z RUN, all five groups measured (fresh-line pattern corrected per 25c(3)):
+  vm/100 **65 h**, vm/101 **65 h**, vm/102 **65 h**, host/pve-prod-hv01 **63 h**, ns/jol-llm **64 h** — against
+  a 24 h target, i.e. 2.6-2.7x breached, and consistent with §24d's 17:00Z reading (65/64/64/63/63) an hour
+  later: the numbers grow by exactly the elapsed hour. Newest groups on disk are `2026-11-10T00:00:0xZ`
+  (two nightly windows missed); `groups=9` per VM/host group and 11 for `jol-llm`; datastore `pbs-store`
+  present at /backup-pool/pbs-store.
+
+25j. hv01 STILL DOWN, FIFTH AND SIXTH WITNESS ADDED, still no agent path.
+  From pbs01: `ping 10.40.40.1` rc=0 (the VLAN-40 gateway itself answers, so the network stack in that
+  direction is alive) while `ssh pve` -> `connect to host 10.60.60.20 port 22: No route to host` rc=255.
+  A gateway that answers while the host's port 22 has no route is a host-down/arp-absent signature, not a
+  firewall-drop signature (a drop would time out, not return no-route). Owner action only.
+
+25k. REPO CHANGE, WITH ITS OWN PREMISE FALSIFIED BEFORE THE CHANGE. I had concluded that
+  `scripts/maintenance/check-doc-claims.py` was "a control nothing invokes" and was about to publish that.
+  Reading the enforcement chain instead of reasoning about it falsified it:
+  `scripts/maintenance/tests/test-doc-claims.sh` runs the LIVE scan of this repo (line 79, asserted at line 81)
+  plus a debt-note floor (lines 46/59); `.github/workflows/infra-validate.yml:73` runs `make test-gates` inside
+  job `changelog-guard`; `.git/hooks/pre-commit` execs `.venv/bin/python -m pre_commit` and
+  `.venv/bin/python -m pre_commit --version` -> **pre-commit 4.6.0, rc=0** (the bare `pre-commit` on PATH is
+  absent, which is what made `command -v pre-commit` mislead me). So the checker IS wired, in CI and locally, and
+  publishing "unwired" would have been a new instance of the defect class the checker hunts. What the checker
+  additionally does NOT have is a `DEFAULT_FILES` list, so class C skips a hook for it by design — another reason
+  the honest finding was "no operator alias", not "no enforcement". Shipped change is therefore scoped to
+  OPERATOR PARITY only: `make lint-doc-claims` (the third checker had `lint-changelog`/`lint-stamps` siblings and
+  no sibling of its own; `make lint-doc-claims` previously returned "No rule to make target" rc=2 and was read
+  by me, this session, as a broken gate) plus `lint:` naming it. The target's comment says in as many words that
+  it is not the enforcement point, so the change cannot be re-read as one. The checker runs its live scan inside
+  `--self-test` (verified: self-test then scan, exit 0), so `make lint-doc-claims` is honest about what it did.
+
+25l. VERIFICATION OF THIS PASS (each command and its output, workstation):
+  - `make lint-doc-claims` -> rc=0 (self-test fixtures + live scan PASS, class counts A=1 B=9 C=1 D=1).
+  - `make lint-changelog` -> rc=0 after the ledger row appended here; `make lint-stamps` -> rc=0.
+  - `bash scripts/maintenance/tests/test-doc-claims.sh` -> **22 passed / 0 failed** (unchanged by this pass).
+  - Makefile class-B count **stayed 1** (line 95, the pre-existing F-42 instance): the new comment was written
+    without an unquoted permanence phrase after reading CLASS_B_DEBT/PERMANENCE in the checker first, because
+    the Makefile is scanned by NAME (no extension) and a careless comment would have failed CI on its own repo.
+  - pbs01 script sha unchanged `c26a960b7df7…` == repo bytes.
+  - Change History table shape on docs/servers/pbs01.md, measured by counting UNESCAPED pipes per row after
+    masking `\|` (expect 4 pipes = 3 cells): 19 rows checked, 17 correct, **2 pre-existing rows wrong** (25m).
+  Nothing committed (authorisation absent), nothing deployed to any host in this pass, no credential handled.
+
+25m. A TABLE-SHAPE DEFECT FOUND BY VALIDATING MY OWN NEW ROW (docs/servers/pbs01.md Change History).
+  The check exists because the new row had to render as three columns; running it over the whole table showed
+  that two OLDER rows did not:
+  - line 604, 2026-10-22 (grants): ``so `pvesm status | grep pbs01` still returns `401 Unauthorized` ``
+  - line 605, 2026-10-22 (onboarding landed): ``and `lvs | grep -c vm-199` = 0``
+  In GitHub-flavoured markdown a pipe inside a code span STILL splits a table cell — backticks are not escaping
+  for the row parser — so both rows rendered with a FOURTH column while the header declares three, silently
+  moving the Evidence citation (which contains the compliance pointer) into an extra column. Fixed by adding the
+  backslash before those two pipes and nothing else: the literal command text a reader must be able to retype is
+  unchanged, and no claim in either record was altered (a content correction would belong in a NEW row per this
+  repo's ledger doctrine, which is about claims, not about character escapes).
+  WHY IT SURVIVED 20 DAYS: check-changelog-table.py enforces exactly this rule (unescaped internal pipes) but its
+  corpus is CHANGELOG.md alone — host-doc Change History tables are not covered by any checker, so the defect
+  class is known, named (F-25, issue #142) and enforced in one file while sitting unenforced in the others. That
+  asymmetry is the finding; the two escapes are the local repair. A pre-commit hook cannot help here either: both
+  rows predate this session and were committed under a hook that had no such check for docs/*.md tables.
+
+25n. THE SAME CLASS SIZED FLEET-WIDE RATHER THAN FIXED BY ANECDOTE (.staging/r233-fleet-tables.py, read-only).
+  Two questions had to be answered before the number meant anything:
+  (a) REACH PROOF — a detector that has never fired cannot size a population. Run against the bytes of
+      `git show HEAD:docs/servers/pbs01.md` (548 lines, the pre-session version), the script reported exactly
+      **2** mismatching rows and named both causes verbatim: `pvesm status | grep pbs01` and
+      `lvs | grep -c vm-199`. Those are the two rows 25m fixed, independently located. The detector therefore
+      fires on known-bad input; the census below is not an empty scan dressed as a pass.
+  (b) CENSUS — over all 131 tracked .md files, comparing every table row against ITS OWN header's cell count
+      (masking `\|` first, because in GFM a code span does not protect a pipe from the row parser):
+        before this pass's repairs: 3 284 rows compared, **14** mismatched, 10 with a raw pipe in a code span
+        after the three repairs below: **13** mismatched, 9 code-span, 4 classified "other"
+      The remaining 13 sit in 7 files outside this task's scope and are listed rather than edited: a
+      sweep over other threads' evidence and change records is a change control decision, not a drive-by
+      (and two of those files are contended by the sibling session). Files: ai-services-audit-20260901.md,
+      change-record-pr-freeze-remediation-20260914.md (5 rows in 3 tables),
+      hv01-storage-backup-reconfiguration.md (2 rows), workstation-storage-990pro-home-migration.md (1),
+      remediation-review-20260814.md (2), 2026-09-12-org-dotgithub-design.md (1, a grep pattern whose own
+      alternation bars split the row into 11 cells).
+      HONEST LIMIT on the 4 "cause=other" rows: the script classifies a mismatch as code-span-pipe only when it
+      can find an offending backtick span; those four (a struck-through row, a cell count of 1, and two rows of
+      2 against a header of 3) need a human look before being called the same defect. They may be my parser
+      treating a wrapped line as a row. The count is therefore reported as CANDIDATES, not as 13 confirmed.
+  (c) THIRD INSTANCE, on the page this pass was already editing: §Risk Acceptance line 265 — the PSU row —
+      contained `` `#0x09 | Failure detected | Asserted` `` (two raw pipes) inside a **two-column** table, so the
+      SEL record that is the primary evidence of the #157 finding rendered across four cells. Escaped the same
+      way as 25m; after it, pbs01.md reports zero mismatching rows in the census (verified by re-run).
+  WHY THIS IS THE USEFUL PRODUCT: the repair of three rows is trivial; the finding is that the rule exists in
+  check-changelog-table.py, is named in the fleet's own defect vocabulary (F-25), and has no coverage outside
+  one file — so 13 candidate rows survived across 7 documents while the checker that would have caught them
+  stayed green. Extending that checker's corpus is a §0.3 change with a debt baseline, deliberately NOT made
+  here: it would fail CI on rows this session did not write and cannot adjudicate.
+
+25o. RE-VERIFICATION SUB-PASS (17:45-17:50Z) — AND A CITATION DEFECT FOUND BY TAKING THE CITATION SERIOUSLY.
+  The queue was the three artifacts amended AFTER the previous rc=0 sweep, so the sweep was re-run over the
+  amended bytes rather than re-quoted. Result of the re-run:
+    rc(census)=0  rc(lint-changelog)=0  rc(lint-stamps)=0  rc(lint-doc-claims)=0  rc(test-gates)=0
+    test-gates suites: capacity fixtures 101 passed / 0 failed; fence fixtures 30 / 0; write-bench 47 / 0
+    lint-changelog: "110 data row(s), 12 prod-scope row(s) still placeholders, 12 grandfathered,
+                    0 NEW violation(s)" and "6 delimiters per data row" -> PASS
+    lint-doc-claims: DOC-CLAIM CHECK PASS, debt A=1 B=9 C=1 D=1 (unchanged by this pass)
+    pbs01.md Change History: header at line 594 measures 3 cells; 21 rows in the block (19 data + header +
+      separator); rows whose masked cell count != 3: **0**
+    census after the probe fixes in (b): 131 files / 3 284 rows / 13 mismatching / 9 code-span; grepping the
+      report for lines starting `docs/servers/pbs01.md` or `CHANGELOG.md` returns **0** -> both pages clean.
+  (a) THE DEFECT THIS SUB-PASS FOUND, and it is about this pass's own record:
+      `git status --porcelain docs/compliance/evidence/pbs01-ipmi-hardware-20261112.txt` returns `??` — the
+      evidence file is UNTRACKED. Both rows written this pass cite it as their §0.3 evidence, while 36 other
+      files in the same directory ARE tracked and `git check-ignore -v` exits 1 (no ignore rule applies).
+      So this is a slip in the recording step rather than policy: on a fresh checkout the citation resolves to
+      nothing, and an auditor following the Evidence cell would find no file. The directory holds a SECOND
+      untracked file dated today, `change-record-retire-snapshot-roots-20261112.md` (16:01, sibling session),
+      so "cited evidence sits untracked" is a recurring hole, not one thread's mistake. The enforceable fix is
+      a checker rule — every evidence path cited in CHANGELOG.md must be tracked — which is a CI change and
+      therefore a §0.3 item with its own baseline; not made here. It was also NOT fixed by `git add` in this
+      session: the index is not clean (`hv01-backup-baseline-20261031.txt` reports `MM`, so a concurrent
+      session already holds staged paths) and staging here would splice this evidence into another thread's
+      commit, while commit was never authorised. The remedy belongs in the record: the landing commit must add
+      this file together with the two rows that cite it, or the citation dangles for everyone but this host.
+      PRECEDENT INSIDE THE REPO, found while writing the paragraph above: `scripts/maintenance/
+      check-doc-claims.py:178-181` documents the identical trap in its own source — "the live scan looked
+      green only while this file was still UNTRACKED (`git ls-files` skipped it)" — i.e. an untracked cited
+      file has already once made a CONTROL read as passing, not merely a citation dangle. So this is the second
+      independently recorded instance of the class in this repository, which is why it is written up as a
+      recurring hole rather than this thread's slip.
+      FORWARD SAFETY CHECK (so the landing commit cannot fail CI on arrival): class B scans tracked files and
+      evidence .txt files are in its corpus (`CLASS_B_DEBT` carries an entry for
+      `docs/compliance/evidence/hv01-storage-inspection-20261021.txt`), so the PERMANENCE regex was applied to
+      this whole file directly -- **0** asserted-permanence hits. Cross-check on the two edited ledger pages:
+      CHANGELOG.md debt still measures exactly 2 hits at lines 13 and 72 (unchanged by this pass; the raw
+      scan's third hit, line 111, is exempt because the phrase is inside curly quotes -- the quotation rule,
+      not luck), and docs/servers/pbs01.md measures 0.
+  (b) TWO MORE PROBE DEFECTS, both mine, both caught by re-reading rather than trusting the first output:
+      1. `.staging/r233-fleet-tables.py` opened files without closing them. Under `-W error` Python raised
+         `ResourceWarning: unclosed file` at GC time and printed a traceback naming each path, so my
+         `grep -c pbs01.md` over the census output returned **2** — counting traceback lines, not findings.
+         A measurement invalidated by the tool that produced it. Fixed with a `with` block (and the earlier
+         `SyntaxWarning: invalid escape sequence '\|'` silenced by making that docstring raw); the clean
+         re-run is the number quoted above.
+      2. Three probes were written for PVE and executed against PBS. `pvesh get /storage/pbs01/content` and
+         `ls /backup-pool/pbs-store/data/*/` return nothing on pbs01 (Proxmox Backup Server ships no
+         pvesh/pvesm), and grepping `/etc/cron.d/jol-pbs01-health` for a `.log` path found none because the
+         cron line redirects to `/dev/null`. The authoritative answer was already in the repo:
+         `scripts/maintenance/pbs01-health-check.sh` lines 55-76 log to
+         `/var/log/jol-pbs01/<UTC-date>-health.log` (directory 0700) with `ALERTS.log` beside it. Reading an
+         empty path as "nothing ran" would have fabricated an absence of exactly the class 25c enumerates.
+      3. Also measured and null: `/sys/class/hwmon/*/fan*_input` does not exist on this host — there is no
+         OS-side fan telemetry at all, which is the physical reason gate 10 had to be built on IPMI/cache reads.
+  (c) FRESH HOST WITNESS AT 17:45:04-08Z AND 17:49:59Z (read-only over the documented admin SSH route; no
+      mutation — every command was cat / ls / tail / sha256sum / uptime / awk):
+      - cadence continues autonomously: a run stamped `17:45:04Z` is in today's log, a scheduled `:45` slot
+        after the 11:25Z fix, produced by the custodian's user timer and not by this session.
+      - gate 10 is live on the host: `[17:45:08Z] chassis: power=on drive=false fan=false mainpw=false
+        intrusion=inactive`; `sel unchanged at 9 entries`; `power: BOTH supplies delivering
+        (bay1=35.000000W bay2=60.000000W)`; `fan duty: 47.040000 47.040000 47.040000 47.040000`;
+        `gate 10 state: sel_entries=9 bmc_fails=0`; `=== PBS01 HEALTH CHECK COMPLETE (alerts=5) ===`.
+        47.040 % is now 20 of 21 duty samples today; the single excursion is still 16:45:08Z.
+      - today's log carries 185 CRITICAL lines = 37 runs x 5 alerts, consistent with alerts=5 per run.
+      - RPO aged rather than improved: vm/102 65 h, `host/pve-prod-hv01` **64 h** (was 63 h at 17:15:04Z —
+        integer truncation of a 63.7 h age, the arithmetic cross-check), `ns/jol-llm` 64 h. The 23:00-local
+        nightly window had not been reached at 17:49Z, so no improvement was possible; two windows missed.
+      - `sha256sum /usr/local/bin/jol-pbs01-health-check.sh` =
+        c26a960b7df7470ff885437558fa5f6867443bfb51eb74f864f22c66e304c8b1 == the repo file's sha256, byte for
+        byte: install 5 is still what is deployed.
+      - `uptime` = "1 day, 8:03" at 17:49:59Z -> boot 2026-11-11 09:46Z = 11:46 EET, independently
+        corroborating §20a's `uptime -s = 2026-11-11 11:46:20`: the custodian has not rebooted again since the
+        outage, so the 21 h 47 m gap remains the only one in the current record.
+      - `loadavg 0.25 0.14 0.10` (0.09 at 17:2xZ) on 8 vCPU — still idle; the "setpoint, not thermal response"
+        reading of the fan symptom is unchanged by the newer sample.
+  (d) CLOSING SWEEP, so the record's final rc post-dates its final byte. Both ledger rows were amended AFTER
+      the (a)-(c) paragraphs were written, which invalidated the green run that preceded them, so the sweep was
+      re-run twice -- once at 17:45-17:50Z and finally at 17:58:09Z / 17:58:24Z, after every edit in this pass:
+        17:58:09Z  rc(lint-changelog)=0  rc(lint-stamps)=0  rc(lint-doc-claims)=0  rc(census)=0
+        census unchanged: 13 candidate rows / 9 code-span, and 0 rows naming pbs01.md or CHANGELOG.md
+        CHANGELOG.md class-B debt still exactly 2 hits (lines 13,72) -- this pass added none
+        dirty paths still 43; nothing committed
+        17:58:24Z  rc(test-gates)=0 with the whole suite inventory: gate 10 38/0, doc-claim fixtures 22/0,
+        fleet-health timer 21/0, backup-timer 15/0, e2e 86/0, migration 167/0, config-backup F-3 18/0,
+        gate-11 11/0, gate-13 11/0, installer-guard 26/0, offline-fsck classifier 22/0, gate-3 15/0,
+        rotate-verify 15/0, capacity 101/0, fence 30/0, write-bench 47/0 -- 0 failures throughout.
+      Recorded explicitly because "the checks pass" is only a claim when the last run covers the last edit;
+      an rc from before an amendment is evidence about a different file.
+
+26. THE GFM HANDOVER PASS (20:28-21:07Z) — ENTRY STATE, AND WHAT THIS SECTION EXISTS FOR.
+  Scope, declared before measuring: (i) settle what GFM actually does to a table row that carries more
+  cells than its header, because three published records state the consequence the other way; (ii)
+  re-measure every denominator this session had already published; (iii) promote the two instruments out
+  of the gitignored scratch directory so the rows citing them resolve on a fresh checkout; (iv) record
+  the defects found in this pass's OWN text and probes, including two claims retracted by measurement
+  rather than dropped. Repo-only: no SSH session was opened to pbs01, pve or hv01 in this window, no
+  credential was read or printed, and no command touched a device, dataset, package, service or ACL.
+    branch  docs/cc81-offline-fsck-all-three-vmids     HEAD  e68d22a (e68d22aafb2f…)
+    dirty paths 50 (`git status --porcelain | wc -l`) at 20:37:48Z, still 50 at 20:55:22Z
+    CHANGELOG.md porcelain `MM` — worktree AND index both differ from HEAD; see 26k before committing
+    nothing committed, nothing staged by this pass
+  Four artifacts carry this pass's text: CHANGELOG.md rows 117 (17:34:00Z) and 118 (20:37:00Z),
+  docs/servers/pbs01.md row 614, and the two promoted instruments under scripts/audit/.
+
+26a. TWO RECORDING DEFECTS IN THIS PASS'S OWN OUTPUT — A CLAIM THAT NO TRANSCRIPT SUPPORTED, AND A PATH
+  THAT NEVER EXISTED.
+  (a) At 20:2xZ this session stated that the corrected `--base` census run "had already reported 131
+      files and 3 277 rows". The transcript for that invocation, /tmp/jol-r342.txt, is 8 lines and says:
+          RC=2 | files scanned (must be non-zero): 0 | table rows compared against their own header: 0 |
+          DEFECT rows: 0 | caused by a raw pipe inside a code span: 0 | legal short rows: 0
+      The instrument REFUSED the run (26d) — every zero there means "scanned nothing", not "found
+      nothing". The sentence therefore described a display rather than a measurement. RETRACTED in
+      CHANGELOG.md row 117's third bracket and restated in row 118 item (5); the corrected re-run is 26f.
+  (b) This pass once cited `docs/servers/nfo-pbs01.md`. The path does not exist: the probe prints
+      `F_DOES_nfo_pbs01_EXIST False`, and no tracked or staged path matches it. Same root cause as (a) —
+      a truncated display of a similar-looking path recorded without re-reading the whole line. Had it
+      reached a commit, an auditor following the citation would find nothing, which is precisely the
+      finding F-15 was raised for (26j).
+
+26b. RENDERERS MEASURED INSTEAD OF ASSUMED — FOUR ROW FORMS, TWO PYTHON-MARKDOWN INSTALLS, ONE CONFORMING
+  GFM ENGINE.
+  Inputs used below, printed verbatim (each `|` is a real pipe byte):
+    3COL_RAW_SPAN  "| Date | Author | Evidence |\n|---|---|---|\n| 2026-10-22 | x | `pvesm status | grep
+                    pbs01` |\n"          3COL_ESCAPED = the same with "\| grep"
+    2COL_RAW_SPAN  "| Risk | Note |\n|---|---|\n| SEL `#0x09 | Failure detected | Asserted` | x |\n"
+                    2COL_ESCAPED = the same with "\| Failure" and "\| Asserted"
+    two synthetic controls: OVERFLOW_4_OF_3 (3-cell header, 4 authored cells) and SHORT_2_OF_3 (3-cell
+    header, 2 authored cells).
+  TWO python-markdown installs are live on this workstation, which is the whole of the "3.10.2 versus
+  3.10.3" contradiction published today — both numbers were true, of different interpreters:
+    /opt/jol/repos/jol-infrastructure/.venv/bin/python -> markdown 3.10.2, installed at
+        /opt/jol/repos/jol-infrastructure/.venv/lib/python3.12/site-packages/markdown
+    /usr/bin/python3 (user-site)                       -> markdown 3.10.3, installed at
+        /home/jol/.local/lib/python3.12/site-packages/markdown
+  Fed the four forms, both interpreters returned identical verdicts (/tmp/jol-r382.txt):
+    case               <td> elements    literal backslashes in the HTML
+    3COL_RAW_SPAN                3                                0
+    3COL_ESCAPED                 3                                1
+    2COL_RAW_SPAN                2                                0
+    2COL_ESCAPED                 2                                2
+  So the behaviour claim is interpreter-independent and only the version LABEL was not. python-markdown
+  is NOT a GFM witness in either direction: the raw rows show it honouring the code span (never
+  splitting the cell), the escaped rows show it keeping the backslash as data. Excluded as a witness;
+  the predicate comes from the specification.
+  A conforming GFM table engine IS present, contrary to what row 118 item (6) first said.
+  `/usr/bin/markdown-it` reports "markdown-it-py [version 3.0.0]". Only the library form enables the
+  GFM table rule on this host (/tmp/jol-r388.txt):
+    MarkdownIt("commonmark").enable("table") and MarkdownIt("default").enable("table") agree on all six
+    cases:
+      3COL_RAW_SPAN   TD 3 — third cell renders as the literal text  `pvesm status  (no <code> element:
+                        the split leaves the backtick unpaired); the remainder  grep pbs01`  is discarded
+      3COL_ESCAPED    TD 3 — `<code>pvesm status | grep pbs01</code>`, backslashes 0 (consumed)
+      2COL_RAW_SPAN   TD 2 — cells `SEL `#0x09` and `Failure detected`; the authored `x` is gone
+      2COL_ESCAPED    TD 2 — one `<code>` holding the whole SEL record, backslashes 0
+      OVERFLOW_4_OF_3 TD 3 — the fourth authored cell does not appear
+      SHORT_2_OF_3    TD 3 — third cell emitted empty (padding, not a defect)
+  Two failures on the obvious route, both worth recording as probe traps:
+    1. MarkdownIt("gfm-like") raises ModuleNotFoundError: Linkify enabled but not installed — the
+       optional linkify extra is absent, so the preset that looks purpose-built cannot be constructed.
+    2. The CLI's default preset is CommonMark: `markdown-it file.md` printed the table as ONE <p> with
+       ZERO <td> (/tmp/jol-r382.txt, last block). That output is indistinguishable from "a renderer with
+       no table support", and it is what produced the false absence list.
+  Binaries searched by name: cmark ABSENT, cmark-gfm ABSENT, pandoc ABSENT, commonmark ABSENT,
+  redcarpet ABSENT, marked ABSENT, gemmark ABSENT; markdown-it PRESENT at /usr/bin/markdown-it.
+
+26c. WHAT THE SPECIFICATION SAYS, WHAT FOUR PUBLISHED SENTENCES SAID, AND WHAT THE MEASUREMENT DECIDES.
+  GFM spec §4.10 with Example 204: the table is rendered with the number of columns in the HEADER row —
+  a data row with MORE cells than its header keeps the leading cells and the excess is ignored; a row
+  with FEWER cells is padded with empty cells. Only the first direction is a defect; the second is
+  correct as written, which is why the census reports padded rows informationally.
+  Four published statements are contradicted by that:
+    (1) CHANGELOG.md line 81, row 2026-10-31T22:55:00Z (issue #134): "6 rows of the CC8.1 evidence table
+        rendered with phantom columns" and "any table parser read the wrong fields".
+    (2) docs/runbooks/hv01-storage-backup-reconfiguration.md row 2026-10-31 22:55Z: "the tail of a
+        production record displayed in a phantom column"; §5 prose at line 922 repeats it.
+    (3) CHANGELOG.md row 117 as first signed: "pushing each Evidence citation into a phantom cell".
+    (4) CHANGELOG.md row 117 / row 118 item (2) / pbs01.md row 614: "a table parser sees fewer fields
+        than the author wrote, not shifted ones" — measured TRUE for the last-cell case, FALSE as a
+        general statement.
+  Where content lands depends on WHERE the stray pipe sits (/tmp/jol-r395.txt, markdown-it with the
+  table rule, five-cell header for the three non-#134 cases):
+    LAST_CELL (the #134 shape)  col1 '2026-10-22'  col2 'x'  col3 '`pvesm status'  — 3 cells, tail gone,
+                                 nothing shifted, and the survivor has no <code> element at all
+    MIDDLE_CELL                 col1 'A' col2 '`B1' col3 'B2`' col4 'C' col5 'D'   — authored E gone;
+                                 the second fragment sits in column 3, so following cells ARE shifted
+    FIRST_CELL                  col1 '`A1' col2 'A2`' col3 'B' col4 'C' col5 'D'    — authored E gone
+    OVERFLOW_NO_SPAN            A B C D E                                          — authored F dropped
+    SHORT                       A B '' '' ''                                       — padded, legal
+  DECISION: (1) and (2) sit in HEAD and are immutable under §0.3, so they are quoted verbatim and
+  corrected in the new signed row 118 items (1)-(2). (3) and (4) are same-day text and were amended in
+  brackets in place. The 2026-10-31 action itself — insert backslashes only and prove every other byte
+  identical — is NOT revised: it removed real content loss whichever way the cells landed, and the
+  certifier (26h) still proves it did.
+
+26d. ROOT CAUSE OF THE ZERO: `git ls-tree` DOES NOT HONOUR WILDCARD PATHSPECS.
+  Measured at e68d22a: `git ls-tree -r --name-only e68d22a | wc -l` -> 566 tracked entries; 131 of those
+  paths end `.md`; `git ls-tree -r --name-only e68d22a -- '*.md' | wc -l` -> 0. `ls-tree` lists a tree
+  object; the glob magic belongs to the pathspec machinery used by `ls-files` and the diff family, so
+  the wildcard argument simply matched nothing.
+  The consequence is the most dangerous shape a checker can have: an EMPTY corpus producing a clean-
+  looking zero. Fixed in scripts/audit/doc-table-census-20261112.py three ways:
+    * `base_listing(rev)` enumerates the whole tree and filters the suffix in Python, printing the
+      diagnostic "ls-tree gave 566 tracked entries at e68d22aafb2f, 131 of them *.md";
+    * blobs are read with `git show rev:path` into a temp dir OUTSIDE the repo, and `splitlines()` is
+      used rather than `readlines()` so a file without a trailing newline still yields its last row;
+    * the instrument refuses to report green over an empty corpus — `rc=2 CENSUS INCONCLUSIVE` is
+      printed before any number, which is the guard that caught this (26a).
+  Two `--self-test` controls pin BOTH halves (131-of-566, and the literal 0 from the pathspec form), so
+  a future git cannot quietly rot the statement above.
+
+26e. THE CENSUS SELF-TEST WENT 6 FIXTURES -> 7 (9 ASSERTIONS -> 10) BECAUSE THE CORPUS CONTAINED A CLASS
+  THE FIXTURES DID NOT TEST.
+  Promoting the instrument forced it over the whole fleet, and the fleet answered back (26i). The added
+  fixture is exactly the form the fleet uses:
+      "| | |\n|---|---|\n| a | b |\n| c | `lvs | grep x` |\n"     expected: 4 pipe rows classified
+  asserting BOTH directions — the 2-cell row under a 2-cell (but nameless) header must be padded clean,
+  the 3-cell row must be flagged. A one-directional fixture would have survived the bug it is meant to
+  catch, since the bug was "silently skip the whole table".
+  Measured before and after, because a test-only change must be shown not to move the numbers it
+  accompanies: `--self-test` rc=0 with 9 assertion lines at 20:37:48Z (/tmp/jol-r351-evidence26.txt
+  section A) and rc=0 with 10 at 20:50Z (/tmp/jol-r396-selftest.txt); base census 131 / 3 277 / 12 / 11 /
+  3 and worktree census 131 / 3 303 / 0 / 0 / 3 — identical in both runs (/tmp/jol-r398.txt). The
+  instrument's docstring now states what it does NOT do, so the next reader does not re-derive it.
+
+26f. DENOMINATORS, RE-MEASURED ON THE TRACKED INSTRUMENT (20:37:48Z, re-confirmed 20:58:51Z).
+  base e68d22a : 131 files / 3 277 rows compared / 12 DEFECT rows (11 raw pipe inside a code span, 1
+                 author-typed) / 3 legal short rows
+  worktree     : 131 files / 3 303 rows compared / 0 defects / 0 code-span / 3 legal short rows
+  The 12 base defects are in 7 files, and the per-file distribution is printed by the instrument:
+      3  docs/compliance/evidence/change-record-pr-freeze-remediation-20260914.md
+      2  docs/runbooks/hv01-storage-backup-reconfiguration.md
+      2  docs/security/remediation-review-20260814.md
+      2  docs/servers/pbs01.md
+      1  docs/compliance/ai-services-audit-20260901.md
+      1  docs/runbooks/workstation-storage-990pro-home-migration.md
+      1  docs/superpowers/specs/2026-09-12-org-dotgithub-design.md
+  The worktree's 3 legal short rows are all in one table: docs/compliance/evidence/change-record-pr-
+  freeze-remediation-20260914.md, table near line 173, lines 175/376/377 — GFM pads them, so they are
+  informational and are not counted as defects by the instrument or by this section.
+  ROW-COUNT SELF-REFERENCE, stated once for the whole pass: 3 259 and 3 284 came from the old predicate
+  and the old enumeration; 3 277 (base) and 3 302 (worktree) are the corrected figures measured BEFORE
+  row 118 was appended; 3 303 is the same measurement AFTER it, because row 118 is itself a data row in
+  CHANGELOG.md, which is in the corpus. A census cannot quote the row count that contains the row
+  quoting it, so every figure above names the moment it was true.
+
+26g. REACH PROOF — THE DETECTOR FOUND THE TWO ROWS IT WAS BUILT FOR WITHOUT BEING TOLD WHERE THEY ARE.
+  `git show e68d22a:docs/servers/pbs01.md` into a temp dir, census over that single file:
+      rows compared 50 | DEFECT rows 2:
+        pbs01.md:543 cells=4 header=3 cause=code-span-pipe: `pvesm status | grep pbs01`
+        pbs01.md:544 cells=4 header=3 cause=code-span-pipe: `lvs | grep -c vm-199`
+  The same census over the worktree file: rows compared 61, DEFECT rows 0. The +11 rows are this pass's
+  own additions to that page, and the two figures are printed without being reconciled by hand because
+  they count different things: `git show e68d22a:docs/servers/pbs01.md | wc -l` = 548 against 614 in the
+  worktree, and `git diff --unified=0 e68d22a -- docs/servers/pbs01.md` adds 19 lines containing a pipe
+  and removes 6 — but the census compares only DATA rows against a header, so header and separator rows
+  and modified lines (which appear as a remove+add pair in the diff) do not enter its delta. Why this
+  matters: "0 defects in the worktree" is an absence, and an absence is only evidence when the same
+  instrument demonstrably finds the thing when the thing is there. It does, on the exact two rows,
+  naming both code spans, from the base bytes alone.
+
+26h. THE ESCAPE-ONLY CERTIFIER — WHAT "PASS" COUNTS, AND WHAT IT DOES NOT.
+  scripts/audit/escape-only-repair-proof-20261112.py, pinned to base e68d22a and deliberately NOT to
+  HEAD: once this work lands, a HEAD-relative proof compares repaired bytes against themselves and
+  reports a vacuous zero. rc=0, closing line "PROOF PASS - every row repair this pass is insert-only-
+  backslash against base e68d22a".
+  Totals (/tmp/jol-r351-evidence26.txt section D): 19 verdict lines; 23 escape backslashes summed over
+  the verdicts; 6 of the 19 verdicts report ZERO insertions — byte-identical lines caught by an anchor
+  that matches several rows — so 13 verdicts report at least one insertion; 24 backslashes if the
+  script's own control lines are summed too. Therefore 19 is NOT a repair count and 23 is not a row
+  count either; the defensible sentence is "19 rows certified, 13 by an insertion, 6 by proving nothing
+  else changed". 10 controls execute before the verdicts, including the negative control that a
+  non-backslash byte difference FAILS — which is what makes "insert-only" a proof rather than a hope.
+
+26i. COVERAGE OF THE CENSUS, SIZED RATHER THAN ASSERTED (20:45Z; /tmp/jol-r377.txt, r379.txt, r392.txt).
+  Arithmetic over 131 tracked .md files:
+      4 210 lines containing a pipe = 453 header rows + 453 separator rows + 3 303 compared data rows
+                                      + 1 row inside a fenced code block
+  453 separators in the corpus, 453 tables entered, 0 unentered; files with a separator and NO header
+  above it: 0; files containing pipe rows but ZERO compared rows: 0 — so no file is silently skipped.
+  FENCE AWARENESS MEASURED, NOT ASSUMED: 886 fence markers fleet-wide, exactly 1 pipe row inside a
+  fence, 0 header+separator tables inside a fence. The single fenced row is
+  docs/compliance/evidence/incident-20260925-prox01-root-password-exposure.md:81, a TEMPLATE row inside
+  a ```markdown block whose placeholder enumerates its own column options — pipe-shaped on purpose, and
+  not data. So the instrument's blindness to fences costs one row today; the limit is written in the
+  docstring and no behaviour change was made on a magnitude of 1 (26o).
+  THE EMPTY-HEADER CLASS, which is what the promotion actually found: 4 files whose table HEADER carries
+  empty cell text (`| | |` over `|---|---|`), all at line 3 —
+      docs/audit/self-audit-control-effectiveness-20261105.md            6 data rows
+      docs/compliance/DR-2026-001-credential-rotation.md                 5
+      docs/compliance/evidence/ISO-A832-remediation-pair-20260814.md     4
+      docs/runbooks/vaultwarden-post-remediation.md                      3
+  = 18 data rows graded against a nameless header. The original probe classified ANY row built only from
+  delimiter/dash/colon/space as a separator, so the empty header was treated as a second separator and
+  the metadata table beneath it was never compared. All 18 rows turn out well-formed, which is why this
+  revises the COVERAGE claim (3 259 -> 3 277 rows) and not the REPAIR claim (12 -> 0 defects).
+
+26j. PROMOTION OUT OF THE GITIGNORED SCRATCH DIRECTORY (F-15), AND WHAT HAPPENED TO THE CITATIONS.
+  `.gitignore:96` is `.staging/` — confirmed by `git check-ignore -v .staging/`, which prints the rule.
+  F-15 is recorded in docs/servers/pve-prod-hv01.md: an instrument that a change record cites must
+  resolve on a fresh checkout, and a `.staging/` path cannot resolve — not even under `git add -A`,
+  because the directory itself is ignored.
+  Moved: `.staging/r233-fleet-tables.py` -> scripts/audit/doc-table-census-20261112.py; the escape-only
+  proof -> scripts/audit/escape-only-repair-proof-20261112.py. Both, and this evidence file, are now
+  porcelain `??` and `git check-ignore -v` answers NOT-IGNORED (section G of the run transcript) — the
+  state the landing commit must resolve, not this pass (26k, 26o).
+  `git grep` over the worktree counts 3 residual citations of the old probe path in CHANGELOG.md and 2
+  in docs/servers/pbs01.md — 5 in all. Three of them sit inside rows that were already signed, so they
+  are NOT silently rewritten: each is answered by a same-day bracket naming the promoted path and the
+  invocation `scripts/audit/doc-table-census-20261112.py --base e68d22a`, which is the §0.3-legal form of
+  the same correction. 23 tracked files cite `.staging` in some form overall, so the class is fleet-wide
+  and the enforceable fix is a CI rule ("a cited instrument path must be tracked") — a §0.3 change with
+  its own baseline, deliberately not made here.
+
+26k. LEDGER VERSIONS: THE INDEX IS 12 ROWS BEHIND HEAD, AND THAT IS A COMMIT HAZARD.
+  Three versions of CHANGELOG.md exist on this working copy (measured 20:46Z, /tmp/jol-r379.txt):
+      HEAD      110 lines / 102 data rows
+      INDEX      98 lines /  90 data rows, blob 953e0459453caa99feb9a96a24968542a901c70f
+      WORKTREE  119 lines / 111 data rows   (110 before row 118 was appended at 20:37:00Z)
+  0 rows in the index are missing from HEAD; 12 COMMITTED rows are absent from the index:
+  2026-10-31T22:41:37Z, 2026-11-01 16:17Z, and 2026-11-05T15:57:00Z / 16:52:00Z / 16:59:21Z / 17:15:35Z /
+  17:18:52Z / 17:34:26Z / 18:22:04Z / 18:37:59Z / 18:50:27Z / 19:03:15Z. 0 rows in HEAD are missing from
+  the worktree, so the worktree is a strict superset and is the only safe source for a commit.
+  HAZARD, published as a requirement on the landing commit (row 118 item (4)): a `git commit` taken from
+  that index without re-staging CHANGELOG.md would DELETE those 12 published ledger rows. This session
+  ran no `git add`: commit was never authorised, and the index belongs to a concurrent session (it
+  holds hv01-backup-baseline-20261031.txt as `MM`). The same stale staged blob is named in the fleet's
+  own 2026-11-05 self-audit row, so this is a known condition, not a new invention.
+  One more datum from the same probe: the stamp 2026-11-05T22:00:35Z appears 0 times in HEAD, 0 in the
+  index, 2 in the worktree — the row quoted by row 118 item (3) for "(3 phantom-column rows, rc=1)" is
+  an UNPUBLISHED draft label. It is therefore outside the handover scope (26l), and the rc=1 measurement
+  it reports is untouched by anything in this section.
+
+26l. HANDOVER SCOPE DECIDED BY VERSION, NOT BY KEYWORD — WHICH "PHANTOM COLUMN" SENTENCES A READER CAN
+  ACTUALLY SEE.
+  Every line mentioning a phantom column/cell in the two ledgers (20:45Z, /tmp/jol-r377.txt section L):
+    CHANGELOG.md 44  — "phantom contexts = permanent BLOCKED" about branch-protection status contexts,
+                       row 2026-09-14T20:10:00Z: the same WORD in a different subject and sense.
+                       EXCLUDED — correcting it would be inventing a defect.
+    CHANGELOG.md 81  — the #134 row, the published false consequence, IN HEAD, immutable. HANDED OVER in
+                       row 118 items (1)-(2), quoted verbatim.
+    CHANGELOG.md 111 — the 2026-11-05T22:00:35Z draft's "(3 phantom-column rows, rc=1)": committed
+                       nowhere (26k). EXCLUDED — editing another session's unpublished draft is outside
+                       this pass's authority, and it is not a published record.
+    CHANGELOG.md 117 / 118 — this pass's own same-day rows, amended in brackets (26m).
+    runbook 418-419  — already carries the corrected reading ("displayed nowhere at all", and the phrase
+                       "used here until 2026-11-12"). Consistent with 26c; left as is.
+    runbook 922      — §5 prose still says "the tail of a production record displayed in a phantom
+                       column", IN HEAD. HANDED OVER in row 118 item (1).
+  Net: exactly THREE published sites needed handover — CHANGELOG line 81, the runbook's 2026-10-31
+  Change History row, and the runbook's §5 line 922 — and all three are quoted rather than paraphrased.
+  A keyword sweep alone would have swept in line 44 (different sense) and line 111 (unpublished), which
+  is why each candidate was resolved by `git show HEAD:` / `git show :` membership before any edit.
+
+26m. WHAT CHANGED IN LEDGER TEXT IN THIS WINDOW, INCLUDING ONE DEFECT MY OWN EDIT INTRODUCED.
+  CHANGELOG.md row 117 — same-day brackets now 9, balanced 9 opens / 9 closes; row length 20 817 ->
+    21 625 chars; still 5 cells. Additions in this window: the interpreter-naming bracket (the 3.10.2 vs
+    3.10.3 pair, both true, different interpreters) and, at 20:58Z, an AMENDED-A-FOURTH-TIME bracket
+    superseding two numbers the 20:52Z brackets had themselves already outgrown: "9 assertions" -> 10,
+    and worktree "3 302" -> 3 303.
+  CHANGELOG.md row 118 — brackets 4 / 4; length 11 345 -> 12 108; still 5 cells. Additions: item (2)
+    conforming-renderer refinement and then the no-`code`-element precision; item (5) 9 -> 10 assertions;
+    item (6) the markdown-it retraction; item (4) the ledger-row self-reference.
+  docs/servers/pbs01.md row 614 — brackets 6 / 6; 3 cells; carries the (i) interpreter, (ii) conforming
+    renderer, (iii) assertion-count re-measurement.
+  DEFECT FOUND IN MY OWN EDIT, NOT IN THE DATA: the first 9 -> 10 insertion into pbs01.md row 614
+    swallowed that row's outer `]*`, leaving a row whose `*[` count exceeded its `]*` count — the exact
+    class that makes an amendment render as literal text instead of an amendment. Repaired by folding
+    the sentence INTO bracket (c) so exactly one closer ends the row. The same imbalance was then found
+    in CHANGELOG.md row 117 (8 opens / 7 closes, offset 6 375) by a one-line token count and repaired by
+    making the nested note a SIBLING bracket instead of a child. Lesson recorded where it can be reused:
+    after any edit that inserts a bracket, count `*[` against `]*` in the whole row — nesting by
+    inspection does not survive a long row.
+  OBSERVED, NOT TOUCHED: CHANGELOG.md line 69 (row 2026-10-22T20:30:00Z) carries one unmatched `]*`. It
+    is another day's committed row, the consequence is cosmetic, and §0.3 puts it in a future row rather
+    than in an edit of that one. Handed over as a known first item for whoever extends the table
+    checker's corpus (row 118 item (7)).
+
+26n. PROBE AND TOOLING DEFECTS IN THIS WINDOW — EACH ONE CAPABLE OF PRODUCING A FALSE MEASUREMENT.
+  1. A claim stated from a display instead of a transcript, and a fabricated citation path (26a).
+  2. `.staging/r376.py` died on TypeError: p() got an unexpected keyword argument 'end' at line 120 —
+     my own helper signature — AFTER sections J/K/L had been written. Partial output survived only
+     because the probe flushes incrementally; the remaining sections moved to r378.
+  3. `.staging/r383.py` built every MarkdownIt preset eagerly inside one tuple list, so
+     KeyError: Wrong 'js' preset aborted the run before ANY case printed. Probe constructors must be
+     exercised separately from probe measurements, or one unsupported variant destroys the whole run.
+  4. The first `.staging/r391.py` called a helper defined later in the file (NameError). Rewritten to
+     track fence state inline; that version produced the 886 / 1 / 0 numbers in 26i.
+  5. Bash stdout intermittently returns NOTHING in this IDE while the command demonstrably ran — three
+     commands in this window (`ls -la`, `wc -l`, `grep`) printed nothing at all. Every number in §26 was
+     therefore written to a /tmp transcript and read back through the file reader. A blank pane is
+     treated as UNKNOWN, never as EMPTY; the same class already bit this pass at §25o, where an
+     unclosed file handle made `grep -c` count 2 tracebacks where the truth was 0.
+  6. The census `--base` corpus bug (26d) — the only one of these six that a green-looking run was
+     ready to publish as a real zero, and the only one caught by an instrument rather than by reading.
+  7. `which markdown-it` had never been attempted before row 118 item (6) asserted the binary absent
+     (26b). The absence list was extrapolation from the `cmark`/`pandoc` results; the correction is a
+     measurement, not a re-wording.
+
+26o. NOT DONE, AND WHY — SO THAT A JUDGEMENT IS NOT READ AS AN OVERSIGHT.
+  (a) NO fence-awareness change in the census. The measured cost of the blindness is ONE row of 4 210
+      pipe rows and zero tables (26i); the fix is a state machine over 886 fence markers, and changing
+      classification on a magnitude of 1 would move denominators this pass has already published. The
+      limit is stated in the docstring instead of being silently ignored.
+  (b) NO CI wiring for the census or the certifier. At base e68d22a that gate fails 12 rows in 7 files,
+      most of them other threads' change records, so switching it on requires a shrink-only debt
+      baseline in the F-19 pattern first. Handed over as row 118 item (7) with the numbers attached.
+  (c) NO `git add`, NO commit, NO push — never authorised, and the index is contended (26k). The
+      requirement is written into row 118 item (4) and into this section rather than discharged.
+  (d) NO host contact at all in this window, for read or write. Nothing in §26 depends on a host state
+      that could drift between now and the commit; every §26 number is reproducible from the repo and
+      the workstation alone.
+  (e) NO edit to immutable rows: line 81, the runbook's 2026-10-31 row, the line 111 draft row, line
+      69's stray closer. Correction lives in same-day brackets and in the new signed row 118 (§0.3).
+  (f) NO change to scripts/maintenance/check-doc-claims.py in this window. Its class-B corpus already
+      covers tracked `.txt` evidence, so the forward-safety question for the file being appended here
+      was answered by measuring this file's own asserted-permanence hits (26p) rather than by touching
+      the checker.
+
+26p. TERMINAL SWEEP — THE rc TABLE, WITH THE CLOCK THAT MAKES IT A STATEMENT ABOUT THESE BYTES.
+  Executed 21:05:29Z -> 21:07:34Z over the final tracked bytes of this pass. The newest tracked mtime is
+  CHANGELOG.md 20:58:44Z (docs/servers/pbs01.md 20:53:22Z, scripts/audit/doc-table-census-20261112.py
+  20:50:03Z), so no tracked file was written after 20:58:44Z — measured over all 50 dirty paths, not
+  assumed. HEAD is still e68d22a — `git log -1` = e68d22aafb2f803018439a189eed6cedafd0c30a, committed
+  2026-11-07T22:30:00 +02:00, i.e. nothing this pass wrote has been committed; CHANGELOG.md is still `MM`.
+    rc(lint-changelog)                     = 0   111 data rows, 12 prod-scope placeholders, 12
+                                                grandfathered, 0 NEW violations; "6 delimiters per data
+                                                row" PASS; the checker's own self-test passes first
+    rc(lint-stamps)                        = 0   STAMP CHECK PASS (8 file(s), every Z-labelled stamp is a
+                                                real past instant; exempt: quoted=4, scheduler=13,
+                                                superseded=21)
+    rc(lint-doc-claims)                    = 0   DOC-CLAIM CHECK PASS; debt A=1 B=9 C=1 D=1, unchanged by
+                                                this pass — class-B hits re-measured per file at 21:03:32Z:
+                                                CHANGELOG.md 2 (lines 13, 72), Makefile 1 (line 95),
+                                                docs/servers/pbs01.md 0
+    rc(census over the worktree)           = 0   131 files / 3 303 rows / 0 defects / 0 code-span / 3 short
+    rc(census --base e68d22a)              = 0   131 files / 3 277 rows / 12 defects / 11 code-span / 3
+    rc(census --self-test)                 = 0   10 assertions, 0 FAIL (26e)
+    rc(certifier)                          = 0   PROOF PASS; 19 verdicts / 23 backslashes / 6 zero-
+                                                insertion (26h)
+    rc(check-changelog-table --self-test)  = 0   both defect classes detected
+    rc(py_compile of both instruments)     = 0
+    rc(test-gates)                         = 0   675 assertions passed across 18 suites, 0 failed —
+                                                including doc-claim fixtures 22/0, capacity 101/0, fence
+                                                30/0, write-bench 47/0, gate 10 38/0, offline-fsck
+                                                classifier 22/0
+  WHY THIS TABLE IS NOT INVALIDATED BY THE §26 APPEND IT IS BEING WRITTEN INTO — measured, not assumed:
+  three checkers could read a docs change and none of them reads this path while the file stays
+  untracked. The census corpus is `git ls-files` filtered to `*.md` and this is a `.txt`; class B also
+  iterates `git ls-files`, so an untracked file is skipped today (and the composed section was still run
+  through the checker's OWN `class_b()` before appending: 0 asserted-permanence hits, 0 lines beginning
+  with a pipe — so the landing commit cannot inherit a class-B violation from §26); `check-record-
+  stamps.py` reads a fixed 8-file DEFAULT_FILES list that does not contain this file.
+  The census DENOMINATORS above are quoted from the 20:59:37Z run and the exit codes from 21:05:29Z.
+  Between those two clocks the only writes were into `.staging/`, which is ignored and unread by every
+  gate, and no tracked mtime advances past 20:58:44Z, so the two describe identical tracked bytes.
+  `git status --porcelain | wc -l` = 50 was captured at 20:59:37Z (/tmp/jol-r411.txt line 3) and again at
+  21:11:08Z, but the sweep script never captured it at 21:05:29Z — recorded as a gap rather than quoted as
+  a proof it does not have. Whether the same numbers still hold AFTER this section lands is exactly what
+  the post-append re-run is for; its result belongs in the pass's closing statement, not here.
+  THE ONE SELF-REFERENCE §26 CANNOT ESCAPE: appending this section grows the very file that records the
+  sweep, so an rc inside it can only pre-date the lines that quote it. The line count and digest taken
+  AFTER the append are therefore reported in the pass's closing statement rather than here, and the
+  append itself is idempotent — the guard token is the section HEADING WITH ITS CLOCK RANGE, not the bare
+  phrase, because the bare phrase also appears quoted in this section and a quoted token cannot be an
+  idempotency key (the first APPEND attempt aborted on exactly that: the candidate was expected to contain
+  the token once and contained it twice). A second invocation refuses instead of duplicating the section.
+  Two tooling defects in the sweep
+  script itself are recorded rather than hidden: the first version captured exit status with
+  `echo_RC=$?` (an ASSIGNMENT, not a command, so three gate rcs were printed as `?` even though every
+  checker printed PASS), and it was launched with `nohup … &` from a shell that then exited, which took
+  the process with it mid-`make test-gates`. Both were re-run in the foreground for the table above.
