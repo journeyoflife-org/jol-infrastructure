@@ -81,6 +81,23 @@ Tier 3 (Integrations)                                                        └
 
 ### 2.1 jol-rag-server (PRIMARY APPLICATION)
 
+> 🛑 **HOST DELETED 2026-12-06 — EVERYTHING BELOW THIS LINE IS HISTORICAL.**
+> `rag-prod-lt01` (VMID 100, 10.40.40.10) no longer exists: it ran on `pve-prod-hv01`, which
+> was deleted. Its `inventory/prod/hosts.yml` entry and `host_vars` file were removed
+> 2026-12-06. **The Audit Checklist below cannot be executed and must not be read as a
+> current control statement.** Two claims in it are now false in substance and are
+> corrected here rather than silently deleted:
+> **(a) the VM backup gate** — it certifies "9 consecutive scheduled OK runs" and a
+> **PASSED** restore drill for VMID 100. Those runs did happen, but the PBS client-side
+> encryption key `pbs01.enc` existed **only** on the deleted single-node `pve-prod-hv01`,
+> so `ns/jol-hv01/vm/100` (9 snapshots) is **undecryptable**. **A restore drill can no
+> longer be performed at all**, and the "RPO/RTO not met" tracked open item is superseded
+> by the worse fact that the only off-host copy is unreadable.
+> **(b) the Runtime dependency** on `llm-prod-lt01:11434` — that host is also deleted and
+> has **no successor**, so the `mistral-7b-instruct` alias contract is currently
+> unsatisfiable.
+> See `docs/servers/rag-prod-lt01.md` and `docs/compliance/erasure-log.md` D-1.
+
 **Purpose**: Retrieval-Augmented Generation — Qdrant vector DB, MinIO object store, Ollama LLM client.
 **Runtime**: `rag-prod-lt01` (VM 100, 10.40.40.10), Ubuntu 24.04, 4 vCPU / **24 GB** / 100 GB, VLAN 40.
 **Repo Priority**: HIGHEST — this is the PRIMARY application repository.
@@ -127,6 +144,20 @@ Tier 3 (Integrations)                                                        └
 ---
 
 ### 2.2 jol-llm (LLM STACK)
+
+> 🛑 **RUNTIME HOST DELETED 2026-12-06 — EVERYTHING BELOW THIS LINE IS HISTORICAL.**
+> `llm-prod-lt01` (bare metal, 10.30.30.10) no longer exists: unreachable from the
+> workstation (`No route to host`), 100 % packet loss with **no ARP entry** from hv02 (the
+> VLAN 30 neighbour), N2048 Gi1/0/4 SHUT + saved. Its chassis and RAM were repurposed as
+> `pve-prod-hv02`, which currently runs **0 VMs** — therefore **the fleet has no Ollama
+> inference host at all**, and the port table's claim that inference "moved to a VM on
+> pve-prod-hv02" is **not supported by measurement**. The Audit Checklist below cannot be
+> executed. The **Rollback retained** gate (`mistral:7b-instruct`, blob `6577803aa9a0`) is
+> now **false in substance**: the registry no longer serves that tag upstream, and the only
+> off-host copy was in `ns/jol-llm/host/llm-prod-lt01` (11 snapshots), which is
+> **undecryptable** because `pbs01.enc` is lost. The `jol-llm` **repository** is unaffected
+> — only its runtime host is gone.
+> See `docs/servers/llm-prod-lt01.md` and `docs/compliance/erasure-log.md` D-1.
 
 **Purpose**: LLM orchestration — model management, prompt templates, inference routing.
 **Runtime**: `llm-prod-lt01` (bare metal, 10.30.30.10), VLAN 30.
@@ -180,6 +211,19 @@ Tier 3 (Integrations)                                                        └
 ---
 
 ### 2.3 jol-mcp-servers (MCP TOOL REGISTRY)
+
+> 🛑 **HOST DELETED 2026-12-06 — EVERYTHING BELOW THIS LINE IS HISTORICAL.**
+> `mcp-prod-lt01` (VMID 101, 10.40.40.11) no longer exists: it ran on `pve-prod-hv01`, which
+> was deleted. Its inventory entry and host_vars were removed 2026-12-06, and the
+> `ai_services` group is gone, so `harden-ai-hosts.yml` now has **zero targets**. **The
+> Audit Checklist below cannot be executed.** The material loss is the **Audit records**
+> and **Audit schema** gates: `/var/log/jol-mcp/audit.jsonl` — the ADR-004 "every
+> invocation logged" evidence and the SOC 2 **CC7.2** trail — existed **only** inside
+> `ns/jol-hv01/vm/101`, which is **undecryptable** because `pbs01.enc` is lost. The
+> scratch-VMID export previously proposed as remediation is **impossible**. This is a CC7.2
+> **evidence-availability gap** requiring period-of-record assessment for any attestation
+> covering 2026-08 → 2026-11; it is not a confidentiality breach.
+> See `docs/servers/mcp-prod-lt01.md` and `docs/compliance/erasure-log.md` D-1/D-3.
 
 **Purpose**: Model Context Protocol servers — `jol-git-server`, `jol-jira-server`, `jol-compliance-server`, `jol-docs-server`.
 **Runtime**: `mcp-prod-lt01` (VM 101, 10.40.40.11), Ubuntu 24.04, 2 vCPU / 8 GB / 50 GB, VLAN 40.
@@ -346,6 +390,16 @@ systemctl restart jol-git-server && systemctl is-active jol-git-server
 ---
 
 ### 2.4 jol-hermes-agents (AGENT CONTRACTS — DECLARATIVE ONLY)
+
+> ⚠ **HOST DELETED 2026-12-06.** `her-prod-lt01` (VMID 102) no longer exists: it ran on
+> `pve-prod-hv01`, which was deleted. This section never claimed a runtime host — it is
+> correctly declarative-only per C1 — so the only correction needed is that the VM carrying
+> that name is gone, and its backup group `ns/jol-hv01/vm/102` (9 snapshots) is
+> **undecryptable** because `pbs01.enc` is lost. The **GDPR retention** constraint below
+> (`memory/retention-policy.yaml`, DPIA required before CoT persistence) is a repo-level
+> control and remains **fully in force**. The Art. 17 / Art. 5(1)(e) determination for the
+> deleted VM's backup group is **OWED** and recorded at
+> `docs/compliance/erasure-log.md` D-2.
 
 **Purpose**: The declarative home of the Hermes operations agent — configuration, skill contracts, memory schema + GDPR retention policy, prompts, and guardrail policies, plus the tests that enforce them.
 **Nature (verified 2026-08-18, C1 resolved 2026-09-19)**: **Definition-only repository — NO RUNTIME exists or is planned in this repo.** `main.py` is a bootstrap/validator only ("Runtime orchestration lives elsewhere"). Finding **C1 CRITICAL** (2026-08-13 audit) is **RESOLVED**: `jol-hermes-agents` is formally declared a declarative definition repo; the readiness gate for runtime deployment moves to whichever future repo implements the runtime orchestration layer. No runtime repo exists in the fleet today. Every runtime claim below is a *contract for a future runtime*, not a verified behaviour.

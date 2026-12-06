@@ -2,6 +2,15 @@
 # Group variables — llm environment
 # Applied to all hosts under the "llm" inventory group
 # VLAN 30 — GPU/LLM Segment (10.30.30.0/24)
+#
+# ⚠ 2026-12-06: the "llm" inventory group NO LONGER EXISTS — its only member,
+# the bare-metal llm-prod-lt01 (10.30.30.10), is dead and was removed from
+# inventory/prod/hosts.yml along with inventory/prod/host_vars/llm-prod-lt01.yml.
+# This file is deliberately RETAINED, not deleted: it is generic VLAN 30
+# hardening policy containing no reference to the deleted host, and it is the
+# template the replacement inference host needs. Ansible silently ignores
+# group_vars for a group that has no members, so retaining it is inert today.
+# Re-add the group to hosts.yml when a host exists — do NOT delete this file.
 # =============================================================================
 
 # --- General ---

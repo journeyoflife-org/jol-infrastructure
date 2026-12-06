@@ -1,5 +1,23 @@
 # rag-prod-lt01
 
+> **⚠ DELETED 2026-12-06 — VMID 100 no longer exists.** This VM ran on
+> pve-prod-hv01, which was deleted; the source is destroyed. **Nothing on this
+> page is a current configuration source.** Its `inventory/prod/hosts.yml` entry
+> and `inventory/prod/host_vars/rag-prod-lt01.yml` were removed 2026-12-06.
+> **Backups are RETAINED on pbs01** — `ns/jol-hv01/vm/100`, 9 snapshots, newest
+> `2026-11-10T00:00:01Z` (verified read-only 2026-12-06). Operator decision
+> 2026-12-06: left in place; retention/erasure disposition is a separate
+> retention-gated change — see `docs/servers/pve-prod-hv01.md`.
+>
+> 🛑 **CORRECTION 2026-12-06 — THE GROUP IS RETAINED BUT UNRECOVERABLE.** The PBS
+> client-side encryption key `pbs01.enc` existed only on pve-prod-hv01, a single-node
+> cluster that is now deleted; no copy exists on hv02, hv03, the custodian workstation or
+> in any escrow channel. The 2026-10-31 negative test proved a restore is **refused**
+> without it (`rc=255`, `no encryption key file found`), so these 9 snapshots can never be
+> read. Nothing in this group — Qdrant collections, MinIO objects, the `qwen3:30b`
+> rollback blob — is recoverable. Reasoning and retention determination:
+> `docs/compliance/erasure-log.md`.
+
 | Field              | Value                                      |
 |--------------------|--------------------------------------------|
 | **Hostname**       | rag-prod-lt01                              |

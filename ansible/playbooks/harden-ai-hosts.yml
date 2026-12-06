@@ -1,19 +1,33 @@
 # =============================================================================
 # harden-ai-hosts.yml
 # Baseline hardening playbook for AI service production hosts and the
-# LLM inference host. Applies roles in safe dependency order to RAG, MCP,
-# Hermes (ai_services) and llm-prod-lt01 (llm).
+# LLM inference host. Applies roles in safe dependency order.
+#
+# ⚠ 2026-12-06: the `ai_services` inventory group was REMOVED together with
+# VMIDs 100/101/102 (rag/mcp/her-prod-lt01) on the deleted pve-prod-hv01, so
+# this play now targets `llm` only. Re-add `ai_services` to `hosts:` below
+# once inventory/prod/hosts.yml defines that group again for the replacement
+# fleet — until then `--limit ai_services` matches nothing.
+#
+# ⚠ 2026-12-06 (same pass): the `llm` group was THEN removed as well, because its
+# only member — bare-metal llm-prod-lt01 (10.30.30.10) — is dead (unreachable from
+# the workstation, 100 % packet loss and no ARP entry from hv02; N2048 Gi1/0/4
+# SHUT). THIS PLAY THEREFORE HAS NO TARGETS AT ALL and is a deliberate NO-OP:
+# Ansible prints "skipping: no hosts matched" and exits 0. That is honest, not a
+# pass — there is no AI or LLM host in the fleet to harden. `hosts: llm` is kept
+# rather than deleted so the play is ready the moment a replacement inference
+# host is added to the `llm` group in inventory/prod/hosts.yml.
+# Do NOT read a zero-exit run of this playbook as "the AI estate is hardened".
 #
 # Usage:
 #   cd ansible/
-#   ansible-playbook playbooks/harden-ai-hosts.yml --limit ai_services
 #   ansible-playbook playbooks/harden-ai-hosts.yml --limit llm
 #
 # SOC 2 CC8.1 — changes must be reviewed and merged before execution.
 # =============================================================================
 ---
 - name: Baseline hardening for AI service and LLM production hosts
-  hosts: ai_services, llm
+  hosts: llm
   become: true
   gather_facts: true
 

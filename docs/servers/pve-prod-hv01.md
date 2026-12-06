@@ -1,5 +1,50 @@
 # pve-prod-hv01
 
+> **⚠ DELETED — host and VMIDs 100/101/102 confirmed gone 2026-12-06 (decommission
+> initiated 2026-12-03; see Change History 2026-12-05 row).** This chassis
+> (GA-AX370-GAMING 5, Ryzen 7 3700X, NIC MACs
+> `1C:1B:0D:9F:4E:A8`/`…A6`) was wiped and reinstalled as **pve-prod-hv03**, now a
+> JolArca Marketplace dedicated hypervisor — `docs/servers/pve-prod-hv03.md`.
+> **All hv01 disks were removed.** Two gates are OPEN and block the decommission
+> from being marked complete: (1) **media disposition / key rotation** — the removed
+> HDD held the five pre-F-3 config tarballs containing `pve-root-ca.key`,
+> `authkey.key` and the `cipassword:` hashes, so the F-3 rotation (issue #128)
+> changed character from "owed" to **MANDATORY**, and the media itself needs a
+> NIST SP 800-88 Purge/Destroy record or the rotation receipt (chain of custody);
+> (2) **PBS namespace `jol-hv01` is RETAINED, not deleted** — `ns/jol-hv01/vm/{100,101,102}`
+> and `host/pve-prod-hv01` are the **sole surviving copies** of the church-tier AI
+> estate (sources destroyed 2026-11). **Verified read-only 2026-12-06: 9 snapshots
+> in each of the four groups — newest `2026-11-10T00:00:01Z` (vm/100),
+> `…00:00:05Z` (vm/101), `…00:00:09Z` (vm/102), `2026-11-10T01:45:01Z`
+> (host/pve-prod-hv01).** Operator decision 2026-12-06: these backups are left in
+> place; deletion is a separate retention-gated change, and `pbs-store-prune` has
+> no namespace scope so nothing is auto-pruned.
+>
+> 🛑 **CORRECTION 2026-12-06 — RETAINED DOES NOT MEAN RECOVERABLE. THE PBS ARCHIVE
+> ENCRYPTION KEY IS LOST, SO ALL 38 SNAPSHOTS ARE PERMANENTLY UNDECRYPTABLE.**
+> Established by measurement, not inference: (a) this host was a **single-node cluster**
+> ("Single-node cluster; no HA", §Role Description below), so
+> `/etc/pve/priv/storage/pbs01.enc` was replicated by pmxcfs to **no other node**;
+> (b) hv02 and hv03 both report `/etc/pve/priv/storage/` **absent**, and a filesystem-wide
+> `find … -name '*.enc'` on each returns nothing; (c) **no escrow copy exists anywhere on
+> the custodian workstation** — the only `.enc` files found are gsutil test fixtures and
+> Perl XML encodings, and `.staging/wt-enc/` contains only `scripts/`; (d) the documented
+> escrow channel, ADR-003 Vaultwarden, was already measured **non-serving** on 2026-11-19
+> and again on 2026-12-01 (`docs/servers/pve-prod-hv02.md`), so the "escrowed off-host"
+> claim in this page's Backup row was never substantiated; (e) the `host/pve-prod-hv01`
+> backup group would contain the key but is itself encrypted with that same key —
+> circular, therefore unusable.
+> **Consequence:** the 2026-10-31 negative test proved a restore is **refused** without the
+> key (`rc=255`, `no encryption key file found`), so **no scratch-VMID drill can ever read
+> these snapshots**. The "sole surviving copies" wording above remains accurate as a
+> statement of *custody* — they are ciphertext whose key no longer exists. Retention is
+> now harmless but also worthless as evidence. See `docs/compliance/erasure-log.md` for the
+> retention determination this forces.
+> Management IP `10.60.60.20` is retired; Gi1/0/5–6 now carry hv03
+> (`docs/network/dell-n2048-port-table.md`). This page remains the historical
+> record and the index of surviving evidence pointers; **nothing on it is a current
+> configuration source.**
+
 | Field              | Value                                      |
 |--------------------|--------------------------------------------|
 | **Hostname**       | pve-prod-hv01                              |

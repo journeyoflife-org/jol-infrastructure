@@ -34,6 +34,73 @@
 |---|---------------------|-------------|----------------------|-----------------------------|-------------|---------------------------------|------------------------|--------|
 | — | _YYYY-MM-DDTHH:MMZ_ | _ER-YYYY-NNN_ | _e.g., parishioner record + CRM sync_ | — | — | _≤ 6 months from erasure date_ | no | _example row — delete on first real entry_ |
 
+## Host-level retention determinations (non-request-driven)
+
+> **Scope note.** The Register above records **data-subject erasure requests**. This section
+> records a different thing: the retention disposition of backup groups whose producing
+> hosts were deleted, where no request was received but a determination is still owed.
+> The two must not be conflated — an entry here is not evidence of an Art. 17 request.
+
+### D-1 — 2026-12-06: the pbs01 archive key is lost; 38 retained snapshots are undecryptable
+
+**Established by measurement, not inference.**
+
+| # | Fact | Evidence |
+|---|------|----------|
+| 1 | `pve-prod-hv01` was a **single-node cluster** ("Single-node cluster; no HA"), so `/etc/pve/priv/storage/pbs01.enc` was replicated by pmxcfs to **no other node** | `docs/servers/pve-prod-hv01.md` §Role Description |
+| 2 | `pve-prod-hv02` and `pve-prod-hv03` both report `/etc/pve/priv/storage/` **absent**, and a filesystem-wide `find … -name '*.enc'` on each returns nothing | probes 2026-12-06 |
+| 3 | **No escrow copy exists on the custodian workstation.** The only `.enc` files found are gsutil test fixtures and Perl XML encodings; `.staging/wt-enc/` contains only `scripts/` | `find / -xdev -name '*.enc'` 2026-12-06 |
+| 4 | The documented escrow channel (ADR-003 **Vaultwarden**) was measured **non-serving** on 2026-11-19 and again 2026-12-01 — no container, nothing on `:8090`/`:8443`, no `/home/jol/secrets`. The 2026-08-26 single-custodian acceptance in the custody plan §2 was explicitly **not inherited** by `pbs01.enc` | `docs/servers/pve-prod-hv02.md` 2026-12-01 row |
+| 5 | The `host/pve-prod-hv01` backup group would contain the key but is itself encrypted with that same key — **circular, therefore unusable** | structural |
+| 6 | A restore without the key is **refused**, not degraded: `rc=255`, `no encryption key file found` | 2026-10-31 negative-encryption drill, `docs/servers/mcp-prod-lt01.md` |
+
+**Consequence.** All 38 snapshots — `ns/jol-hv01/vm/{100,101,102}` (9 each),
+`ns/jol-hv01/host/pve-prod-hv01` (9) and `ns/jol-llm/host/llm-prod-lt01` (11) — are
+**permanently undecryptable**. This **falsifies the "sole surviving copy" framing** used
+in the host docs and in CHANGELOG #183: those snapshots are a statement of *custody*, not
+of *recoverability*. **No scratch-VMID restore drill, no export, and no evidence
+preservation can ever be performed against them.**
+
+### D-2 — 2026-12-06: `vm/102` (`her-prod-lt01`) — Art. 17 vs Art. 5(1)(e)
+
+The group may hold GDPR **Art. 9** special-category data whose source was already erased
+(per the 2026-11 teardown-datacheck). Combined with D-1, the data is now cryptographically
+inaccessible to everyone including the controller. Three positions are available:
+
+| Position | Basis | Assessment |
+|----------|-------|------------|
+| **A** — treat as erased | The data is unintelligible, so Art. 17 is satisfied in effect | **NOT defensible as a determination.** Erasure requires a documented, deliberate act with a destruction record; an accidental key loss is an availability incident. The controller cannot demonstrate the key is gone — there is no escrow inventory, no key-custody log and no second custodian. EDPB reasoning treats "unintelligible" as a *breach-risk* argument, not an erasure mechanism. If the key ever surfaces — inside the unreadable `host/pve-prod-hv01` group, or on the removed NVMe/HDD whose NIST SP 800-88 disposition is still an **OPEN** gate — the position collapses |
+| **B** — delete under Art. 5(1)(e) | Storage limitation requires deletion or anonymisation of data no longer needed; unreadable ciphertext serves no purpose and is not anonymised data | **RECOMMENDED DEFAULT.** It is the only position that does not depend on an unprovable claim, and it removes a standing Art. 9 liability |
+| **C** — retain pending key recovery | The removed hv01 media is unrecovered; the key may exist on it | **Defensible only as a short, time-boxed hold**, and it inverts the burden: if the key is ever recovered the data becomes readable again and Art. 17 applies in full. Must carry an expiry date, not an open-ended hold |
+
+**⚠ ART. 33 / ART. 34 ASSESSMENT IS OWED AND IS NOT MINE TO MAKE.** Loss of an encryption
+key is not, by itself, a personal-data breach: confidentiality is intact where the cipher
+is robust (PBS client-side encryption is AES-256-GCM with an autogen 32-byte key, `kdf:null`)
+and there is no evidence the key was copied. It **is** an availability incident. Whether it
+rises to a notifiable breach depends on whether the loss creates a risk to data subjects'
+rights — and because the source was already erased, the residual risk is plausibly low.
+**That judgement must be made and signed by the DPO, not asserted by the platform.**
+
+**⚠ A PRIOR QUESTION BLOCKS ALL THREE POSITIONS.** The Register above contains **zero real
+entries** — only the example row. So either no erasure request was ever received (and there
+is nothing to reconcile against `vm/102`), or requests were received and never logged (a far
+worse finding). **This cannot be resolved from the repository** and requires the DPO. Note
+that `docs/runbooks/jol-pilot-acceptance-gate.md` gate 0.7 requires "erasure register live",
+so an empty register is itself an unmet acceptance gate.
+
+**Status: DETERMINATION OWED — DPO signature required. No backup group was deleted, pruned
+or modified in this pass.**
+
+### D-3 — 2026-12-06: `vm/101` (`mcp-prod-lt01`) — SOC 2 CC7.2 evidence loss
+
+`ns/jol-hv01/vm/101` held the **only** copy of `/var/log/jol-mcp/audit.jsonl`, the ADR-004
+"every invocation logged" evidence for the MCP tool registry. Per D-1 it is unrecoverable.
+This is an **evidence-availability gap under CC7.2**, and period-of-record impact must be
+assessed for any attestation covering 2026-08 → 2026-11. It is **not** a confidentiality
+breach. `audit.jsonl` also carries a `caller` field that may identify operators, so an
+Art. 5(1)(e) question exists for it too — but the controlling issue is control evidence,
+not erasure.
+
 ## Verification (auditor-facing)
 
 - [ ] Every row has a matching application audit entry (timestamp, actor,
@@ -49,3 +116,4 @@
 |------|--------|----------|
 | 2026-08-23 | Register created (Step 4 D3); policy linked from backup plan | this document |
 | 2026-08-23 | Ratified-spec reconciliation: `deleted_at` logical-deletion mechanism + scheduled hard-purge; legal-counsel sign-off required for Art. 17(3) refusals | Step 4 ratified task spec |
+| 2026-12-06 | **D-1/D-2/D-3 added — the pbs01 archive key is lost, so all 38 retained snapshots in `ns/jol-hv01` and `ns/jol-llm` are permanently undecryptable, which falsifies the "sole surviving copy" framing in CHANGELOG #183 and the host docs.** Recorded with the six measurements that establish it (single-node cluster, absent `priv/storage` on hv02/hv03, no escrow copy on the custodian, non-serving Vaultwarden, circular host-backup, refused restore). `vm/102` Art. 17 vs Art. 5(1)(e) determination set out as three positions with **B (delete under storage limitation) recommended**, plus an explicit statement that the Art. 33/34 assessment belongs to the DPO. Also recorded: the Register holds **zero real entries**, so a prior question blocks all three positions, and `jol-pilot-acceptance-gate.md` gate 0.7 ("erasure register live") is unmet. `vm/101` CC7.2 evidence loss recorded separately. **No backup group was deleted, pruned or modified** | this document; `docs/servers/{pve-prod-hv01,rag,mcp,her,llm}-prod-lt01.md`; probes 2026-12-06; `docs/servers/pve-prod-hv02.md` 2026-12-01 row; 2026-10-31 negative-encryption drill |

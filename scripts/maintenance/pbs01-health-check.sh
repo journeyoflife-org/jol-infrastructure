@@ -45,7 +45,37 @@ export PATH
 EXPECTED_HOST="${EXPECTED_HOST:-pbs01}"
 DATASTORE="${DATASTORE:-pbs-store}"
 BACKUP_ROOT="${BACKUP_ROOT:-/backup-pool/${DATASTORE}}"
-FRESH_GROUPS="${FRESH_GROUPS:-ns/jol-hv01/vm/100 ns/jol-hv01/vm/101 ns/jol-hv01/vm/102 ns/jol-hv01/host/pve-prod-hv01 ns/jol-llm/host/llm-prod-lt01}"
+# TWO POPULATIONS, TWO DIFFERENT QUESTIONS. Gate 5 asks FRESH_GROUPS "is the nightly
+# landing here?" — an RPO assertion. Gate 5b asks FROZEN_GROUPS "is the retained copy
+# still present, and did it shrink?" — a retention assertion.
+#
+# WHY FRESH_GROUPS IS EMPTY BY DEFAULT (2026-12-06). Every producer that ever wrote to
+# this datastore is gone:
+#   ns/jol-hv01/vm/{100,101,102} + ns/jol-hv01/host/pve-prod-hv01
+#       -> pve-prod-hv01 DELETED 2026-12-06 (single-node cluster; VMIDs gone with it)
+#   ns/jol-llm/host/llm-prod-lt01
+#       -> bare-metal llm-prod-lt01 RETIRED; 10.30.30.10 unreachable, N2048 Gi1/0/4 SHUT
+# No group on pbs-store has a live writer, so there is nothing an RPO can be asserted
+# against. Leaving these five in FRESH_GROUPS makes gate 5 emit a guaranteed CRITICAL on
+# every single run forever — the cry-wolf mode this repo already paid for (hv01's 415
+# false alerts), which trains operators to ignore the channel that carries real alarms.
+# That is a monitoring regression, not a stricter control.
+#
+# EMPTY IS NOT SILENT. An empty FRESH_GROUPS would otherwise make gate 5 a dead branch
+# that reads GREEN while measuring nothing — the exact defect class this file documents
+# (gate 3's dead branch, gate 13's decay-to-zero, "an absence of measurement rendered as
+# a number"). Gate 5 therefore WARNs when the list is empty, so the gap is visible until a
+# new host's group is added here.
+FRESH_GROUPS="${FRESH_GROUPS:-}"
+
+# Groups whose producer no longer exists and can never write again. These are retained
+# evidence, not a backup schedule: the assertion is EXISTENCE + NON-SHRINK, never age.
+FROZEN_GROUPS="${FROZEN_GROUPS:-ns/jol-hv01/vm/100 ns/jol-hv01/vm/101 ns/jol-hv01/vm/102 ns/jol-hv01/host/pve-prod-hv01 ns/jol-llm/host/llm-prod-lt01}"
+# Snapshot counts are recorded between runs so a SHRINK is detectable. Age is reported
+# as info only. Limitation, stated rather than hidden: deleting this state file resets
+# shrink detection to "no baseline" until the next run re-establishes it.
+FROZEN_STATE="${LOG_DIR}/frozen-groups.state"
+
 RPO_MAX_HOURS="${RPO_MAX_HOURS:-26}"
 POOL_ALERT_PCT="${POOL_ALERT_PCT:-70}"
 GC_PENDING_ALERT_G="${GC_PENDING_ALERT_G:-50}"
@@ -191,6 +221,64 @@ for grp in $FRESH_GROUPS; do
     (( age_h > RPO_MAX_HOURS )) && \
         alert "STALE: newest snapshot in ${grp} is ${age_h} h old (> ${RPO_MAX_HOURS} h) — the nightly backup is not landing here"
 done
+if [[ -z "${FRESH_GROUPS// /}" ]]; then
+    warn "gate 5: FRESH_GROUPS is EMPTY — no backup group on ${DATASTORE} is under an RPO assertion (no live producer writes here today); add the new host's group when its first backup lands"
+fi
+
+# --- 5b. Frozen groups: retention, never freshness -------------------------
+# The only failure still possible for these groups is that someone deletes them. They
+# cannot go stale, because nothing writes to them; asserting an RPO would be asserting
+# that a dead host runs a nightly job. Absence and zero-snapshot are CRITICAL (the copy
+# cannot be recreated), a count DROP is CRITICAL (something deleted retained evidence),
+# and age is reported as info and never judged.
+declare -A PREV_COUNT=()
+if [[ -r "$FROZEN_STATE" ]]; then
+    while IFS='=' read -r k v; do
+        [[ -n "$k" && -n "$v" ]] && PREV_COUNT["$k"]="$v"
+    done < "$FROZEN_STATE"
+fi
+FROZEN_TMP="${FROZEN_STATE}.tmp.$$"
+: > "$FROZEN_TMP" 2>/dev/null || FROZEN_TMP=""
+
+for grp in $FROZEN_GROUPS; do
+    dir="${BACKUP_ROOT}/${grp}"
+    if [[ ! -d "$dir" ]]; then
+        alert "FROZEN group ${grp} is ABSENT — retained evidence deleted; it has no producer and cannot be recreated"
+        continue
+    fi
+    # Count only snapshot directories. Every backup-group dir also holds an `owner`
+    # entry, so a naive `ls | wc -l` over-reports by exactly one (measured on this host).
+    n="$(find "$dir" -mindepth 1 -maxdepth 1 -type d -name '2*' -printf 'x\n' 2>/dev/null | wc -l | tr -d ' ')"
+    if (( n == 0 )); then
+        alert "FROZEN group ${grp} holds 0 snapshots — retained evidence is gone and cannot be recreated"
+    else
+        newest_name="$(find "$dir" -mindepth 1 -maxdepth 1 -type d -name '2*' -printf '%f\n' 2>/dev/null | sort | tail -1)"
+        e="$(date -u -d "${newest_name/T/ }" +%s 2>/dev/null || echo '')"
+        if [[ -n "$e" ]]; then
+            age_h=$(( (NOW_EPOCH - e) / 3600 ))
+            info "frozen ${grp}: snapshots=${n} newest=${newest_name} age=${age_h}h (no RPO asserted — producer gone)"
+        else
+            warn "frozen ${grp}: cannot parse snapshot name '${newest_name}' — age not reported (the retention verdict above still stands)"
+        fi
+        prev="${PREV_COUNT[$grp]:-}"
+        if [[ -n "$prev" ]]; then
+            if (( n < prev )); then
+                alert "FROZEN group ${grp} SHRANK: ${prev} -> ${n} snapshots — something deleted retained evidence"
+            elif (( n > prev )); then
+                info "frozen ${grp}: grew ${prev} -> ${n} — a producer wrote to a frozen group; revisit FROZEN_GROUPS"
+            fi
+        else
+            info "frozen ${grp}: no previous baseline — shrink detection for this group starts next run"
+        fi
+    fi
+    [[ -n "$FROZEN_TMP" ]] && printf '%s=%s\n' "$grp" "$n" >> "$FROZEN_TMP"
+done
+
+if [[ -n "$FROZEN_TMP" && -s "$FROZEN_TMP" ]]; then
+    mv -f "$FROZEN_TMP" "$FROZEN_STATE" 2>/dev/null || warn "could not update ${FROZEN_STATE} — frozen-group shrink detection is not persisted"
+elif [[ -n "$FROZEN_TMP" ]]; then
+    rm -f "$FROZEN_TMP" 2>/dev/null || true
+fi
 
 # --- 6. ACL drift on the hv01 namespace ------------------------------------
 if [[ -r /etc/proxmox-backup/acl.cfg ]]; then

@@ -1,5 +1,32 @@
 # mcp-prod-lt01
 
+> **⚠ DELETED 2026-12-06 — VMID 101 no longer exists.** This VM ran on
+> pve-prod-hv01, which was deleted; the source is destroyed. **Nothing on this
+> page is a current configuration source.** Its `inventory/prod/hosts.yml` entry
+> and `inventory/prod/host_vars/mcp-prod-lt01.yml` were removed 2026-12-06.
+> **Backups are RETAINED on pbs01** — `ns/jol-hv01/vm/101`, 9 snapshots, newest
+> `2026-11-10T00:00:05Z` (verified read-only 2026-12-06).
+> ⚠ **COMPLIANCE — `ns/jol-hv01/vm/101` holds the ONLY surviving copy of the
+> SOC 2 CC7.2 MCP tool-invocation trail** (`/var/log/jol-mcp/audit.jsonl`, the
+> ADR-004 "every invocation logged" evidence). There is no independent immutable
+> store and no off-site replica. Treat this group as the system of record for that
+> control until an export or scratch-VMID restore drill preserves the trail
+> elsewhere; deleting it would destroy the audit evidence irreversibly.
+>
+> 🛑 **CORRECTION 2026-12-06 — THAT EXPORT IS IMPOSSIBLE, AND THE TRAIL IS ALREADY
+> LOST, NOT MERELY AT RISK.** The PBS client-side encryption key `pbs01.enc` existed only
+> on pve-prod-hv01, which was a **single-node cluster** and is now deleted; no copy exists
+> on hv02, on hv03, anywhere on the custodian workstation, or in any escrow channel. The
+> 2026-10-31 negative test proved a restore is **refused** without that key (`rc=255`,
+> `no encryption key file found`), so the scratch-VMID drill proposed above can **never**
+> read this group. **The SOC 2 CC7.2 MCP tool-invocation trail is therefore unrecoverable.**
+> Required handling: raise it as a CC7.2 **evidence-availability gap** and assess the
+> period-of-record impact for any attestation covering 2026-08 → 2026-11. It is **not** a
+> data-confidentiality breach — the ciphertext was never readable without the key, and
+> there is no evidence the key was copied — but that distinction must be made by the DPO
+> and the SOC 2 engagement lead, not assumed here. Full reasoning and the retention
+> determination: `docs/compliance/erasure-log.md`.
+
 | Field              | Value                                      |
 |--------------------|--------------------------------------------|
 | **Hostname**       | mcp-prod-lt01                              |

@@ -1,5 +1,31 @@
 # her-prod-lt01
 
+> **⚠ DELETED 2026-12-06 — VMID 102 no longer exists.** This VM ran on
+> pve-prod-hv01, which was deleted; the source is destroyed. **Nothing on this
+> page is a current configuration source.** Its `inventory/prod/hosts.yml` entry
+> and `inventory/prod/host_vars/her-prod-lt01.yml` were removed 2026-12-06.
+> **Backups are RETAINED on pbs01** — `ns/jol-hv01/vm/102`, 9 snapshots, newest
+> `2026-11-10T00:00:09Z` (verified read-only 2026-12-06).
+> ⚠ **COMPLIANCE — this group may still hold GDPR Art. 9 special-category data
+> whose source was already erased.** An Art. 17 erasure / Art. 5(1)(e) retention
+> determination is **OWED** and must be logged before this group is either pruned
+> or formally declared retained. Client-side encryption bounds at-rest exposure but
+> does not discharge the retention obligation, and `erasure-log.md` has never been
+> updated for this host.
+>
+> 🛑 **CORRECTION 2026-12-06 — THE ENCRYPTION KEY IS LOST, WHICH CHANGES THE DETERMINATION
+> BUT DOES NOT DISCHARGE IT.** `pbs01.enc` existed only on pve-prod-hv01, a single-node
+> cluster that is now deleted; no copy exists on hv02, hv03, the custodian workstation or
+> in any escrow channel, and the 2026-10-31 negative test proved a restore is **refused**
+> without it (`rc=255`). **The Art. 9 data in this group is therefore cryptographically
+> inaccessible to everyone, including the controller.**
+> ⚠ **This is NOT compliant erasure.** Erasure requires a documented, deliberate act with
+> a destruction record; an accidental key loss is an availability incident, and the
+> controller cannot demonstrate Art. 17 compliance from a key it cannot produce. The
+> determination now recorded in `docs/compliance/erasure-log.md` sets out the three
+> defensible positions and the one thing that must be signed before any of them is
+> asserted: a DPO ruling. Do not treat "we cannot read it" as "it is erased".
+
 > **⚠ HARDENED 2026-09-01**: `harden-ai-hosts.yml` roles applied manually
 > (Ansible not available on control path). Snapshot `pre-harden-20260901-2024`
 > taken before changes. Final verification: **18/19 PASS** — all core

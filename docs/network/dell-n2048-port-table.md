@@ -44,7 +44,7 @@ These ports are verified against the repository source of truth.
 
 | Port | Hostname | Description | VLAN | Mode | IP | Status |
 |------|----------|-------------|------|------|----|--------|
-| Gi1/0/4 | llm-prod-lt01 | LLM bare-metal (2026-08 rebuild: new board/CPU, 1 TB M.2 NVMe, headless) | 30 | access | 10.30.30.10 | **Active** (2026-08-08: commissioned — see Notes on Gi1/0/4) |
+| Gi1/0/4 | — (was llm-prod-lt01) | Bare-metal LLM **RETIRED 2026-12-06** — 10.30.30.10 unreachable from the workstation ("No route to host") and 100 % packet loss with no ARP entry from pve-prod-hv02, the VLAN 30 neighbour; chassis and RAM repurposed as pve-prod-hv02. ⚠ **The former claim on this row that inference "moved to a VM on pve-prod-hv02" is NOT supported by measurement** — `docs/servers/pve-prod-hv02.md` records 0 VMs/templates and "no production workloads", so **no Ollama inference host exists in the fleet today**. Port received hv03's mgmt cable during the 2026-12-04 mispatch | 30 | access | — | **Free — SHUT + saved** (2026-12-05; former history in Notes on Gi1/0/4) |
 | Gi1/0/5 | pve-prod-hv01 | Proxmox VE 9.2 hypervisor (GA-AX370, nic1) | 60 | access | 10.60.60.20 | **Active** (vmbr0 migrated 2026-07-31) |
 | Gi1/0/6 | pve-prod-hv01 (nic0) | Proxmox VM traffic (Killer E2500) → vmbr1 | 40 | access | — | **Active** (2026-08-08: VLAN 50 drift corrected to 40; VMs reachable — see Notes on Gi1/0/6) |
 | Gi1/0/7 | pve-prod-hv02 (nic1) | Proxmox VE 9.3.1 hypervisor — vmbr0 management (Intel I211-AT `24:4b:fe:55:b1:c4`) | 60 | access | 10.60.60.21 | **Active** (2026-11-30: converted off installer fallback 192.168.100.2 — see Notes on Gi1/0/7 / Gi1/0/8) |
@@ -285,7 +285,7 @@ but have no link (device not yet cabled or powered).
 
 | Hostname | IP | VLAN | Role | Hardware | Site |
 |----------|----|------|------|----------|------|
-| llm-prod-lt01 | 10.30.30.10 | 30 | GPU/LLM inference (Ollama) | bare-metal (2026-08 rebuild: Ryzen 9 3950X, 1 TB M.2 NVMe, headless) | On-site |
+| llm-prod-lt01 | ~~10.30.30.10~~ **RETIRED** | 30 | **DELETED 2026-12-06** — bare-metal Ollama host; unreachable from the workstation ("No route to host") and 100 % packet loss with no ARP entry from pve-prod-hv02. Chassis and RAM repurposed as pve-prod-hv02; N2048 Gi1/0/4 SHUT + saved. PBS `ns/jol-llm/host/llm-prod-lt01` **RETAINED** on pbs01 (11 snapshots, newest 2026-11-10) but **UNRECOVERABLE** — the client-side encryption key is lost, see `docs/compliance/erasure-log.md` | bare-metal (2026-08 rebuild: Ryzen 9 3950X, 1 TB M.2 NVMe, headless) | — |
 | pve-prod-hv01 | 10.60.60.20 | 60 | Proxmox VE 9.2 hypervisor | GA-AX370, Ryzen 7 3700X | On-site |
 | pve-prod-hv02 | 10.60.60.21 | 60 | Proxmox VE 9.3.1 hypervisor (deviation vs baseline 9.2; ext4 not ZFS) | ROG Crosshair VIII Hero, Ryzen 9 3950X | On-site |
 | rag-prod-lt01 | 10.40.40.10 | 40 | RAG / vector DB (VM 100) | Virtual (pve-prod-hv01) | On-site |
@@ -365,12 +365,12 @@ but have no link (device not yet cabled or powered).
 
 ## 11. Migration Notes (Current → Target)
 
-### pve-prod-hv01 Network Migration — COMPLETED 2026-07-31
+### pve-prod-hv01 Network Migration — COMPLETED 2026-07-31 (HISTORICAL — host deleted 2026-12-06)
 
 **Previous state** (decommissioned):
 - vmbr0: 192.168.80.106/24 (flat management LAN, gateway 192.168.80.1)
 
-**Current state** (active):
+**State at migration** (HISTORICAL — no longer current; the host no longer exists):
 - vmbr0: 10.60.60.20/24 on VLAN 60 (gateway 10.60.60.1 via MikroTik) — bridge-ports nic1
 - vmbr1: bridge-ports nic0 (VLAN 40 access, Gi1/0/6) — VM traffic, no host IP
 - Admin access: SSH key-only via 10.60.60.20
