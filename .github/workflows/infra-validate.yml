@@ -104,6 +104,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
+      - name: Terraform canonical-format check
+        # Added 2026-11-01 (finding F-34, issue #143), wired in the same commit that formats the
+        # five files it checks. `make fmt` REFORMATS rather than checks, so it cannot fail and was
+        # not a gate: five `versions.tf` files sat non-canonical on every lineage
+        # (`terraform fmt -recursive -check terraform/` -> rc=3). The `terraform_fmt` pre-commit
+        # hook existed but the hook was not installed on this working copy at the 2026-11-01
+        # measurement, and no CI job ran a format check, so the drift was invisible to every
+        # control the repo claims. terraform is preinstalled on ubuntu-latest; measured rc=3 red
+        # before this commit and rc=0 after, so the step is green from its first run rather than
+        # landing as a red gate.
+        run: terraform fmt -check -recursive -diff terraform/
+
       - name: Run Checkov
         uses: bridgecrewio/checkov-action@444c9db6fa75e2d9c19ebf1fde7322089be9009e  # v12
         with:
