@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034,SC2329
 # =============================================================================
 # test-hv02-alert-rules.sh — negative-control fixtures for the STEP 4 alert
 #                            classes in hv02-health-check.sh.

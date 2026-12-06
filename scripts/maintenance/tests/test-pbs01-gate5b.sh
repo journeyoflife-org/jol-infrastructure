@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC1091,SC2329
 # Fixture test for pbs01-health-check.sh gate 5 + 5b (frozen-group retention mode).
 #
 # WHY A FIXTURE: the real script has a host guard (EXPECTED_HOST=pbs01) so it cannot run
