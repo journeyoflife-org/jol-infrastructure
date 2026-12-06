@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2329  # stub helpers here are invoked indirectly by the sourced gate text
 # =============================================================================
 # test-workstation-capacity.sh — negative-control fixtures for the capacity watchdog
 #

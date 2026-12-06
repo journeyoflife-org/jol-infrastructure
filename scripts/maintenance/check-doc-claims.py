@@ -151,12 +151,14 @@ CLASS_B_DEBT = {
     # concurrent session's index, so a fix landed here is reverted by its next commit.
     # L47/L48 are outside that session's hunks and are owed to it; L66 and L109 are
     # inside its layers and must not be edited from here.
-    ".github/workflows/infra-validate.yml": 3,
+    ".github/workflows/infra-validate.yml": 1,  # ratchet 2026-11-30: only L47 in HEAD; L66/L109 are a concurrent session's uncommitted hunks
     # F-42: the `lint-stamps` recipe justification. NOT in HEAD — it is the concurrent
     # session's in-flight insertion, written after 46340fd corrected the same claim
     # elsewhere. Scanned by NAME because it has no extension; the first draft's extension
     # filter skipped the Makefile entirely, so F-42's Makefile instance escaped class B.
-    "Makefile": 1,
+    # RATCHET 2026-11-30: Makefile entry deleted (debt may only shrink) - its F-42
+    # lint-stamps claim is NOT in HEAD, it lives in a concurrent session's index.
+    # Re-census and re-add when that hunk lands.
     # Immutable CC8.1 ledger rows (F-42). Corrected by a NEW row, never by editing these.
     "CHANGELOG.md": 2,
     # Change History rows: 339 records the gate-13 rewrite that genuinely was never

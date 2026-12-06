@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2329  # stub helpers here are invoked indirectly by the sourced gate text
 # =============================================================================
 # test-hv01-gate11.sh — negative-control fixtures for hv01-health-check.sh gate 11
 #
@@ -25,7 +26,7 @@
 # =============================================================================
 set -uo pipefail
 
-SRC="${1:-/opt/jol/repos/jol-infrastructure/scripts/maintenance/hv01-health-check.sh}"
+SRC="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/hv01-health-check.sh}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
