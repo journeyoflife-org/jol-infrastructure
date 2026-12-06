@@ -404,4 +404,4 @@ qm status "$VMID" 2>/dev/null | grep -q '^status: running' \
 
 log "=== $SCRIPT_NAME finished: exit $worst ($( [[ $worst -eq $EXIT_CLEAN ]] && echo clean || echo residual-or-severe )) — full output: $LOG_FILE ==="
 log "record the finding as measured. An rc=4 with only orphan-list/zero-dtime/negative-bitmap work is a quiesced copy's pending bookkeeping, and it stays an accepted NAMED residual — it is never retitled 'clean'."
-exit $worst
+exit "$worst"

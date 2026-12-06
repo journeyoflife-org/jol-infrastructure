@@ -25,7 +25,7 @@
 # =============================================================================
 set -uo pipefail
 
-SRC="${1:-/opt/jol/repos/jol-infrastructure/scripts/maintenance/pve-rotate-cipassword.sh}"
+SRC="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/pve-rotate-cipassword.sh}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
