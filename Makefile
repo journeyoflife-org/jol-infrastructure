@@ -31,12 +31,32 @@ fmt:  ## Format Terraform files
 	terraform fmt -recursive terraform/
 
 .PHONY: lint
-lint: lint-yaml lint-shell lint-terraform lint-changelog  ## Lint all code
+lint: lint-yaml lint-shell lint-terraform lint-terraform-fmt lint-changelog lint-stamps lint-doc-claims  ## Lint all code
 
 .PHONY: lint-yaml
-lint-yaml:  ## Lint YAML files
+lint-yaml:  ## Lint YAML files, warnings included
 	@echo "$(GREEN)Linting YAML...$(NC)"
-	yamllint -c .yamllint.yaml .
+	@# --strict added 2026-11-01 (finding F-35): without it yamllint EXITS 0 on warnings, and the fleet
+	@# had two of them. They are NOT fixed by editing the files — cloud-init only recognises its
+	@# directive as the literal `#cloud-config` at line 1 column 0, which `comments` flags; the files say
+	@# so in their own headers. They are therefore linted by the second pass below, under a config that
+	@# relaxes `comments` only. Measured before any of this: repo-wide non-strict rc=0 with 2 warnings.
+	yamllint -c .yamllint.yaml --strict .
+	@for f in ansible/roles/terraform_runner/files/cloud-init-userdata.yaml \
+		  ansible/roles/terraform_state_db/files/cloud-init-userdata.yaml; do \
+		echo "  → $$f (cloud-init config: comments rule relaxed, everything else still enforced)" ; \
+		yamllint -c ansible/.yamllint-cloudinit.yaml --strict "$$f" || exit 1 ; \
+	done
+	@# REACH PROOF for the second pass — `ignore:` is inherited from the parent config, which excludes
+	@# exactly these paths, so a mistake in ansible/.yamllint-cloudinit.yaml would make the pass lint
+	@# NOTHING and still exit 0 (the F-5/F-16 class: an absent measurement wearing a green). Red test run
+	@# in-line on a deliberately malformed file; if that passes, the gate is dead and the target fails.
+	@tmp="$$(mktemp -d)"; printf '#cloud-config\nhostname: x\nusers:\n  - name: a\n   bad_indent: 1\n' > "$$tmp/bad.yaml"; \
+	if yamllint -c ansible/.yamllint-cloudinit.yaml --strict "$$tmp/bad.yaml" > /dev/null 2>&1; then \
+		echo "REACH FAILURE: the cloud-init config accepted a malformed file — it is linting nothing"; \
+		rm -rf "$$tmp"; exit 1 ; \
+	fi; \
+	rm -rf "$$tmp"; echo "  ok   cloud-init config reach proved (a malformed userdata file is rejected)"
 
 .PHONY: lint-shell
 lint-shell:  ## Lint shell scripts
@@ -51,10 +71,52 @@ lint-terraform:  ## Validate Terraform per environment
 		(cd "terraform/environments/$$env" && terraform init -backend=false -input=false > /dev/null 2>&1 && terraform validate) || exit 1 ; \
 	done
 
+.PHONY: lint-terraform-fmt
+lint-terraform-fmt:  ## Check Terraform canonical formatting WITHOUT rewriting anything
+	@echo "$(GREEN)Checking Terraform formatting...$(NC)"
+	@# Added 2026-11-01 (finding F-34). `make fmt` REFORMATS, so it can never fail and therefore was
+	@# never a gate: five `versions.tf` files reached `main` non-canonical (the `# frozen — Proxmox-only`
+	@# comments use two spaces before `#`, `terraform fmt` wants one). Measured: `terraform fmt
+	@# -recursive -check terraform/` -> rc=3 listing all five; after `make fmt` -> rc=0. The pre-commit
+	@# hook `terraform_fmt` existed but `.git/hooks/pre-commit` did not (F-14/F-23 class: a control
+	@# nothing invokes), so nothing in CI could see the drift either.
+	terraform fmt -recursive -check -diff terraform/
+
 .PHONY: lint-changelog
 lint-changelog:  ## Check CHANGELOG.md rows are valid table rows (issue #134)
 	@echo "$(GREEN)Checking CHANGELOG table structure...$(NC)"
 	python3 scripts/maintenance/check-changelog-table.py --self-test
+
+.PHONY: lint-stamps
+lint-stamps:  ## Check every Z-labelled stamp in the ledger is a real UTC instant (issue #140)
+	@echo "$(GREEN)Checking record-stamp integrity...$(NC)"
+	@# self-test FIRST: a stamp checker that has never been observed to FAIL cannot be trusted with
+	@# the SOC 2 CC8.1 ledger. Then the real scan of the eight default files.
+	@# Wired here because the hook alone was not a control: `.git/hooks/pre-commit` was absent
+	@# from this working copy (measured 2026-11-01T16:31Z: `ls: cannot access
+	@# '.git/hooks/pre-commit'`), so a bad stamp could only be caught by a human who happened
+	@# to run this by hand — finding F-23, issue #140.
+	python3 scripts/maintenance/check-record-stamps.py --self-test
+
+.PHONY: lint-doc-claims
+lint-doc-claims:  ## Check that prose claims about controls are re-checkable, not permanent (audit F-40..F-47)
+	@echo "$(GREEN)Checking documentation claims...$(NC)"
+	@# Added 2026-11-12. This target is NOT what makes the control work, and the comment says so
+	@# because assuming otherwise is exactly the defect class the checker hunts. The enforcement
+	@# point measured 2026-11-12T17:19Z: `infra-validate.yml` job `changelog-guard` runs
+	@# `make test-gates` (line 73), which globs `scripts/maintenance/tests/test-doc-claims.sh`, and
+	@# that fixture runs the LIVE scan of this repo (line 79) plus a floor on the debt-note count
+	@# (line 46) so a blinded detector fails the suite. Locally, `.git/hooks/pre-commit` dispatches
+	@# through `.venv/bin/python -m pre_commit` (pre-commit 4.6.0 verified present; the bare
+	@# `pre-commit` on PATH is absent — which is why `command -v pre-commit` alone misleads).
+	@# The target exists for OPERATOR PARITY only: `check-changelog-table.py` and
+	@# `check-record-stamps.py` each have a `lint-*` target, `check-doc-claims.py` had none, so
+	@# `make lint-doc-claims` returned "No rule to make target" (rc=2) and was read as a broken
+	@# gate instead of a missing alias — by this operator, in this session. `lint:` now names it,
+	@# which changes no CI behaviour: no workflow calls `make lint` (measured: CI calls
+	@# `make lint-yaml` and `make test-gates` directly).
+	@# self-test FIRST: a detector never observed to FAIL cannot be trusted over prose (F-23 lesson).
+	python3 scripts/maintenance/check-doc-claims.py --self-test
 
 .PHONY: test-gates
 test-gates:  ## Run the watchdog/helper gate fixtures (scripts/maintenance/tests/)
@@ -86,9 +148,30 @@ checkov:  ## Run Checkov policy scan
 	checkov -d terraform/ --config-file policies/checkov/.checkov.yaml
 
 .PHONY: trivy
-trivy:  ## Run Trivy IaC security scan (replaces deprecated tfsec)
+trivy:  ## Run Trivy IaC security scan, and refuse to report a scan that inspected nothing
 	@echo "$(GREEN)Running Trivy...$(NC)"
-	trivy fs --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 terraform/
+	@# Reach guard added 2026-11-01 (finding F-33). Measured on this workstation (snap trivy 0.52.2):
+	@#   `trivy fs --scanners misconfig ... terraform/`  -> FATAL "walk dir error: ... lstat terraform:
+	@#     no such file or directory", rc=1  (also rc=1 on a PRISTINE `git archive main terraform` copy,
+	@#     so it is not a local-artifact problem — this binary cannot walk this tree at all);
+	@#   `trivy fs --scanners misconfig .`              -> rc=0 with "Detected config files num=0".
+	@# That second result is the dangerous one: a GREEN exit code from a scan that parsed ZERO files, the
+	@# same "unmeasured quantity presented as health" class as pbs01 gate 3 (F-5) and the dead gate 10.
+	@# CI is unaffected: `infra-validate.yml` runs trivy-action (pinned version) on a fresh checkout and
+	@# uploads SARIF, and it is green — so the enforcement point is CI, and the local target must now say
+	@# so out loud instead of passing silently.
+	@out="$$(mktemp)"; rc=0; \
+	trivy fs --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 terraform/ > "$$out" 2>&1 || rc=$$?; \
+	cat "$$out"; \
+	if [[ $$rc -eq 0 ]] && grep -qE "Detected config files\s+num=0" "$$out"; then \
+		echo "TRIVY SCANNED NOTHING (num=0) — an absent measurement is NOT a pass; UNVERIFIED locally, CI is the enforcement point"; \
+		rm -f "$$out"; exit 1; \
+	fi; \
+	if [[ $$rc -eq 0 ]] && ! grep -qE "Detected config files\s+num=[1-9]" "$$out"; then \
+		echo "TRIVY REACH UNPROVEN — its own output never says it parsed at least one file; NOT a pass"; \
+		rm -f "$$out"; exit 1; \
+	fi; \
+	rm -f "$$out"; exit $$rc
 
 .PHONY: trufflehog
 trufflehog:  ## Scan for secrets with TruffleHog

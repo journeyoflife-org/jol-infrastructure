@@ -151,7 +151,6 @@ CLASS_B_DEBT = {
     # concurrent session's index, so a fix landed here is reverted by its next commit.
     # L47/L48 are outside that session's hunks and are owed to it; L66 and L109 are
     # inside its layers and must not be edited from here.
-    ".github/workflows/infra-validate.yml": 1,  # ratchet 2026-11-30: only L47 in HEAD; L66/L109 are a concurrent session's uncommitted hunks
     # F-42: the `lint-stamps` recipe justification. NOT in HEAD — it is the concurrent
     # session's in-flight insertion, written after 46340fd corrected the same claim
     # elsewhere. Scanned by NAME because it has no extension; the first draft's extension

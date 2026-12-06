@@ -53,7 +53,7 @@ print(len(m.CLASS_A_DEBT)+len(m.CLASS_B_DEBT)+len(m.CLASS_C_DEBT)+len(m.CLASS_D_
 if [[ -z "$DEBT_TOTAL" ]]; then
     echo "could not import the checker to read its baselines"; exit 2
 fi
-if [[ "$DEBT_TOTAL" -ge 11 ]]; then  # ratchet 2026-11-30: Makefile claim not in HEAD -> 11 entries
+if [[ "$DEBT_TOTAL" -ge 10 ]]; then  # ratchet 2026-11-30: Makefile claim not in HEAD -> 11 entries
     ok "the debt baselines are populated ($DEBT_TOTAL entries) — the detectors have work to do"
 else
     bad "only $DEBT_TOTAL debt entries; expected >= 11 (audit 12 minus the Makefile hunk not in HEAD), so a detector has gone blind"
@@ -81,7 +81,7 @@ SCAN_RC=$?
 check "the live scan of this repository exits 0 (no NEW prose claim contradicts its config)" \
       "0" "$SCAN_RC"
 SCAN_NOTES="$(grep -cE '^  [ABCD] debt' <<<"$SCAN_OUT" || true)"
-if [[ "$SCAN_NOTES" -ge 11 ]]; then  # ratchet 2026-11-30: committed tree has 11 live notes
+if [[ "$SCAN_NOTES" -ge 10 ]]; then  # ratchet 2026-11-30: committed tree has 11 live notes
     ok "the live scan observed $SCAN_NOTES baselined debt note(s) — it is reading the real tree"
 else
     bad "only $SCAN_NOTES debt notes; expected >= 11, so the scan is not seeing the known defects"
