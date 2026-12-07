@@ -120,7 +120,8 @@ Canonical directory structure:
   `pbs-token` (API token secret, 600) + `pbs-encryption.key`
   (client-side encryption key, passphrase-less `--kdf none`, 600)
 - `/opt/jol/repos/secrets/` (700, root) — layout skeleton only; **no
-  secrets live on this host** (Vaultwarden on admin01)
+  secrets live on this host** (Vaultwarden runs on the operator workstation,
+  corrected 2026-10-22 — not admin01; see `docs/architecture/secret-flow.md`)
 - `/var/log/jol-ollama/` — app log dir (currently journald-only)
 
 ## Network
