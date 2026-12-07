@@ -106,10 +106,71 @@ well.
 5. Update `docs/dev-setup/tool-versions.md` provenance section with the
    rehearsal date; commit rehearsal row to §4 via docs PR.
 
+## 5b. Reconstruction procedure (combine M shares → identity)
+
+Used by the §4 quarterly DR rehearsal and by any D6 rotation that must first
+decrypt existing ciphertext. Applies to both identities (`age-jol` Church,
+`age-jolm` Marketplace); the Church paths are shown, the Marketplace identity
+uses its own stick (`DR-JOLM` / `SHARE-JOLM`), its own `JOLM-S*` shares and its
+own registry recipient.
+
+**Precondition: M=2 shares must be physically present.** A single share cannot
+reconstruct — `ssss-combine` fed one valid share plus any filler or placeholder
+interpolates GF(2^8) garbage and never yields a usable key. Which shares exist
+and where is the §3 log; as of 2026-12-07 only `JOL-S1` (LUKS stick `DR-JOL`) is
+on the workstation, `JOL-S2` is the off-site sealed envelope and `JOL-S3` is in
+Vaultwarden, so reconstruction is blocked until a second share is retrieved or
+Vaultwarden is restored.
+
+Share token format (measured 2026-12-07): each `ssss` share is
+`<index>-<hexdata>` — the threshold is **not** carried in the token; pass it to
+`ssss-combine -t`. Shares carry the **bare key line only**
+(`AGE-SECRET-KEY-1<bech32>`, 74 chars); see the 2026-08-27 design correction —
+a commented identity file exceeds the ssss 128-char limit and is truncated.
+
+```bash
+# Feed the share FILES; never retype them and never leave a placeholder.
+# Substitute a REAL second share from the SAME split: JOL-S2 (off-site
+# envelope) or JOL-S3 (Vaultwarden).
+{ cat /run/media/jol/SHARE-JOL/custody/JOL-S1.share; printf '%s\n' '<REAL 2nd share token>'; } \
+  | ssss-combine -t 2 > /tmp/recon.key
+chmod 600 /tmp/recon.key
+# Integrity checks — the age-keygen line is the authoritative gate:
+grep -c '^AGE-SECRET-KEY-1' /tmp/recon.key    # must be 1
+age-keygen -y /tmp/recon.key                  # must equal the registry recipient for the tree
+wc -c < /tmp/recon.key                        # sanity: the 74-char line (75 with a trailing newline)
+shred -u /tmp/recon.key                       # never leave the identity on disk
+```
+
+The registry recipient is in `docs/security/sops-recipients-registry.md`
+(`age-jol` Church, `age-jolm` Marketplace); it is a public value, so this check
+leaks nothing.
+
+Integrity rules learned in practice (issue #192):
+
+- Both shares must have the **same hex-data length**; a mismatch aborts with
+  `FATAL: shares have different security levels` and means the two tokens came
+  from different splits — that error is the integrity check, not a formatting
+  fault to `tr` away.
+- Correct output is a **single 74-char** `AGE-SECRET-KEY-1…` line, already in
+  canonical case. Do **not** pipe it through `tr` or `xxd`. Variable-length
+  output with no `1` separator (`malformed secret key: separator '1' at invalid
+  position`) or a `mixed case` error means the combine did not receive two
+  valid, matching shares.
+- **Never inspect a share file by field-parsing it** (`awk -F-`, `cut`, `sed`):
+  on the 2-field `<index>-<hexdata>` token, field 2 *is* the secret y-value.
+  Classify a share by `wc -c` and `stat` permissions only (AGENTS.md §0.1).
+
+Escrow precondition for a D6 rotation: do **not** generate a replacement
+identity while the authoritative Vaultwarden copy is unavailable — a new key
+with no escrow recreates the single-copy loss pattern recorded in §3b. Restore
+the escrow channel first, then rotate.
+
 ## Change History
 
 | Date | Change | Evidence |
 |------|--------|----------|
+| 2026-12-07T16:35:00Z | Added §5b reconstruction procedure after two failed age-jol recombine attempts (issue #192) showed the plan documented the split scheme but not how to recombine. Records the share token format (`<index>-<hexdata>`, threshold via `-t`), the bare-74-char-key-line payload, the four integrity checks with `age-keygen -y` as the authoritative gate, the same-hex-length rule behind `FATAL: shares have different security levels`, and the "never field-parse a share file" §0.1 rule. States that a single share cannot reconstruct (M=2 of N=3), so rotation is blocked while JOL-S2 is off-site and Vaultwarden (JOL-S3 and the authoritative copy) is down. Locations and procedure only — no key material, share content or secret value appears. | issue #192; this file §5b |
 | 2026-11-06 | Custody gate extended: the attestation must carry `reachable_without_home=yes`, and `custody_verdict` returns `OFFLINE_UNATTESTED` when it is absent, blank, `no`, or predates the field. Rationale recorded in §3b — after the Phase 2 cutover the passphrase is consumed at a boot prompt with no `/home` mounted, so a location inside `/home` is not a recovery path even though every other field reads PASS. No passphrase was seen, written or transmitted by this change; the recorder asks the operator and cryptsetup still reads the secret from the terminal alone. | branch `docs/cc81-offline-fsck-all-three-vmids`; issue #150; migration fixtures 153 passed, 0 failed (`tests/test-home-migration.sh` groups 8–11 cover the new branch and the recorder↔gate field contract) |
 | 2026-11-05 | Phase 1 created LUKS volume `jolhome` on the workstation with two keyslots; §3b added to record it as a secret under this regime. Its custody status is PENDING and **not** covered by the 2026-08-27 closure, which predates the volume. Enforcement added: `record-jolhome-custody.sh` verifies the recovery slot opens the volume and writes a 600 attestation; `migrate-home-to-jolhome.sh` now refuses Phase 2 without one. No passphrase was seen, written or transmitted by this change — the artifact records locations and metadata only. | branch `docs/cc81-offline-fsck-all-three-vmids`; issue #150; custody gate fixtures 46 passing, 10 mutants proven red |
 | 2026-08-26 | Plan drafted — DRAFT, all D1–D6 decisions pending owner sign-off; Gate 5 remains blocked | ADR-003 amendment C4; issue #36 |
