@@ -45,3 +45,48 @@ B. Paper escrow for the pre-launch phase, consistent with the hv03 vmdata decisi
 rule, #189 pbs01 key, #178 hv02 PBS, #185 hv03 paper-escrow precedent.
 docs/compliance/sops-age-key-custody-plan.md still asserts "Vaultwarden
 (authoritative)" — currently FALSE; reconcile to the chosen fork.
+
+---
+
+## Fork B execution — pbs01 archive key (#189) with paper escrow
+
+Order is NON-NEGOTIABLE: the sealed paper must exist BEFORE any key is minted.
+No secret value ever enters a terminal, chat, argv, or this repository.
+
+### Hard rule learned the expensive way (#195, CLI-leak class)
+`proxmox-backup-manager user generate-token` prints the secret to stdout, and a
+whole-block paste leaks it. Therefore the pbs01 encryption key and backup token
+are provisioned **browser-to-browser only**: created in the PBS GUI
+(https://10.10.10.30:8007), copied from the one-time dialog to the clipboard, and
+pasted straight into the consuming PVE form field. When any command's output CAN
+contain the secret, report only that it succeeded — never the output.
+
+### Steps (human, at the console/GUI)
+1. **Choose the passphrase off-terminal**: book/dictionary random page, 4+ unrelated
+   words joined with hyphens (clears 20 chars naturally); no project tokens. Pen and
+   paper only — never typed anywhere first.
+2. **Write it on paper, seal it, place it in the safe** — BEFORE minting.
+3. **Name the second custodian** and record it (the single-custodian design is what
+   made the lost key irrecoverable). If none exists yet, record it as an explicit,
+   dated, expiring risk (same posture as hv03 #185).
+4. **Create the storage entry with the key via the GUI** (Datacenter > Storage >
+   Add > PBS, host 10.10.10.30, namespace jol-hv02, pinned TLS fingerprint, and the
+   encryption key entered in the GUI field — never argv). This writes
+   /etc/pve/priv/storage/pbs01.enc on hv02.
+5. **Import-from-paper serving-proof attestation** (this is the control, not the
+   mint): run a small test vzdump to jol-hv02, then restore it reading the key
+   **from the paper**, and confirm it decrypts. Record date + operator + result.
+   A key that has never been restored-from is not proven.
+
+### Register row to append to docs/compliance/sops-age-key-custody-plan.md
+(metadata only — fill Verified/Custodian/Status after the attestation; the value
+itself is NEVER recorded here):
+
+| Secret | Held where (class only) | Verified to open the volume? | Custodian | Status |
+|---|---|---|---|---|
+| pbs01 archive encryption key, namespace `jol-hv02` | sealed paper in safe + register row | <PENDING attestation> | <owner> + <named second custodian> | PENDING until step 5 passes |
+
+### Then #178 completes
+With the key serving and attested, the nightly vzdump job (prune
+keep-daily=7,keep-weekly=4,keep-monthly=6, namespace-scoped) is the remaining
+step; the exact `pvesm`/job sequence is in docs/runbooks/hv02-offsite-pbs-onboarding.md.
