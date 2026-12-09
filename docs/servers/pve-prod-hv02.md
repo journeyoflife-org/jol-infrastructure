@@ -651,6 +651,7 @@ to no controller, and be destroyed or converted before tenant workloads land.
 
 | Date | Change | Evidence |
 |------|--------|----------|
+| 2026-12-09T16:25:48Z | Installed + enabled qemu-guest-agent on trio 301/302/303 (agent 8.2.2, agent enabled=1); verified by qm guest exec hostname exitcode 0 per VM; 301 dpkg clean. Upgrades #178 backups to application-consistent + graceful shutdown. Template 9000 still agentless - rebuild follow-up. | #212 |
 | 2026-12-09T16:18:32Z | First church-tier VMs placed from template 9000 under #212 pre-launch posture: 301 mcp01 / 302 rag01 / 303 hermes01 on vmdata VLAN 40, IPs 10.40.40.31-33; all reachable with unique machine-ids + distinct host keys (sysprep proven in prod); 301 cloned-without-resize filled its 3.5G disk during package upgrade, repaired to 20G + dpkg fixed. NOT protected until #178 backup + restore drill. | #212 |
 | 2026-11-30 | Fresh PVE 9.3.1 install on repurposed ex-`llm-prod-lt01` hardware (ext4 root). Initial bring-up used the installer fallback 192.168.100.2 because the installer rejected 10.60.60.21 (missing `.jol.lan` DNS record on the MikroTik resolver) | installer session |
 | 2026-11-30 | Converted off the fallback IP: vmbr0 → 10.60.60.21/24, gw/dns 10.60.60.1, dns-search jol.lan, hostnamectl + /etc/hosts FQDN fix; caught two fatal interfaces-file defects before reload (`umbr0` typo, `bridge-ports enp5s0` undeclared member). Verified vmbr0↔nic1 by MAC | `/etc/network/interfaces.bak.<ts>`, `ip -br link` |
