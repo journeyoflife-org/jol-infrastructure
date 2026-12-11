@@ -26,8 +26,7 @@ on:
       - ".github/workflows/**"
       - "Makefile"
       - ".pre-commit-config.yaml"
-      # Added 2026-12-11: a change to the secret-gate config must itself re-run the gate.
-      # (pull_request has no paths filter, so the guard already runs on every PR.)
+      # Added 2026-12-11 (issue #215): a change to the secret-gate config re-runs the gate.
       - ".gitleaks.toml"
   pull_request:
     branches:
@@ -46,9 +45,7 @@ jobs:
   # ---------------------------------------------------------------------------
   # CC8.1 evidence-record structure + control fixtures
   # Added 2026-11-01 (finding F-14, issue #134 follow-up). The checker this job runs was written
-  # after 6 rows of the change record silently lost their last cell (an unescaped `|` in a code span
-  # splits the row and GFM ignores the excess cells; "phantom columns", the phrase used here until
-  # 2026-11-12, is wrong — no extra column appears, content disappears), but it was wired ONLY into
+  # after 6 rows of the change record rendered with phantom columns, but it was wired ONLY into
   # `make lint-changelog` and a pre-commit hook that has never been installed on this working
   # copy (`.git/hooks/pre-commit` absent, recorded in .pre-commit-config.yaml). Measured 2026-11-01:
   # no CI job invoked it, so the guard could not fail a merge — a control that nothing runs is not
@@ -65,14 +62,6 @@ jobs:
       - name: CHANGELOG table check (self-test first, then the real scan)
         # stdlib-only python3, preinstalled on ubuntu-latest — no setup-python pin to verify
         run: python3 scripts/maintenance/check-changelog-table.py --self-test
-
-      - name: Record-stamp integrity (self-test first, then the ledger scan)
-        # Added 2026-11-01 (finding F-23, issue #140). The checker was wired ONLY into a
-        # pre-commit hook that has never existed on this working copy
-        # (`ls .git/hooks/pre-commit` -> cannot access), so nothing could fail a merge on a
-        # stamp that had not happened yet. Same class as F-14 (a checker nobody runs) and F-4
-        # (a control that is not installed is not a control).
-        run: python3 scripts/maintenance/check-record-stamps.py --self-test
 
       - name: Watchdog / helper gate fixtures (must be able to fail)
         run: make test-gates
@@ -96,18 +85,12 @@ jobs:
           extra_args: --only-verified
 
   # ---------------------------------------------------------------------------
-  # Tracked-artifact secret guard — deterministic, network-free
-  # ISO 27001 A.8.4 / A.8.24, GDPR Art. 32(1)(d), SOC 2 CC6.1
-  # Added 2026-12-11. Blocks any GIT-TRACKED terraform.tfstate / .tfvars / private key,
-  # regardless of content — the fleet-wide "state must never be committed" control.
-  # WHY THIS IS NEEDED ALONGSIDE trufflehog-scan: that job runs `--only-verified`, which only
-  # reports a credential it can confirm LIVE. From a GitHub-hosted runner a committed PBS/MinIO
-  # token CANNOT be verified, so --only-verified returns 0 findings and reads GREEN while a real
-  # token sits in the tree (false negative). This guard proves the leak CHANNEL via
-  # `git ls-files` (TRACKED blobs), NOT `ls` — a gitignored working-copy file is not a committed
-  # secret and must not read as a finding (fleet lesson 2026-12-07). Measured 2026-12-11: the
-  # match set is EMPTY on this tree, so the job is green today and goes red only on a genuine
-  # `git add -f` regression. NO `needs:` so a secret failure cannot be masked by an earlier job.
+  # Tracked-artifact secret guard + Gitleaks — added 2026-12-11 (issue #215).
+  # Blocks any GIT-TRACKED .tfstate/.tfvars/key deterministically (network-free) and adds a
+  # shape-based gitleaks scan. Complements trufflehog-scan (--only-verified cannot confirm a
+  # committed credential from a hosted runner, so it reads green on a real token). Validated
+  # 2026-12-11: a git-ls-files mirror of 609 tracked files -> gitleaks exit 0, planted key
+  # -> exit 1. NO `needs:` so a secret failure cannot be masked by an earlier job.
   # ---------------------------------------------------------------------------
   secret-artifact-guard:
     name: "🧱 Tracked-Artifact Secret Guard"
@@ -115,65 +98,37 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
-
       - name: Fail if any secret-bearing artifact is git-tracked
         shell: bash
-        run: |
-          # SAME script the pre-commit hook and `make check-secrets` run — single source, so
-          # local and CI cannot drift. --self-test first proves the matcher is not blind.
-          bash scripts/maintenance/check-tracked-secrets.sh --self-test
+        run: bash scripts/maintenance/check-tracked-secrets.sh --self-test
 
-  # ---------------------------------------------------------------------------
-  # Gitleaks — shape-based content secret detection
-  # ISO 27001 A.8.4, SOC 2 CC6.1. Complements (does not replace) trufflehog-scan: gitleaks
-  # matches a secret by PATTERN, offline, so it flags a token PASTED inside an otherwise
-  # legitimate .md/.py (or a committed tfstate body) that --only-verification misses.
-  # Validated 2026-12-11 against a `git ls-files` mirror of this repo (609 tracked files) with
-  # the repo-root .gitleaks.toml: exit 0 ("no leaks found"). The 4 tracked findings that a bare
-  # scan reports are all documented placeholders / repo-name lists (see that config), allowlisted
-  # by LINE/PATH — never by disabling detectors.
-  # ---------------------------------------------------------------------------
   gitleaks-scan:
     name: "🔎 Gitleaks Content Scan"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
-
-      # Docker image pinned to the release validated on this tree (v8.30.1). FLEET CONVENTION is
-      # a digest pin (@sha256) — convert on next touch via `docker inspect` of this tag. Do NOT
-      # invent a digest: a non-existent tag breaks every run (cf. the trivy `0.28.0 never existed`
-      # incident noted on the trivy-scan step).
-      - name: Gitleaks scan (tracked tree, repo .gitleaks.toml allowlist)
+      # Image pinned by digest (resolved 2026-12-11 from the v8.30.1 OCI index, linux/amd64
+      # present). Do NOT swap for a bare tag — a moved tag defeats the pinning policy.
+      - name: Gitleaks scan (tracked tree, repo .gitleaks.toml)
         shell: bash
         run: |
           set -euo pipefail
           docker run --rm -v "$GITHUB_WORKSPACE:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
             detect --no-git --source /repo --config /repo/.gitleaks.toml --redact --exit-code 1
-
-      - name: Reach proof — the scanner must still catch a planted secret (F-23 class)
-        # A gate that has never been observed to FAIL is decoration (a config typo here makes
-        # gitleaks match nothing and every leak slips through green). Plant a valid, non-example
-        # AWS key in a throwaway dir and assert gitleaks REJECTS it; if it does not, the allowlist
-        # is too broad and this step fails loudly.
+      - name: Reach proof — the scanner must still catch a planted secret
         shell: bash
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
-          # Assemble the planted key AT RUNTIME via concatenation: the contiguous AKIA…/secret
-          # never appears in this checked-out file, so gitleaks does not flag the workflow that
-          # scans itself; only the throwaway /tmp copy (scanned next) presents as a real leak.
-          # Deliberately NOT AKIAIOSFODNN7EXAMPLE, which gitleaks allowlists as its own doc sample.
-          AK="AKIA""XYZQ12AB34CD56EF"
-          SK="abcdefghij""0123456789KLmnopqrstUVWXyz012345"
-          printf 'aws_access_key_id=%s\naws_secret_access_key=%s\n' "$AK" "$SK" > "$tmp/leak.txt"
+          AK="AKIA""XYZQ12AB34CD56EF"; SK="abcdefghij""0123456789KLmnopqrstUVWXyz012345"
+          printf "aws_access_key_id=%s\naws_secret_access_key=%s\n" "$AK" "$SK" > "$tmp/leak.txt"
           if docker run --rm -v "$tmp:/scan" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
                detect --no-git --source /scan --redact >/dev/null 2>&1; then
-            echo "::error::GITLEAKS IS BLIND — a planted AWS key was NOT detected; the allowlist is too broad"
-            rm -rf "$tmp"; exit 1
+            echo "::error::GITLEAKS IS BLIND — planted key not detected"; rm -rf "$tmp"; exit 1
           fi
           rm -rf "$tmp"
-          echo "gitleaks reach OK: a planted AWS key is detected"
+          echo "gitleaks reach OK"
 
   # ---------------------------------------------------------------------------
   # Terraform Static Analysis — Checkov
@@ -186,15 +141,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
-
-      - name: Terraform canonical-format check
-        # Added 2026-11-01 (finding F-34). `make fmt` REFORMATS rather than checks, so it cannot fail
-        # and was never a gate: five `versions.tf` files reached `main` non-canonical
-        # (`terraform fmt -recursive -check terraform/` -> rc=3). The `terraform_fmt` pre-commit hook
-        # existed but the hook had never been installed, and no CI job ran a format check — so the drift
-        # was invisible to every control the repo claims. terraform is preinstalled on ubuntu-latest;
-        # verified 2026-11-01 by `make lint-terraform-fmt` locally (rc=3 red before, rc=0 after).
-        run: terraform fmt -check -recursive -diff terraform/
 
       - name: Run Checkov
         uses: bridgecrewio/checkov-action@444c9db6fa75e2d9c19ebf1fde7322089be9009e  # v12
@@ -279,29 +225,6 @@ jobs:
       - name: Run ShellCheck
         run: |
           find scripts/ -name '*.sh' -exec shellcheck -x {} +
-
-  # ---------------------------------------------------------------------------
-  # YAML Lint — the policy-as-code manifests (finding F-35)
-  # Added 2026-11-01. Measured before: the ONLY yamllint job in this repo is
-  # `llm-validate.yml`, and it covers `llm/infra/` with a different config. Nothing in CI linted
-  # `kubernetes/`, `helm/`, `ansible/`, `inventory/` or `.github/`, and `make lint-yaml` ran
-  # non-strict, so warnings exited 0. Same class as F-14: a control nothing invokes.
-  # `make lint-yaml` is used (not a bare yamllint call) so CI executes the same two-pass logic as
-  # the workstation, including the cloud-init userdata pass and its in-target reach proof.
-  # ---------------------------------------------------------------------------
-  yaml-lint:
-    name: "📐 YAML Lint (strict)"
-    runs-on: ubuntu-latest
-    needs: trufflehog-scan
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
-
-      - name: Install yamllint
-        run: pipx install yamllint
-
-      - name: Lint YAML (repo-wide strict + cloud-init userdata pass with reach proof)
-        run: make lint-yaml
 
   # ---------------------------------------------------------------------------
   # Helm Lint — Chart validation

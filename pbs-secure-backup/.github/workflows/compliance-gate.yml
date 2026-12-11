@@ -120,7 +120,7 @@ jobs:
       #   shell: bash
       #   run: |
       #     set -euo pipefail
-      #     docker run --rm -v "$GITHUB_WORKSPACE:/repo" ghcr.io/trufflesecurity/trufflehog:3.88 \ 
+      #     docker run --rm -v "$GITHUB_WORKSPACE:/repo" ghcr.io/trufflesecurity/trufflehog:3.88 \
       #       filesystem /repo --no-update --fail --only-verified=false || {
       #         echo "::error::TruffleHog reported findings on the tree"; exit 1; }
 
