@@ -1,0 +1,206 @@
+# =============================================================================
+# compliance-gate.yml — merge gate for the PBS secure-backup scaffold
+#
+# TIERED DESIGN (deliberate):
+#   job `structural`  — runs on GitHub-hosted ubuntu-latest. Syntax/format/schema only.
+#                        NO live credentials, NO network to the fleet. Always schedulable.
+#   job `verify`      — runs on a SELF-HOSTED runner that has the management-VLAN path.
+#                        This is the real merge gate: it executes verify_compliance.py
+#                        against live PBS + MinIO and blocks the merge on a non-zero exit.
+#
+# WHY SELF-HOSTED IS NON-NEGOTIABLE FOR `verify`:
+#   pbs01 (10.10.10.30), MinIO (:9000) and PVE (10.60.60.21) live on private VLANs that a
+#   GitHub-hosted runner cannot route to. Running the live probe on ubuntu-latest would
+#   either fail on connect (honest) or — worse, if someone "fixed" it by swallowing errors —
+#   read as a pass that measured nothing (the fleet's "dead branch reads green" class).
+#   Therefore `verify` is pinned to self-hosted and is REQUIRED for merge.
+# =============================================================================
+
+name: compliance-gate
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'pbs-secure-backup/**'
+      - '.github/workflows/compliance-gate.yml'
+  workflow_dispatch: {}   # manual re-run for a compliance attestation snapshot
+
+# Least privilege (ISO 27001 A.8.2): read-only checkout, no write scopes.
+permissions:
+  contents: read
+
+# Cancel superseded runs on the same PR; do NOT cancel an in-flight live verify that may be
+# mid-probe against pbs01 (auth failures can trip fail2ban and ban the runner IP for 24 h).
+concurrency:
+  group: compliance-gate-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # TIER 1 — structural checks, credential-free, always runnable
+  # ---------------------------------------------------------------------------
+  structural:
+    name: Structural gate (fmt + validate)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pbs-secure-backup
+    steps:
+      # FLEET CONVENTION: actions are pinned to full commit SHAs in this org (see the
+      # production infra-validate.yml). Tags are used here for portability; convert to
+      # `actions/checkout@<40-hex-sha>` before treating this as an attestation-grade gate.
+      - uses: actions/checkout@v4
+
+      # -------------------------------------------------------------------------
+      # TIER 0 (fails FIRST): a committed credential must never reach the live
+      # verify job. Two complementary controls:
+      #   (a) deterministic tracked-artifact guard — proves the leak CHANNEL via
+      #       `git ls-files` (TRACKED blobs), not `ls`. A gitignored working-copy
+      #       file is not a committed secret and must not read as a finding; a
+      #       tracked .tfstate/.tfvars/key is a hard stop regardless of content.
+      #   (b) gitleaks shape scan — catches a pasted token/secret by PATTERN,
+      #       offline, including inside a committed tfstate. (NOT trufflehog
+      #       --only-verified: unverifiable from GH-hosted = false negative.)
+      # -------------------------------------------------------------------------
+      - name: Guard — no secret-bearing artifact is git-TRACKED
+        shell: bash
+        run: |
+          # --no-hidden not needed; match committed paths only. .tfvars.example is
+          # deliberately NOT matched (it is a safe template) — note the `$` anchors.
+          if tracked="$(git ls-files | grep -E '\.tfstate(\.|$)|\.tfvars$|\.enc$|\.key$|\.pem$|(^|/)id_rsa$|credentials\.tfrc\.json$' || true)"; [ -n "$tracked" ]; then
+            echo "::error::SECRET-BEARING ARTIFACT IS GIT-TRACKED — untrack it (see .gitignore):"
+            printf '  %s\n' $tracked
+            exit 1
+          fi
+          echo "guard OK: no tracked .tfstate/.tfvars/.key/.pem/.enc artifacts"
+
+      - name: Secret scan — gitleaks (shape-based) + reach proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Pin note: FLEET CONVENTION is a full digest (@sha256). The mutable tag below
+          # is a portability placeholder — convert before treating this as attestation-grade.
+          GX_IMAGE="ghcr.io/gitleaks/gitleaks:v8.18.4"
+          # Scan the whole repo tree (not only this subdir) so a tfstate anywhere is caught.
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" "$GX_IMAGE" \
+            detect --no-git --source /repo \
+            --config /repo/pbs-secure-backup/.gitleaks.toml --redact --exit-code 1
+          # REACH PROOF (F-23 class): a scanner that has never been seen to FAIL cannot be
+          # trusted — an over-broad allowlist turns this into decoration. Seed a fake AWS
+          # key in a throwaway file and assert gitleaks REJECTS it; if it passes, the gate
+          # is dead and the step fails loudly. NOTE: deliberately NOT the canonical
+          # AKIAIOSFODNN7EXAMPLE, which gitleaks allowlists as its own doc sample (using it
+          # here would make the reach proof a false failure).
+          tmp="$(mktemp -d)"
+          # Assemble at RUNTIME via concatenation so the contiguous AKIA…/secret never appears in
+          # this checked-out workflow (which gitleaks scans) — otherwise the gate flags itself.
+          # Only the throwaway /tmp copy presents as a real leak. NOTE: deliberately NOT the
+          # canonical AKIAIOSFODNN7EXAMPLE, which gitleaks allowlists as its own doc sample.
+          AK="AKIA""XYZQ12AB34CD56EF"
+          SK="abcdefghij""0123456789KLmnopqrstUVWXyz012345"
+          printf 'aws_access_key_id=%s\naws_secret_access_key=%s\n' "$AK" "$SK" > "$tmp/leak.txt"
+          if docker run --rm -v "$tmp:/scan" "$GX_IMAGE" detect --no-git --source /scan --redact >/dev/null 2>&1; then
+            echo "::error::GITLEAKS REACH FAILURE — a planted AWS key was NOT detected; the gate is blind"
+            rm -rf "$tmp"; exit 1
+          fi
+          rm -rf "$tmp"
+          echo "gitleaks OK: clean on tree, and reach-proved (a planted key is rejected)"
+
+      # OPTIONAL secondary — TruffleHog. It is provided COMMENTED rather than active on
+      # purpose: gitleaks + the deterministic tracked-artifact guard already give a
+      # high-signal, offline, reproducible gate. TruffleHog's entropy detectors tend to
+      # fire on legitimate scaffold content (fingerprints, base64 blobs, env-var names),
+      # and "a gate that always fails and never blocks is decoration / hides real
+      # regressions" is this fleet's documented anti-pattern. Enable it only after you have
+      # tuned a `--only-verified=false` config + excludes that you have SEEN pass a clean
+      # tree and FAIL a planted secret. Official image is ghcr.io/trufflesecurity/trufflehog.
+      #
+      # - name: Secret scan — TruffleHog (secondary, unverified included)
+      #   shell: bash
+      #   run: |
+      #     set -euo pipefail
+      #     docker run --rm -v "$GITHUB_WORKSPACE:/repo" ghcr.io/trufflesecurity/trufflehog:3.88 \ 
+      #       filesystem /repo --no-update --fail --only-verified=false || {
+      #         echo "::error::TruffleHog reported findings on the tree"; exit 1; }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install pinned Python deps
+        run: pip install --require-virtualenv -r requirements.txt 2>/dev/null || pip install -r requirements.txt
+
+      - name: Python syntax compile (py_compile, no imports executed)
+        run: python -m py_compile scripts/setup_pbs_identities.py scripts/verify_compliance.py
+
+      - name: Shell syntax (bash -n)
+        run: bash -n scripts/setup_minio_s3.sh
+
+      - name: Shellcheck
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          shellcheck -x scripts/setup_minio_s3.sh
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.9.0'
+          terraform_wrapper: false
+
+      - name: Terraform gate (fmt-check + validate) — identical to the workstation
+        # Runs the SAME `make gate` target the operator ran, so the green seen locally is
+        # literally the green CI enforces (no drift between a hand-written step and the
+        # Makefile). `gate` = `terraform fmt -recursive -check -diff terraform/` +
+        # `terraform init -backend=false` + `terraform validate`. The `-backend=false` is
+        # correct ONLY here (pure schema/syntax); never for a plan/drift step.
+        run: make gate
+
+  # ---------------------------------------------------------------------------
+  # TIER 2 — LIVE compliance verification (the actual merge blocker)
+  # ---------------------------------------------------------------------------
+  verify:
+    name: Verify segregation + immutability (live)
+    # Change the label to match your registered runner. A self-hosted runner on the
+    # mgmt VLAN is REQUIRED — ubuntu-latest cannot reach pbs01/MinIO.
+    runs-on: [self-hosted, jol-mgmt]
+    needs: structural          # never spend a live probe on code that won't even compile
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+    environment: pbs-backup-mgmt   # gates secret access to a protected environment
+    defaults:
+      run:
+        working-directory: pbs-secure-backup
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install pinned Python deps
+        run: pip install -r requirements.txt
+
+      # All secrets come from the encrypted environment store, never from the repo or logs.
+      # `set +x` is redundant (Actions masks registered secrets) but harmless and explicit:
+      # never `echo` these values, and never run `terraform show -json` here (state has tokens).
+      - name: Run Phase 5 verifier (non-zero exit == NON-COMPLIANT, blocks merge)
+        env:
+          PBS_ROOT_PASSWORD: ${{ secrets.PBS_ROOT_PASSWORD }}
+          PBS_HOST: 10.10.10.30
+          PBS_STORE: pbs-store
+          S3_ENDPOINT: http://10.10.10.30:9000
+          OFFSITE_BUCKET: pbs-offsite
+          AWS_ACCESS_KEY_ID: ${{ secrets.MINIO_VERIFY_ACCESS_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MINIO_VERIFY_SECRET_KEY }}
+        run: |
+          # Single login — the script authenticates ONCE. Do NOT add retry loops: repeated
+          # failed auth against pbs01 is banned by fail2ban for 24 h and would break the
+          # real backup push path from this runner.
+          python scripts/verify_compliance.py \
+            --pbs-host "$PBS_HOST" \
+            --store "$PBS_STORE" \
+            --s3-endpoint "$S3_ENDPOINT" \
+            --bucket "$OFFSITE_BUCKET"
+        # Exit-code contract of verify_compliance.py:
+        #   0 = COMPLIANT (segregation + immutability confirmed by measurement)
+        #   1 = FAIL      -> merge blocked
+        #   2 = UNVERIFIED (couldn't run probes) -> merge blocked (no green-on-absence)

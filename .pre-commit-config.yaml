@@ -102,6 +102,19 @@ repos:
         files: ^(CHANGELOG\.md|AGENTS\.md|docs/.*\.(md|txt))$
         pass_filenames: false
 
+      # Added 2026-12-11 (issue #215). Fast LOCAL catch mirroring the CI job
+      # `secret-artifact-guard` and `make check-secrets` via the SAME script, so local and
+      # CI cannot drift. --self-test runs a red/green fixture first (F-23: a blinded matcher
+      # must fail the commit). always_run + pass_filenames:false because it inspects the
+      # INDEX (git ls-files), not the changed-file list. Convenience gate; CI is enforcement.
+      - id: tracked-secret-guard
+        name: Tracked-Artifact Secret Guard (tfstate/tfvars/keys)
+        entry: bash scripts/maintenance/check-tracked-secrets.sh --self-test
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [pre-commit]
+
   # --- General ---
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.6.0

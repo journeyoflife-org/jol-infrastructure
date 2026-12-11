@@ -1,0 +1,43 @@
+# =============================================================================
+# .gitleaks.toml — repo-wide secret gate for CI (infra-validate.yml, gitleaks-scan job)
+#
+# WHY THIS FILE EXISTS (measured 2026-12-11, gitleaks 8.30.1 on this tree)
+#   A bare `gitleaks detect --no-git` over the full working directory reported 38 leaks,
+#   but 34 of them are in UNTRACKED paths (`.staging/…`, `terraform/.external_modules/…`)
+#   that DO NOT EXIST in a CI checkout (verified: `git ls-files | grep -c 'staging|
+#   external_modules'` = 0). Only 4 findings are in git-TRACKED files, and all 4 are
+#   documented non-secrets:
+#     - llm/infra/group_vars/all/vault.yml.example  -> `REPLACE_WITH_32_HEX_BYTES` placeholder
+#     - scripts/audit/phase{2,3,5}-*.py             -> a Python list of repo NAMES
+#       (".github","jol-analytics-ai","jol-auth",…) that trips generic-api-key by shape.
+#   This is the fleet's "secret scans hit the guard rules themselves" class (2026-12-07):
+#   compliance tooling QUOTES the patterns it forbids. The allowlist below is therefore
+#   TARGETED (line/placeholder level), never a blanket detector-disable — a real pasted
+#   credential still trips the gate. The gate is kept honest by the CI reach-proof step.
+# =============================================================================
+
+title = "jol-infrastructure secret gate"
+
+# Keep every built-in detector (AWS, GitHub, private keys, generic-api-key, …).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Placeholders, example templates, and pattern-quoting audit tooling"
+# Apply the regexes below to the whole matched LINE (so a repo-name list is recognised as
+# such) rather than only to the captured secret value.
+regexTarget = "line"
+
+paths = [
+  # Ansible/Terraform `.example` templates ship literal placeholders by definition.
+  '''\.example$''',
+  # This config itself quotes secret shapes.
+  '''^\.gitleaks\.toml$''',
+]
+
+regexes = [
+  # Explicit fill-in placeholders (never live values).
+  '''REPLACE_WITH_[A-Z0-9_]+''',
+  # The audit-script repo-name allowlists that read like key/value pairs.
+  '''"jol-analytics-ai",\s*"jol-auth"''',
+]

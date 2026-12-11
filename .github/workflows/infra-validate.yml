@@ -26,6 +26,8 @@ on:
       - ".github/workflows/**"
       - "Makefile"
       - ".pre-commit-config.yaml"
+      # Added 2026-12-11 (issue #215): a change to the secret-gate config re-runs the gate.
+      - ".gitleaks.toml"
   pull_request:
     branches:
       - main
@@ -81,6 +83,52 @@ jobs:
         uses: trufflesecurity/trufflehog@288a8a8643a2c5a36b81d231c550dccfa0beeb64  # main
         with:
           extra_args: --only-verified
+
+  # ---------------------------------------------------------------------------
+  # Tracked-artifact secret guard + Gitleaks — added 2026-12-11 (issue #215).
+  # Blocks any GIT-TRACKED .tfstate/.tfvars/key deterministically (network-free) and adds a
+  # shape-based gitleaks scan. Complements trufflehog-scan (--only-verified cannot confirm a
+  # committed credential from a hosted runner -> false green). Validated 2026-12-11: a
+  # git-ls-files mirror of 609 tracked files -> gitleaks exit 0, planted key -> exit 1.
+  # NO `needs:` so a secret failure cannot be masked by an earlier job.
+  # ---------------------------------------------------------------------------
+  secret-artifact-guard:
+    name: "🧱 Tracked-Artifact Secret Guard"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Fail if any secret-bearing artifact is git-tracked
+        shell: bash
+        run: bash scripts/maintenance/check-tracked-secrets.sh --self-test
+
+  gitleaks-scan:
+    name: "🔎 Gitleaks Content Scan"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      # Image pinned to the release validated locally (v8.30.1); convert to @sha256 digest on
+      # next touch. Do NOT invent a digest — a bad tag breaks every run (trivy 0.28.0 lesson).
+      - name: Gitleaks scan (tracked tree, repo .gitleaks.toml)
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 \
+            detect --no-git --source /repo --config /repo/.gitleaks.toml --redact --exit-code 1
+      - name: Reach proof — the scanner must still catch a planted secret (F-23)
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          AK="AKIA""XYZQ12AB34CD56EF"; SK="abcdefghij""0123456789KLmnopqrstUVWXyz012345"
+          printf "aws_access_key_id=%s\naws_secret_access_key=%s\n" "$AK" "$SK" > "$tmp/leak.txt"
+          if docker run --rm -v "$tmp:/scan" ghcr.io/gitleaks/gitleaks:v8.30.1 \
+               detect --no-git --source /scan --redact >/dev/null 2>&1; then
+            echo "::error::GITLEAKS IS BLIND — planted key not detected"; rm -rf "$tmp"; exit 1
+          fi
+          rm -rf "$tmp"
+          echo "gitleaks reach OK"
 
   # ---------------------------------------------------------------------------
   # Terraform Static Analysis — Checkov
