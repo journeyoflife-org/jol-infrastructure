@@ -1,0 +1,5 @@
+# Pinned to the minor lines the fleet validates against (supply-chain control, ISO A.8.19).
+# Install into an isolated venv — see README §Prerequisites.
+requests>=2.31,<3.0
+boto3>=1.34,<2.0
+urllib3>=2.0,<3.0
