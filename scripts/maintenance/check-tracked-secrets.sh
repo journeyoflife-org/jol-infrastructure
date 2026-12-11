@@ -101,6 +101,10 @@ fi
 matches="$(printf '%s\n' "$listing" | scan_list)"
 if [[ -n "$matches" ]]; then
   echo "ERROR: SECRET-BEARING ARTIFACT(S) ARE GIT-TRACKED:" >&2
+  # Intentional word-splitting: $matches holds one path per line; we want each printed
+  # separately. Paths here are git ls-files output (no spaces expected); disable the lint
+  # for this line only rather than change semantics.
+  # shellcheck disable=SC2086
   printf '  %s\n' $matches >&2
   echo "Remediation: 'git rm --cached <file>' and confirm it is covered by .gitignore." >&2
   echo "If a file is a legitimately-public certificate, list it in a --allow file (auditable)." >&2
