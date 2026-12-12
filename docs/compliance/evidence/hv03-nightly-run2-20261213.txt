@@ -1,0 +1,33 @@
+hv03 nightly backup — scheduled-run proof (run-2 and beyond)
+============================================================
+Captured: 2026-12-13, READ-ONLY, from the pbs01 datastore (10.10.10.30).
+Source of truth: /backup-pool/pbs-store/ns/jolarca-hv03/vm/<id>/ (path derived via
+`proxmox-backup-manager datastore list` -> pbs-store = /backup-pool/pbs-store; NOT
+hardcoded — a wrong datastore path yields a false-negative "deleted" reading).
+Job: `jolarca-hv03-nightly`, schedule 02:30 (host local EEST = 00:30Z), mode snapshot.
+
+Purpose: satisfy #210 / #213 precondition "two CONSECUTIVE scheduled OK runs = automated".
+Prior state (2026-12-09 landing) recorded run-1 OK 2026-12-09T00:30:05Z with run-2 PENDING
+2026-12-10T00:30Z. This capture confirms runs-2..N landed.
+
+vm/210 snapshot groups (newest first):
+  2026-12-12T00:30:06Z   <- scheduled OK (run-4)
+  2026-12-11T00:30:03Z   <- scheduled OK (run-3)
+  2026-12-10T00:30:08Z   <- scheduled OK (run-2)  <-- the owed second consecutive run
+  2026-12-09T00:30:05Z   <- scheduled OK (run-1)
+  2026-12-08T21:30:11Z   <- first manual/initial green backup (restore-drill source)
+
+Coverage of the whole marketplace estate (no born-unprotected guest):
+  vm/210 5 snaps  vm/211 3  vm/212 3  vm/213 3  vm/214 3  vm/215 3  vm/216 3  vm/217 3
+  (211-217 provisioned 2026-12-09T21:3xZ; first nightly 2026-12-10 -> 3 scheduled runs each,
+   latest all 2026-12-12T00:30:0xZ.)
+
+Completeness proof (newest 210 group dir listing):
+  drive-scsi0.img.fidx  index.json.blob  qemu-server.conf.blob  client.log.blob  (owner dir)
+  -> a complete PBS snapshot group (all four required objects present).
+
+VERDICT: >=4 consecutive scheduled OK runs for vm/210 and 3 for vm/211-217, all on schedule.
+The nightly job is AUTOMATED and PROVEN serving for the entire jolarca-hv03 namespace.
+Secret scan: no key material; only backup filenames, sizes, timestamps (identifiers, not secrets).
+NOTE: PBS `verify` job state was NOT separately confirmed here (read-only snapshot presence +
+completeness blobs only); "verified" is not claimed, only "scheduled vzdump OK".
