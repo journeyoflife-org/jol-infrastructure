@@ -1,0 +1,263 @@
+================================================================================
+JolArca pve-prod-hv03 — POSITIVE paper-key serving-proof (archive-key escrow)
+================================================================================
+Executed (on host) : pve-prod-hv03 (10.60.60.22), 2026-12-08T23:29:03Z -> 23:31:30Z
+Operator           : @JourneyOfLife (sole custodian) — transcribed ONLY the 44-char
+                     base64 `data` field from the sealed paper escrow; all other
+                     PBS archive-key JSON fields came from the preserved live copy.
+Recorded by        : Qoder session (record-landing) — values never transited chat.
+Change control     : §0.3 — issues #184 (Gate-D custody) + #210 (hv03 protection);
+                     CHANGELOG row 2026-12-08T23:31:00Z; docs/servers/pve-prod-hv03.md.
+
+PURPOSE
+  Prove the paper escrow can rebuild a WORKING key that decrypts a real PBS
+  archive — the serving-proof the 38 permanently-undecryptable ns/jol-hv01 +
+  ns/jol-llm snapshots never had. Proof-of-secret, not proof-of-whole-blob.
+
+SECRET HYGIENE
+  This trace contains NO key material: no 44-char base64 `data` value, no .enc
+  dump, no PEM block. Only SHA256 digests and the archive fingerprint
+  (7f:90:2c:ed:6e:cb:42:8a), which are identifiers, not secrets. Host artefacts
+  (pbs-paper.enc / pbs-orig.bak / build-paper.py) were shredded post-drill with
+  absence verified; the live key was re-armed byte-identical (f404ace6...).
+
+RESULT: PAPER_GATE_PASS
+  restore image complete (bytes=3758096384, duration=7.42s, speed=483.11MB/s)
+  AGENT_UP +80s; hostname market01-lt; machine-id 13927ca8...; FS_OK;
+  destroy --purge -> CONF_ABSENT_OK, zfs_vm499_count=0; rearm_matches_orig=YES.
+
+CAVEAT (unchanged, honest)
+  shred/rm on a live COW rpool cannot guarantee block-level erasure — same
+  limitation as the 2026-12-08 master-key shred. Mitigant: secured chassis +
+  vmdata holds only ciphertext off-host; the paper escrow is the recovery path.
+
+---- raw drill trace (.staging/paper-drill.out, byte-exact) --------------------
+=== pre-state
+Tue Dec  8 11:29:03 PM UTC 2026
+/etc/pve/priv/storage/jolarca-pbs01.enc size=256 owner=root:www-data perm=600
+/root/pbs-orig.bak size=256 owner=root:www-data perm=600
+/root/pbs-paper.enc size=264 owner=root:root perm=600
+live_sha_pre=f404ace6bee011c2551d3fdc301294bc13b51259290fe2c5a36e97ea2f646dd5
+orig_sha=f404ace6bee011c2551d3fdc301294bc13b51259290fe2c5a36e97ea2f646dd5
+backup_faithful=YES
+=== ensure scratch 499 absent
+ls: cannot access '/etc/pve/qemu-server/499.conf': No such file or directory
+no 499 conf OK
+=== SWAP: install paper key as live .enc
+swap_rc=0
+/etc/pve/priv/storage/jolarca-pbs01.enc size=264 owner=root:www-data perm=600
+live_sha_paper=bc2d8199e877171895ada69fdd52382a94fc3553e4ebb5e4265143acba30606c
+paper_sha=bc2d8199e877171895ada69fdd52382a94fc3553e4ebb5e4265143acba30606c
+=== RESTORE jolarca-pbs01:backup/vm/210/2026-12-08T21:30:11Z -> 499 (storage vmdata, --unique)
+Using encryption key from file descriptor..
+Fingerprint: 7f:90:2c:ed:6e:cb:42:8a
+Using encryption key from file descriptor..
+Fingerprint: 7f:90:2c:ed:6e:cb:42:8a
+Using encryption key from file descriptor..
+Fingerprint: 7f:90:2c:ed:6e:cb:42:8a
+Warning: volblocksize (8192) is less than the default minimum block size (16384).
+To reduce wasted space a volblocksize of 16384 is recommended.
+new volume ID is 'vmdata:vm-499-cloudinit'
+Warning: volblocksize (8192) is less than the default minimum block size (16384).
+To reduce wasted space a volblocksize of 16384 is recommended.
+new volume ID is 'vmdata:vm-499-disk-0'
+restore proxmox backup image: /usr/bin/pbs-restore --repository backup-jolarca@pbs!hv03-push@10.10.10.30:pbs-store --ns jolarca-hv03 vm/210/2026-12-08T21:30:11Z drive-scsi0.img.fidx /dev/zvol/vmdata/vm/vm-499-disk-0 --verbose --format raw --keyfile /etc/pve/priv/storage/jolarca-pbs01.enc --skip-zero --no-cache
+connecting to repository 'backup-jolarca@pbs!hv03-push@10.10.10.30:pbs-store'
+using up to 4 threads
+open block backend for target '/dev/zvol/vmdata/vm/vm-499-disk-0'
+skip host page cache for restore of '/dev/zvol/vmdata/vm/vm-499-disk-0'
+starting to restore snapshot 'vm/210/2026-12-08T21:30:11Z'
+download and verify backup index
+fetching up to 16 chunks in parallel
+progress 1% (read 37748736 bytes, zeroes = 100% (37748736 bytes), duration 0 sec)
+progress 2% (read 75497472 bytes, zeroes = 100% (75497472 bytes), duration 0 sec)
+progress 3% (read 113246208 bytes, zeroes = 100% (113246208 bytes), duration 0 sec)
+progress 4% (read 150994944 bytes, zeroes = 100% (150994944 bytes), duration 0 sec)
+progress 5% (read 188743680 bytes, zeroes = 100% (188743680 bytes), duration 0 sec)
+progress 6% (read 226492416 bytes, zeroes = 96% (218103808 bytes), duration 0 sec)
+progress 7% (read 264241152 bytes, zeroes = 82% (218103808 bytes), duration 0 sec)
+progress 8% (read 301989888 bytes, zeroes = 75% (226492416 bytes), duration 0 sec)
+progress 9% (read 339738624 bytes, zeroes = 77% (264241152 bytes), duration 0 sec)
+progress 10% (read 377487360 bytes, zeroes = 80% (301989888 bytes), duration 0 sec)
+progress 11% (read 415236096 bytes, zeroes = 81% (339738624 bytes), duration 0 sec)
+progress 12% (read 452984832 bytes, zeroes = 83% (377487360 bytes), duration 0 sec)
+progress 13% (read 490733568 bytes, zeroes = 83% (411041792 bytes), duration 0 sec)
+progress 14% (read 528482304 bytes, zeroes = 84% (448790528 bytes), duration 0 sec)
+progress 15% (read 566231040 bytes, zeroes = 85% (486539264 bytes), duration 0 sec)
+progress 16% (read 603979776 bytes, zeroes = 86% (524288000 bytes), duration 0 sec)
+progress 17% (read 641728512 bytes, zeroes = 87% (562036736 bytes), duration 0 sec)
+progress 18% (read 679477248 bytes, zeroes = 88% (599785472 bytes), duration 0 sec)
+progress 19% (read 717225984 bytes, zeroes = 88% (637534208 bytes), duration 0 sec)
+progress 20% (read 754974720 bytes, zeroes = 88% (671088640 bytes), duration 0 sec)
+progress 21% (read 792723456 bytes, zeroes = 89% (708837376 bytes), duration 0 sec)
+progress 22% (read 830472192 bytes, zeroes = 89% (746586112 bytes), duration 0 sec)
+progress 23% (read 868220928 bytes, zeroes = 90% (784334848 bytes), duration 0 sec)
+progress 24% (read 905969664 bytes, zeroes = 90% (822083584 bytes), duration 0 sec)
+progress 25% (read 939524096 bytes, zeroes = 91% (855638016 bytes), duration 0 sec)
+progress 26% (read 977272832 bytes, zeroes = 91% (893386752 bytes), duration 0 sec)
+progress 27% (read 1015021568 bytes, zeroes = 90% (922746880 bytes), duration 0 sec)
+progress 28% (read 1052770304 bytes, zeroes = 88% (926941184 bytes), duration 0 sec)
+progress 29% (read 1090519040 bytes, zeroes = 86% (939524096 bytes), duration 0 sec)
+progress 30% (read 1128267776 bytes, zeroes = 85% (960495616 bytes), duration 0 sec)
+progress 31% (read 1166016512 bytes, zeroes = 82% (964689920 bytes), duration 0 sec)
+progress 32% (read 1203765248 bytes, zeroes = 80% (964689920 bytes), duration 0 sec)
+progress 33% (read 1241513984 bytes, zeroes = 77% (964689920 bytes), duration 0 sec)
+progress 34% (read 1279262720 bytes, zeroes = 75% (964689920 bytes), duration 0 sec)
+progress 35% (read 1317011456 bytes, zeroes = 73% (964689920 bytes), duration 0 sec)
+progress 36% (read 1354760192 bytes, zeroes = 71% (964689920 bytes), duration 1 sec)
+progress 37% (read 1392508928 bytes, zeroes = 69% (964689920 bytes), duration 1 sec)
+progress 38% (read 1430257664 bytes, zeroes = 67% (964689920 bytes), duration 1 sec)
+progress 39% (read 1468006400 bytes, zeroes = 65% (964689920 bytes), duration 1 sec)
+progress 40% (read 1505755136 bytes, zeroes = 64% (964689920 bytes), duration 1 sec)
+progress 41% (read 1543503872 bytes, zeroes = 62% (964689920 bytes), duration 1 sec)
+progress 42% (read 1581252608 bytes, zeroes = 61% (964689920 bytes), duration 1 sec)
+progress 43% (read 1619001344 bytes, zeroes = 59% (964689920 bytes), duration 1 sec)
+progress 44% (read 1656750080 bytes, zeroes = 58% (964689920 bytes), duration 2 sec)
+progress 45% (read 1694498816 bytes, zeroes = 56% (964689920 bytes), duration 2 sec)
+progress 46% (read 1732247552 bytes, zeroes = 55% (964689920 bytes), duration 2 sec)
+progress 47% (read 1769996288 bytes, zeroes = 54% (964689920 bytes), duration 2 sec)
+progress 48% (read 1807745024 bytes, zeroes = 53% (964689920 bytes), duration 2 sec)
+progress 49% (read 1845493760 bytes, zeroes = 52% (964689920 bytes), duration 2 sec)
+progress 50% (read 1879048192 bytes, zeroes = 51% (964689920 bytes), duration 2 sec)
+progress 51% (read 1916796928 bytes, zeroes = 50% (964689920 bytes), duration 2 sec)
+progress 52% (read 1954545664 bytes, zeroes = 49% (964689920 bytes), duration 2 sec)
+progress 53% (read 1992294400 bytes, zeroes = 48% (964689920 bytes), duration 2 sec)
+progress 54% (read 2030043136 bytes, zeroes = 47% (964689920 bytes), duration 3 sec)
+progress 55% (read 2067791872 bytes, zeroes = 46% (964689920 bytes), duration 3 sec)
+progress 56% (read 2105540608 bytes, zeroes = 45% (964689920 bytes), duration 3 sec)
+progress 57% (read 2143289344 bytes, zeroes = 45% (964689920 bytes), duration 3 sec)
+progress 58% (read 2181038080 bytes, zeroes = 44% (964689920 bytes), duration 3 sec)
+progress 59% (read 2218786816 bytes, zeroes = 43% (964689920 bytes), duration 3 sec)
+progress 60% (read 2256535552 bytes, zeroes = 42% (964689920 bytes), duration 3 sec)
+progress 61% (read 2294284288 bytes, zeroes = 42% (964689920 bytes), duration 3 sec)
+progress 62% (read 2332033024 bytes, zeroes = 41% (964689920 bytes), duration 3 sec)
+progress 63% (read 2369781760 bytes, zeroes = 40% (964689920 bytes), duration 4 sec)
+progress 64% (read 2407530496 bytes, zeroes = 40% (964689920 bytes), duration 4 sec)
+progress 65% (read 2445279232 bytes, zeroes = 39% (968884224 bytes), duration 4 sec)
+progress 66% (read 2483027968 bytes, zeroes = 39% (968884224 bytes), duration 4 sec)
+progress 67% (read 2520776704 bytes, zeroes = 38% (968884224 bytes), duration 4 sec)
+progress 68% (read 2558525440 bytes, zeroes = 37% (968884224 bytes), duration 4 sec)
+progress 69% (read 2596274176 bytes, zeroes = 37% (977272832 bytes), duration 4 sec)
+progress 70% (read 2634022912 bytes, zeroes = 37% (977272832 bytes), duration 4 sec)
+progress 71% (read 2671771648 bytes, zeroes = 36% (977272832 bytes), duration 4 sec)
+progress 72% (read 2709520384 bytes, zeroes = 36% (977272832 bytes), duration 4 sec)
+progress 73% (read 2747269120 bytes, zeroes = 35% (977272832 bytes), duration 4 sec)
+progress 74% (read 2785017856 bytes, zeroes = 35% (977272832 bytes), duration 5 sec)
+progress 75% (read 2818572288 bytes, zeroes = 34% (977272832 bytes), duration 5 sec)
+progress 76% (read 2856321024 bytes, zeroes = 34% (977272832 bytes), duration 5 sec)
+progress 77% (read 2894069760 bytes, zeroes = 33% (977272832 bytes), duration 5 sec)
+progress 78% (read 2931818496 bytes, zeroes = 33% (977272832 bytes), duration 5 sec)
+progress 79% (read 2969567232 bytes, zeroes = 32% (977272832 bytes), duration 5 sec)
+progress 80% (read 3007315968 bytes, zeroes = 32% (977272832 bytes), duration 5 sec)
+progress 81% (read 3045064704 bytes, zeroes = 32% (977272832 bytes), duration 5 sec)
+progress 82% (read 3082813440 bytes, zeroes = 31% (977272832 bytes), duration 5 sec)
+progress 83% (read 3120562176 bytes, zeroes = 31% (977272832 bytes), duration 5 sec)
+progress 84% (read 3158310912 bytes, zeroes = 30% (977272832 bytes), duration 5 sec)
+progress 85% (read 3196059648 bytes, zeroes = 31% (1010827264 bytes), duration 5 sec)
+progress 86% (read 3233808384 bytes, zeroes = 32% (1048576000 bytes), duration 5 sec)
+progress 87% (read 3271557120 bytes, zeroes = 33% (1086324736 bytes), duration 5 sec)
+progress 88% (read 3309305856 bytes, zeroes = 33% (1107296256 bytes), duration 6 sec)
+progress 89% (read 3347054592 bytes, zeroes = 33% (1111490560 bytes), duration 6 sec)
+progress 90% (read 3384803328 bytes, zeroes = 32% (1115684864 bytes), duration 6 sec)
+progress 91% (read 3422552064 bytes, zeroes = 32% (1115684864 bytes), duration 6 sec)
+progress 92% (read 3460300800 bytes, zeroes = 32% (1115684864 bytes), duration 6 sec)
+progress 93% (read 3498049536 bytes, zeroes = 31% (1115684864 bytes), duration 6 sec)
+progress 94% (read 3535798272 bytes, zeroes = 31% (1115684864 bytes), duration 6 sec)
+progress 95% (read 3573547008 bytes, zeroes = 31% (1115684864 bytes), duration 6 sec)
+progress 96% (read 3611295744 bytes, zeroes = 30% (1115684864 bytes), duration 6 sec)
+progress 97% (read 3649044480 bytes, zeroes = 30% (1115684864 bytes), duration 7 sec)
+progress 98% (read 3686793216 bytes, zeroes = 30% (1115684864 bytes), duration 7 sec)
+progress 99% (read 3724541952 bytes, zeroes = 29% (1115684864 bytes), duration 7 sec)
+progress 100% (read 3758096384 bytes, zeroes = 29% (1115684864 bytes), duration 7 sec)
+restore image complete (bytes=3758096384, duration=7.42s, speed=483.11MB/s)
+rescan volumes...
+guest identity: new uid j7brzyyxi6pu67yzcm33
+restore_rc=0
+=== delete net0 BEFORE boot (avoid squatting live 10.50.50.10)
+update VM 499: -delete net0
+delnet_rc=0
+=== start 499
+generating cloud-init ISO
+start_rc=0
+=== wait for agent (up to 150s)
+AGENT_UP at +80s
+agent_up=1
+=== identity + FS proofs (only if agent up)
+-- hostname:
+{
+   "exitcode" : 0,
+   "exited" : 1,
+   "out-data" : "market01-lt\n"
+}
+hostname_rc=0
+-- machine-id:
+{
+   "exitcode" : 0,
+   "exited" : 1,
+   "out-data" : "13927ca8add8410bb8a87657bb673ee8\n"
+}
+machineid_rc=0
+-- fs probe:
+{
+   "exitcode" : 0,
+   "exited" : 1,
+   "out-data" : "FS_OK\nbin\nbin.usr-is-merged\nboot\ndev\netc\n/dev/sda1       2.4G  1.9G  457M  81% /\n"
+}
+fs_rc=0
+=== stop + destroy --purge
+stop_rc=0
+purging VM 499 from related configurations..
+destroy_rc=0
+=== residue oracle
+ls: cannot access '/etc/pve/qemu-server/499.conf': No such file or directory
+CONF_ABSENT_OK
+zfs_vm499_count=0
+=== RE-ARM original live key (unconditional)
+rearm_rc=0
+/etc/pve/priv/storage/jolarca-pbs01.enc size=256 owner=root:www-data perm=600
+live_sha_post=f404ace6bee011c2551d3fdc301294bc13b51259290fe2c5a36e97ea2f646dd5
+rearm_matches_orig=YES
+=== done
+Tue Dec  8 11:31:30 PM UTC 2026
+
+---- pre-flight read-back (.staging/paper-verify3.out, metadata-only, NO secret) ----
+NOTE: captured 2026-12-08T23:26:04Z, before the swap/restore. The vzdump-task
+sub-query threw a JSONDecodeError (probe artifact) so its `next-run: None` line
+is NOT authoritative for job arming — verify next-run separately via
+`pvesh get /cluster/backup/jolarca-hv03-nightly`. The paper-file checks below
+are the meaningful part: data_field_vs_orig MATCH + fp_prefix 7f:90:2c:ed.
+== date
+Tue Dec  8 11:26:04 PM UTC 2026
+== nightly job
+vmid: 210 enabled: 1 schedule: 02:30
+next-run: None
+== vzdump tasks (newest first)
+Traceback (most recent call last):
+  File "<string>", line 3, in <module>
+    for t in json.load(sys.stdin):
+             ~~~~~~~~~^^^^^^^^^^^
+  File "/usr/lib/python3.13/json/__init__.py", line 293, in load
+    return loads(fp.read(),
+        cls=cls, object_hook=object_hook,
+        parse_float=parse_float, parse_int=parse_int,
+        parse_constant=parse_constant, object_pairs_hook=object_pairs_hook, **kw)
+  File "/usr/lib/python3.13/json/__init__.py", line 346, in loads
+    return _default_decoder.decode(s)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/usr/lib/python3.13/json/decoder.py", line 345, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.13/json/decoder.py", line 363, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+== backup groups for vm/210 (count entries matching 2*)
+== paper file state
+/root/pbs-orig.bak size=256 perm=600 mtime=2026-12-08 21:47:00.000000000 +0200
+/root/pbs-paper.enc size=264 perm=600 mtime=2026-12-09 01:23:47.872864688 +0200
+/etc/pve/priv/storage/jolarca-pbs01.enc size=256 perm=600 mtime=2026-12-08 21:47:00.000000000 +0200
+== paper file JSON validity (metadata only, no data value)
+fields: ['created', 'data', 'fingerprint', 'kdf', 'modified']
+data_len: 44 b64_valid: True
+fp_prefix: 7f:90:2c:ed
+metadata_fields_vs_orig: MATCH
+data_field_vs_orig: MATCH
