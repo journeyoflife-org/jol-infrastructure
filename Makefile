@@ -58,11 +58,21 @@ lint-changelog:  ## Check CHANGELOG.md rows are valid table rows (issue #134)
 
 .PHONY: test-gates
 test-gates:  ## Run the watchdog/helper gate fixtures (scripts/maintenance/tests/)
-	@echo "$(GREEN)Running gate fixtures...$(NC)"
-	@for t in scripts/maintenance/tests/test-*.sh; do \
-		echo "  → $$t" ; \
-		bash "$$t" || exit 1 ; \
-	done
+# Fixed 2026-12-12 (audit sweep). The old recipe used `bash "$t" || exit 1`, which
+# stopped at the FIRST failing fixture alphabetically. test-home-migration-e2e.sh (a
+# workstation home-cutover simulation reading stale /tmp state) sorts early, so a purely
+# environmental failure there silently masked every later hv0x/pbs01 fixture - an
+# unmeasured quantity presented as a green suite (repo F-5 class). Now every fixture runs,
+# failures are collected, and the target exits non-zero if ANY failed.
+	@echo "$(GREEN)Running gate fixtures (independently, no fail-fast masking)...$(NC)"
+	@fail=0; ran=0; failed=""; \
+	for t in scripts/maintenance/tests/test-*.sh; do \
+		ran=$$((ran+1)) ; \
+		echo "  -> $$t" ; \
+		if bash "$$t"; then : ; else fail=1 ; failed="$$failed $$t" ; fi ; \
+	done ; \
+	echo "--- gate summary: ran=$$ran fixture(s); failures:$${failed:- none} ---" ; \
+	if [ "$$fail" -ne 0 ]; then echo "GATE FAILURE(S) above - not a pass"; exit 1; fi
 
 .PHONY: opa-test
 opa-test:  ## Run OPA policy tests
