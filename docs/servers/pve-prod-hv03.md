@@ -336,9 +336,11 @@ enterprise file by grepping the mirror hostname (the Ceph source hides). Gate:
    ✅ **positive paper-key serving-proof PASSED** (§Backup) — VM 210 + namespace
    `jolarca-hv03` are **PROTECTED**. Scheduled-nightly: **run 1 OK `2026-12-09T00:30:05Z`**
    (evidence `docs/compliance/evidence/run1-nightly-scheduled-20261209T141500Z-hv03.txt`);
-   **run 2 PENDING `2026-12-10T00:30Z`** — capture via
-   `docs/compliance/evidence/hv03-nightly-run2-TEMPLATE.txt`; two consecutive scheduled OK
-   runs = "automated". DO NOT mark automated until run-2 is proven. <!-- run2-ts: ____ -->
+   ✅ **run 2+ PROVEN 2026-12-13** (read-only, pbs01 datastore `/backup-pool/pbs-store`): complete
+   scheduled snapshot groups for vm/210 on `2026-12-10T00:30:08Z`, `2026-12-11T00:30:03Z`,
+   `2026-12-12T00:30:06Z` (≥2 consecutive) and vm/211–217 each 3 consecutive -> nightly job =
+   **AUTOMATED**, whole `jolarca-hv03` namespace protected. Evidence
+   `docs/compliance/evidence/hv03-nightly-run2-20261213.txt`. <!-- run2-ts: proven 2026-12-13 -->
 8. ~~**VMID ratification**~~ — ✅ **RATIFIED 2026-12-08T22:25Z** (issue #191 closed with
    three-node census: prox01 205/207, hv02 300/9000, hv03 empty — no collision).
    First-use recording rule unchanged (Change History row per allocation).
