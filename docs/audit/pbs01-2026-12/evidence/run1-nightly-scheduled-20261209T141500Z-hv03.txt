@@ -1,0 +1,10 @@
+=== host clock now ===
+2026-12-09T14:14:22Z
+=== newest vzdump tasks (now that 00:30Z has passed) ===
+2026-12-09T00:30:05Z OK  210
+2026-12-08T21:30:11Z OK  210
+2026-12-08T21:27:07Z job errors  210
+2026-12-08T21:25:43Z job errors  210
+2026-12-08T21:21:56Z job errors  210
+=== job next-run now (should be ~next day 00:30) ===
+jolarca-hv03-nightly next-run 2026-12-10T00:30:00Z

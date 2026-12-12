@@ -1,0 +1,42 @@
+Error: parameter verification failed:
+- 'path': missing argument
+- 'role': missing argument
+Usage: proxmox-backup-manager acl update <path> <role> [OPTIONS]
+
+ <path>     <string>
+             Access control path.
+
+ <role>     <role>
+             Enum representing roles via their [PRIVILEGES] combination.
+
+             Since privileges are implemented as bitflags, each unique
+             combination of privileges maps to a single, unique `u64` value that
+             is used in this enum definition.
+
+Optional parameters:
+
+ --auth-id  <string>
+             Authentication ID
+ --delete   <boolean>
+             Remove permissions (instead of adding it).
+ --digest   <string>
+             Prevent changes if current configuration file has different SHA256
+             digest. This can be used to prevent concurrent modifications.
+ --group    <string>
+             Group ID
+ --propagate <boolean>   (default=true)
+             Allow to propagate (inherit) permissions.
+---- llm current whole-store grants ----
+2:acl:1:/datastore/pbs-store:jol-llm-backup@pbs,jol-llm-backup@pbs!llm-token:DatastorePowerUser
+---- permissions as llm sees now (read-only) ----
+Privileges with (*) have the propagate flag set
+
+Path: /datastore/pbs-store
+- Datastore.Backup (*)
+- Datastore.Prune (*)
+Path: /datastore/pbs-store/jol-hv01
+- Datastore.Backup (*)
+- Datastore.Prune (*)
+Path: /datastore/pbs-store/jolarca-hv03
+- Datastore.Backup (*)
+- Datastore.Prune (*)

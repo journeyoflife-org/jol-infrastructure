@@ -1,0 +1,5 @@
+########## RUNS ON: pbs01 via ssh — 06 DRY ##########
+[pbs01] target=pbs01.jol.lan  DRY_RUN=1  APPLY=0  finding=N-2
+[pbs01] ABORT: no cached proxmox-backup-client login. Run interactively first:
+           proxmox-backup-client login --repository root@pam@localhost:pbs-store    (password via prompt, never argv)
+rc06_dry=1

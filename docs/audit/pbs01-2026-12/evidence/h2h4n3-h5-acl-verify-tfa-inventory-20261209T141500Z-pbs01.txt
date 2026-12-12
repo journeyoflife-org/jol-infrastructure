@@ -1,0 +1,18 @@
+=== H-5/N-4: does ns/jol-hv01 actually hold snapshots? (retired church host) ===
+100
+101
+102
+dir-count:
+27
+--- newest jol-hv01 snapshot age (group dirs) ---
+/backup-pool/pbs-store/ns/jol-hv01/vm/102/2026-11-04T00:00:12Z/
+=== H-2: has the verify job EVER executed? ===
+(empty above = never ran)
+=== H-4: TFA truth (empty = no MFA) ===
+-- root@pam:
+-- backup-jolarca@pbs:
+=== N-3/SEGREGATION: full ACL list (marketplace identity touching church ns?) ===
+1:acl:1:/datastore/pbs-store:backup-jolarca@pbs,backup-jolarca@pbs!hv03-push,pve-backup@pbs:DatastoreAudit
+4:acl:1:/datastore/pbs-store/jol-hv01:pve-backup@pbs,pve-backup@pbs!pve-token:DatastorePowerUser
+5:acl:1:/datastore/pbs-store/jolarca-hv03:backup-jolarca@pbs:DatastoreBackup
+6:acl:1:/datastore/pbs-store/jolarca-hv03:backup-jolarca@pbs,backup-jolarca@pbs!hv03-push:DatastorePowerUser

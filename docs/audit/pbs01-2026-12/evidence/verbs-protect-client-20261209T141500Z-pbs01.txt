@@ -1,0 +1,105 @@
+=== proxmox-backup-manager verify (standalone) help ===
+Error: parameter verification failed - 'store': missing argument
+Usage: proxmox-backup-manager verify <store> [OPTIONS]
+
+ <store>    <string>
+             Datastore name.
+
+Optional parameters:
+
+ --ignore-verified <boolean>   (default=true)
+             Do not verify backups that are already verified if their
+             verification is not outdated.
+ --outdated-after <integer> (0 - N)
+             Days after that a verification becomes outdated. (0 is deprecated)'
+ --output-format text|json|json-pretty
+             Output format.
+ --read-threads <integer> (1 - 32)   (default=1)
+             The number of threads to use for reading chunks in verify job.
+ --verify-threads <integer> (1 - 32)   (default=4)
+             The number of threads to use for verifying chunks in verify job.
+=== proxmox-backup-client subcommands ===
+Error: no command specified.
+Possible commands: backup, benchmark, catalog, change-owner, garbage-collect, group, help, key, list, login, logout, map, mount, namespace, prune, restore, server-identity, snapshot, status, task, unmap, version
+
+Usage:
+
+proxmox-backup-client backup {<backupspec>} [OPTIONS]
+proxmox-backup-client benchmark [OPTIONS]
+proxmox-backup-client catalog dump <snapshot> [OPTIONS]
+proxmox-backup-client catalog shell <snapshot> <archive-name> [OPTIONS]
+proxmox-backup-client change-owner <group> <new-owner> [OPTIONS]
+proxmox-backup-client garbage-collect [OPTIONS]
+proxmox-backup-client group forget <group> [OPTIONS]
+proxmox-backup-client group move <group> --target-ns <string> [OPTIONS]
+proxmox-backup-client help [{<command>}] [OPTIONS]
+proxmox-backup-client key change-passphrase [<path>] [OPTIONS]
+proxmox-backup-client key create [<path>] [OPTIONS]
+proxmox-backup-client key create-master-key
+proxmox-backup-client key import-master-pubkey <path>
+proxmox-backup-client key import-with-master-key [<path>] --encrypted-keyfile <string> --master-keyfile <string> [OPTIONS]
+proxmox-backup-client key paperkey [<path>] [OPTIONS]
+proxmox-backup-client key show [<path>] [OPTIONS]
+proxmox-backup-client key show-master-pubkey [<path>] [OPTIONS]
+proxmox-backup-client list [OPTIONS]
+proxmox-backup-client login [OPTIONS]
+proxmox-backup-client logout [OPTIONS]
+proxmox-backup-client map <snapshot> <archive-name> [OPTIONS]
+proxmox-backup-client mount <snapshot> <archive-name> <target> [OPTIONS]
+proxmox-backup-client namespace create [<ns>] [OPTIONS]
+proxmox-backup-client namespace delete [<ns>] [OPTIONS]
+proxmox-backup-client namespace list [<ns>] [OPTIONS]
+proxmox-backup-client namespace move [<ns>] --target-ns <string> [OPTIONS]
+proxmox-backup-client prune <group> [OPTIONS]
+proxmox-backup-client restore <snapshot> <archive-name> <target> [OPTIONS]
+proxmox-backup-client server-identity [OPTIONS]
+proxmox-backup-client snapshot files <snapshot> [OPTIONS]
+proxmox-backup-client snapshot forget <snapshot> [OPTIONS]
+proxmox-backup-client snapshot list [<group>] [OPTIONS]
+proxmox-backup-client snapshot notes show <snapshot> [OPTIONS]
+proxmox-backup-client snapshot notes update <snapshot> <notes> [OPTIONS]
+proxmox-backup-client snapshot protected show <snapshot> [OPTIONS]
+proxmox-backup-client snapshot protected update <snapshot> <protected> [OPTIONS]
+proxmox-backup-client snapshot upload-log <snapshot> <logfile> [OPTIONS]
+proxmox-backup-client status [OPTIONS]
+proxmox-backup-client task list [OPTIONS]
+proxmox-backup-client task log <upid> [OPTIONS]
+=== proxmox-backup-client protect --help ===
+Error: no such command 'protect'
+
+Usage:
+
+proxmox-backup-client backup {<backupspec>} [OPTIONS]
+proxmox-backup-client benchmark [OPTIONS]
+proxmox-backup-client catalog dump <snapshot> [OPTIONS]
+proxmox-backup-client catalog shell <snapshot> <archive-name> [OPTIONS]
+proxmox-backup-client change-owner <group> <new-owner> [OPTIONS]
+proxmox-backup-client garbage-collect [OPTIONS]
+proxmox-backup-client group forget <group> [OPTIONS]
+proxmox-backup-client group move <group> --target-ns <string> [OPTIONS]
+proxmox-backup-client help [{<command>}] [OPTIONS]
+proxmox-backup-client key change-passphrase [<path>] [OPTIONS]
+proxmox-backup-client key create [<path>] [OPTIONS]
+proxmox-backup-client key create-master-key
+proxmox-backup-client key import-master-pubkey <path>
+proxmox-backup-client key import-with-master-key [<path>] --encrypted-keyfile <string> --master-keyfile <string> [OPTIONS]
+proxmox-backup-client key paperkey [<path>] [OPTIONS]
+proxmox-backup-client key show [<path>] [OPTIONS]
+proxmox-backup-client key show-master-pubkey [<path>] [OPTIONS]
+proxmox-backup-client list [OPTIONS]
+proxmox-backup-client login [OPTIONS]
+proxmox-backup-client logout [OPTIONS]
+proxmox-backup-client map <snapshot> <archive-name> [OPTIONS]
+=== proxmox-backup-client snapshot --help ===
+Error: no such command '--help'
+
+Usage:
+
+proxmox-backup-client snapshot files <snapshot> [OPTIONS]
+proxmox-backup-client snapshot forget <snapshot> [OPTIONS]
+proxmox-backup-client snapshot list [<group>] [OPTIONS]
+proxmox-backup-client snapshot notes show <snapshot> [OPTIONS]
+proxmox-backup-client snapshot notes update <snapshot> <notes> [OPTIONS]
+proxmox-backup-client snapshot protected show <snapshot> [OPTIONS]
+proxmox-backup-client snapshot protected update <snapshot> <protected> [OPTIONS]
+proxmox-backup-client snapshot upload-log <snapshot> <logfile> [OPTIONS]
