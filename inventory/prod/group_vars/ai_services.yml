@@ -34,6 +34,12 @@ ufw_allowed_tcp_ports:
 ufw_allowed_udp_ports: []
 
 # --- Per-role firewall ports (applied via host_vars or role-specific tasks) ---
+# ⚠ 2026-12-06: the three hosts named below were DELETED with pve-prod-hv01 and the
+#   `ai_services` inventory group no longer exists, so these are retained as TEMPLATE
+#   notes describing the intended port posture of each role — NOT as a description of any
+#   live host. They are kept deliberately: this file is the VLAN 40 hardening template the
+#   replacement fleet will consume, and the per-role reasoning is not recorded anywhere
+#   else. Re-read them as design intent when the group is re-added.
 # mcp-prod-lt01:  stdio-only, no network port (MCP servers run under systemd
 #                 with tail -f /dev/null | python -m ... — no TCP listener)
 # her-prod-lt01:  no runtime listener (C1 CRITICAL — declarative-only;

@@ -5,7 +5,8 @@
 > jol-llm/RAG stack on rag-prod-lt01.
 > **Compliance**: SOC 2 Type II / GDPR (EU 2016/679) / ISO 27001:2022.
 > **No credentials in this document** — use the secrets manager
-> (Vaultwarden on admin01; see `docs/architecture/secret-flow.md`).
+> (Vaultwarden on the operator workstation, corrected 2026-10-22 — not admin01;
+> see `docs/architecture/secret-flow.md`).
 > **Reference docs**: `docs/servers/llm-prod-lt01.md` (as-run record),
 > `docs/architecture/trust-boundaries.md`, `docs/network/dell-n2048-port-table.md`.
 > **Change control**: production changes require a change request via
@@ -376,7 +377,8 @@ Prioritized findings from the as-run state (2026-08-09 audit):
   ollama down while embedding/retrieval keep working (observed 2026-08-07).
 - **Risk acceptance**: single NVMe, no LUKS at rest. Confidentiality
   relies on host firewall + VLAN segmentation and the "no secrets on this
-  host" policy (Vaultwarden lives on admin01). Model weights are
+  host" policy (Vaultwarden runs on the operator workstation, corrected
+  2026-10-22 — not admin01). Model weights are
   organisational data — revisit LUKS if data-classification requirements
   change.
 

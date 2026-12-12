@@ -6,6 +6,20 @@
 #   off-host VM backup. Do not treat "backup_enabled: true" here or in inventory
 #   as evidence of a backup. Close via
 #   docs/runbooks/hv01-storage-backup-reconfiguration.md.
+#
+# ⚠ SUPERSEDED 2026-12-06 — the target of that path no longer exists. pve-prod-hv01
+#   was DELETED, so there is now NO hypervisor in the fleet with a PBS datastore
+#   registered at all: `pvesm status` on hv02 and hv03 both report no PBS storage and
+#   `pvesh get /storage/pbs01` returns "storage 'pbs01' does not exist". The 2026-10-21
+#   "NOT in force" note above is therefore no longer a gap to close — it is the
+#   permanent state until a replacement hypervisor is onboarded to pbs01.
+#   `docs/runbooks/hv01-storage-backup-reconfiguration.md` is retained as the historical
+#   record of how the hv01 datastore was built; it is not a live procedure.
+#   ⚠ Onboarding a new hypervisor to pbs01 now ALSO requires a NEW encryption key and a
+#   named second custodian: the previous key `pbs01.enc` is LOST, so every existing
+#   snapshot in the datastore is undecryptable. See docs/compliance/erasure-log.md D-1.
+#   This role is currently applied to NOTHING — `harden-ai-hosts.yml` has zero targets
+#   after the `ai_services` and `llm` groups were both removed.
 # qemu-guest-agent enables fs-consistent snapshots (fixes "agent configured
 # but not running" warning observed in pre-rag-deploy snapshot).
 # =============================================================================

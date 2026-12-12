@@ -46,9 +46,18 @@ NOTIFY="${NOTIFY:-1}"
 ONLY="${ONLY:-}"                 # optional: run one host alias only (proof/triage)
 
 # host alias (from ~/.ssh/config) : remote command
+# The alias MUST exist in ~/.ssh/config or ssh exits 255 ("Could not resolve
+# hostname") and this script reports the node permanently unreachable. Measured
+# 2026-12-06: the `pve` stanza had been lost from ~/.ssh/config while the
+# deployed pull binary and user timer were absent altogether, i.e. layer 3 was
+# not degraded but GONE — restoring the stanzas is part of the same change as
+# registering hv02. `hv02` carries no `sudo` because that node has no sudo
+# binary (see hv02-health-check.sh header); a sudo-prefixed command there exits
+# 127 and would read as a gate-coverage failure rather than what it is.
 TARGETS=(
     "pve|sudo /usr/local/bin/jol-health-check.sh"
     "pbs01|/usr/local/bin/jol-pbs01-health-check.sh"
+    "hv02|/usr/local/bin/jol-hv02-health-check.sh"
 )
 
 FAILURES=0
@@ -60,10 +69,29 @@ log() { printf '[%s] %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*" | tee -a "$LO
 # Desktop notification, decoupled from its own transport: a missing/broken notify-send
 # is recorded, never swallowed — otherwise this script would fail silently, the exact
 # defect it exists to detect.
+#
+# ⚠ SUCCESS IS LOGGED TOO (added 2026-12-06). It previously was not, so the only
+# evidence that a notification had ever been delivered was the ABSENCE of a failure
+# line — which is not evidence, and the dedupe in the caller compounds it: once the
+# signature file exists, later runs log "suppressed" and the one run that did notify
+# leaves no trace. Measured 2026-12-06: pull.log held a "suppressed" line and ZERO
+# delivery lines for every run since the timer was armed, so outward delivery could
+# not be attested at all even though it had probably happened. That matters because
+# hv02-health-check.sh gate 10 refuses to clear without positive transport proof.
+# Wording is deliberately "accepted by the session bus": notify-send rc=0 proves the
+# D-Bus call reached a notification daemon, NOT that a human read it — nothing on
+# this side can prove the latter (§0.4).
 push_note() {
-    [[ "$NOTIFY" == "1" ]] || return 0
+    if [[ "$NOTIFY" != "1" ]]; then
+        log "notify disabled (NOTIFY=${NOTIFY:-unset}) — desktop transport not attempted"
+        return 0
+    fi
     command -v notify-send >/dev/null 2>&1 || { log "notify-send absent — desktop transport unavailable"; return 0; }
-    notify-send -u "$1" -t 0 "$2" "$3" 2>/dev/null || log "notify-send failed — desktop transport also dead"
+    if notify-send -u "$1" -t 0 "$2" "$3" 2>/dev/null; then
+        log "desktop notification accepted by the session bus (urgency=$1, rc=0) — a human reading it is NOT provable from here"
+    else
+        log "notify-send failed — desktop transport also dead"
+    fi
 }
 
 # How long has this host been NOT green? An alert that cannot be triaged by age is
@@ -76,6 +104,20 @@ last_ok_age() {
     age=$(( ($(date -u +%s) - ts) / 3600 ))
     printf '%s h ago' "$age"
 }
+
+# --- CRITICAL record counting (pinned by tests/test-fleet-health-pull-count.sh) ---
+# A CRITICAL *record* is what a watchdog's alert() prints: `[<ts>] CRITICAL: <text>`. All
+# four fleet watchdogs use that shape (hv01:74, pbs01:73, workstation-capacity:187). The
+# pbs01 watchdog ALSO prints a human summary — `pbs01 watchdog: 5 CRITICAL — see …` — which
+# is a count of records, not a record. Counting it reported one alert that no gate raised:
+# measured 2026-11-12, ALERTS.log held exactly 5 CRITICAL lines per run while the pull logged
+# "6 CRITICAL(s)". A wrong count on an alerting surface is not cosmetic — the operator
+# triages by the number. Matching the colon (fixed string, not regex) keeps every real
+# format and excludes every summary line.
+CRITICAL_RECORD='CRITICAL: '
+count_criticals()  { printf '%s' "$1" | grep -cF "$CRITICAL_RECORD"; }
+list_criticals()   { printf '%s' "$1" | grep -F "$CRITICAL_RECORD" | sed 's/^\[[^]]*\] *//'; }
+# --- end CRITICAL record counting ---
 
 for target in "${TARGETS[@]}"; do
     host="${target%%|*}"
@@ -93,9 +135,24 @@ for target in "${TARGETS[@]}"; do
     out="$(ssh "${ssh_args[@]}" "$host" "$cmd" 2>&1)"
     rc=$?
     if [[ $rc -eq 255 ]]; then
-        # ssh's own failure code: transport/auth/DNS — NOT a healthy host.
-        log "ALERT ${host}: unreachable or SSH failed (rc=255) — monitoring blind, not green (last OK: $(last_ok_age "$host"))"
+        # ssh's own failure code: transport/auth/DNS — and, as of 2026-12-06, also
+        # a client-side config refusal. NOT a healthy host either way.
+        #
+        # The reason is logged with it because a bare rc=255 is undiagnosable from
+        # the log alone, and that cost a full investigation: the real cause was ssh
+        # refusing /etc/ssh/ssh_config.d/*.conf inside the unit's user namespace
+        # ("Bad owner or permissions" — root-owned files appear as uid 65534 there),
+        # i.e. the sandbox, not the network. Nothing in pull.log distinguished that
+        # from a genuine outage, and the two need opposite responses.
+        # First line only, truncated: ssh's errors carry no secret, but a multi-line
+        # banner must not flood the alert log or the notification body.
+        reason="$(printf '%s' "$out" | head -1 | cut -c1-160)"
+        log "ALERT ${host}: unreachable or SSH failed (rc=255) — monitoring blind, not green (last OK: $(last_ok_age "$host"))${reason:+ — ${reason}}"
         NOTES="${NOTES}${host}: unreachable (SSH rc=255), last OK $(last_ok_age "$host")\n"
+        # The signature stays `transport-dead` WITHOUT the reason: the text varies
+        # with IPs and hostnames, and signing it would re-pop the desktop dialog on
+        # every wording change — the churn this dedupe exists to prevent. The reason
+        # is in the log, which is where triage reads it.
         FAIL_SIGS="${FAIL_SIGS}${host}|transport-dead;"
         FAILURES=$((FAILURES + 1))
         continue
@@ -108,14 +165,31 @@ for target in "${TARGETS[@]}"; do
         continue
     fi
     if [[ $rc -ne 0 ]]; then
-        criticals="$(printf '%s' "$out" | grep -E 'CRITICAL' | sed 's/^\[[^]]*\] *//' | head -4)"
-        n="$(printf '%s' "$out" | grep -cE 'CRITICAL')"
+        # Display stays at 4 lines (a notification is not a report), but the DEDUP signature
+        # is built from ALL records: signing only the first 4 would suppress the pop-up for a
+        # 5th alert that is a different problem in a new class, which is the failure mode the
+        # signature exists to prevent.
+        criticals="$(list_criticals "$out" | head -4)"
+        n="$(count_criticals "$out")"
+        if (( n == 0 )); then
+            # rc!=0 with NO recognised record means the watchdog failed WITHOUT going through
+            # its alert() path, or its record format drifted from the contract pinned above.
+            # Logging "0 CRITICAL(s)" here would reintroduce, in a new place, the exact
+            # false-negative this rewrite exists to remove — so it is reported as its own
+            # failure class and the tail of the raw output is kept as evidence.
+            log "ALERT ${host}: rc=$rc produced no CRITICAL record — alert format drift or a non-gate failure (last OK: $(last_ok_age "$host"))"
+            printf '%s\n' "$out" | tail -5 | tee -a "$LOG"
+            NOTES="${NOTES}${host}: rc=${rc} with no CRITICAL record recognised\n"
+            FAIL_SIGS="${FAIL_SIGS}${host}|rc-no-recognised-record;"
+            FAILURES=$((FAILURES + 1))
+            continue
+        fi
         log "ALERT ${host}: ${n} CRITICAL(s) (last OK: $(last_ok_age "$host"))"
         printf '%s\n' "$criticals" | tee -a "$LOG"
         NOTES="${NOTES}${host}: ${n} CRITICAL, last OK $(last_ok_age "$host") — $(printf '%s' "$criticals" | head -1 | cut -c1-90)\n"
         # Signature = gate identity, NOT the full text: digits are masked so a bounce
         # count ticking 81 -> 82 is the SAME problem, not a new one to notify about.
-        FAIL_SIGS="${FAIL_SIGS}${host}|$(printf '%s' "$criticals" | sed -E 's/[0-9]+/N/g' | tr '\n;' '  ')"
+        FAIL_SIGS="${FAIL_SIGS}${host}|$(list_criticals "$out" | sed -E 's/[0-9]+/N/g' | tr '\n;' '  ')"
         FAIL_SIGS="${FAIL_SIGS};"
         FAILURES=$((FAILURES + 1))
     else

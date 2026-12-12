@@ -17,6 +17,17 @@ on:
       - "helm/**"
       - "policies/**"
       - "scripts/**"
+      # Added 2026-11-01 (issue #134 follow-up, finding F-14): a direct push to `main` that touches
+      # only the CC8.1 evidence record used to trigger NO pipeline at all, because a `pull_request`
+      # run validates the PROPOSAL, not what landed. `CHANGELOG.md` and `docs/**` are where the
+      # compliance records live, so they are now in scope for the push path as well.
+      - "CHANGELOG.md"
+      - "docs/**"
+      - ".github/workflows/**"
+      - "Makefile"
+      - ".pre-commit-config.yaml"
+      # Added 2026-12-11 (issue #215): a change to the secret-gate config re-runs the gate.
+      - ".gitleaks.toml"
   pull_request:
     branches:
       - main
@@ -31,6 +42,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # CC8.1 evidence-record structure + control fixtures
+  # Added 2026-11-01 (finding F-14, issue #134 follow-up). The checker this job runs was written
+  # after 6 rows of the change record rendered with phantom columns, but it was wired ONLY into
+  # `make lint-changelog` and a pre-commit hook that has never been installed on this working
+  # copy (`.git/hooks/pre-commit` absent, recorded in .pre-commit-config.yaml). Measured 2026-11-01:
+  # no CI job invoked it, so the guard could not fail a merge — a control that nothing runs is not
+  # a control. This job also executes the host-free watchdog-gate fixtures, which previously ran
+  # only by hand. It has NO `needs:`, so a secret-scan failure cannot mask a structural finding.
+  # ---------------------------------------------------------------------------
+  changelog-guard:
+    name: "📋 CC8.1 Record + Gate Fixtures"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+
+      - name: CHANGELOG table check (self-test first, then the real scan)
+        # stdlib-only python3, preinstalled on ubuntu-latest — no setup-python pin to verify
+        run: python3 scripts/maintenance/check-changelog-table.py --self-test
+
+      - name: Watchdog / helper gate fixtures (must be able to fail)
+        run: make test-gates
+
   # ---------------------------------------------------------------------------
   # Secret Scanning — TruffleHog
   # ISO 27001 A.8.4 / SOC 2 CC6.1
@@ -48,6 +83,52 @@ jobs:
         uses: trufflesecurity/trufflehog@288a8a8643a2c5a36b81d231c550dccfa0beeb64  # main
         with:
           extra_args: --only-verified
+
+  # ---------------------------------------------------------------------------
+  # Tracked-artifact secret guard + Gitleaks — added 2026-12-11 (issue #215).
+  # Blocks any GIT-TRACKED .tfstate/.tfvars/key deterministically (network-free) and adds a
+  # shape-based gitleaks scan. Complements trufflehog-scan (--only-verified cannot confirm a
+  # committed credential from a hosted runner, so it reads green on a real token). Validated
+  # 2026-12-11: a git-ls-files mirror of 609 tracked files -> gitleaks exit 0, planted key
+  # -> exit 1. NO `needs:` so a secret failure cannot be masked by an earlier job.
+  # ---------------------------------------------------------------------------
+  secret-artifact-guard:
+    name: "🧱 Tracked-Artifact Secret Guard"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Fail if any secret-bearing artifact is git-tracked
+        shell: bash
+        run: bash scripts/maintenance/check-tracked-secrets.sh --self-test
+
+  gitleaks-scan:
+    name: "🔎 Gitleaks Content Scan"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      # Image pinned by digest (resolved 2026-12-11 from the v8.30.1 OCI index, linux/amd64
+      # present). Do NOT swap for a bare tag — a moved tag defeats the pinning policy.
+      - name: Gitleaks scan (tracked tree, repo .gitleaks.toml)
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            detect --no-git --source /repo --config /repo/.gitleaks.toml --redact --exit-code 1
+      - name: Reach proof — the scanner must still catch a planted secret
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          AK="AKIA""XYZQ12AB34CD56EF"; SK="abcdefghij""0123456789KLmnopqrstUVWXyz012345"
+          printf "aws_access_key_id=%s\naws_secret_access_key=%s\n" "$AK" "$SK" > "$tmp/leak.txt"
+          if docker run --rm -v "$tmp:/scan" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+               detect --no-git --source /scan --redact >/dev/null 2>&1; then
+            echo "::error::GITLEAKS IS BLIND — planted key not detected"; rm -rf "$tmp"; exit 1
+          fi
+          rm -rf "$tmp"
+          echo "gitleaks reach OK"
 
   # ---------------------------------------------------------------------------
   # Terraform Static Analysis — Checkov

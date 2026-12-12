@@ -81,6 +81,23 @@ Tier 3 (Integrations)                                                        └
 
 ### 2.1 jol-rag-server (PRIMARY APPLICATION)
 
+> 🛑 **HOST DELETED 2026-12-06 — EVERYTHING BELOW THIS LINE IS HISTORICAL.**
+> `rag-prod-lt01` (VMID 100, 10.40.40.10) no longer exists: it ran on `pve-prod-hv01`, which
+> was deleted. Its `inventory/prod/hosts.yml` entry and `host_vars` file were removed
+> 2026-12-06. **The Audit Checklist below cannot be executed and must not be read as a
+> current control statement.** Two claims in it are now false in substance and are
+> corrected here rather than silently deleted:
+> **(a) the VM backup gate** — it certifies "9 consecutive scheduled OK runs" and a
+> **PASSED** restore drill for VMID 100. Those runs did happen, but the PBS client-side
+> encryption key `pbs01.enc` existed **only** on the deleted single-node `pve-prod-hv01`,
+> so `ns/jol-hv01/vm/100` (9 snapshots) is **undecryptable**. **A restore drill can no
+> longer be performed at all**, and the "RPO/RTO not met" tracked open item is superseded
+> by the worse fact that the only off-host copy is unreadable.
+> **(b) the Runtime dependency** on `llm-prod-lt01:11434` — that host is also deleted and
+> has **no successor**, so the `mistral-7b-instruct` alias contract is currently
+> unsatisfiable.
+> See `docs/servers/rag-prod-lt01.md` and `docs/compliance/erasure-log.md` D-1.
+
 **Purpose**: Retrieval-Augmented Generation — Qdrant vector DB, MinIO object store, Ollama LLM client.
 **Runtime**: `rag-prod-lt01` (VM 100, 10.40.40.10), Ubuntu 24.04, 4 vCPU / **24 GB** / 100 GB, VLAN 40.
 **Repo Priority**: HIGHEST — this is the PRIMARY application repository.
@@ -110,7 +127,7 @@ Tier 3 (Integrations)                                                        └
 □ No CHANGE_ME:        sudo grep -c CHANGE_ME /opt/jol/rag/.env   # 0
 □ Erasure (Art. 17):   DELETE /admin/documents/{id} and /admin/users/{id} with admin JWT → 200, cascade + audit entry
 □ RBAC:                /ingest with analyst token → 403; /query unauthenticated → 401
-□ VM backup:           **PASSES 2026-10-22T20:47Z — off-host backups of VMIDs 100/101/102 exist on pbs01.** `pvesm status | grep pbs01` → `pbs01 pbs active`; `pvesh get /nodes/pve-prod-hv01/storage/pbs01/content --content backup` lists `pbs-vm` for vmid 100 (107 GB), 101 (54 GB), 102 (54 GB) under namespace `jol-hv01`; nightly job `hv01-nightly-pbs` registered (`schedule 02:00`, `vmid 100,101,102`, `prune-backups keep-daily=7,keep-weekly=4,keep-monthly=6`, `repeat-missed 1`, `next-run` populated). **Restore drill PASSED** — `qmrestore` of the vm/102 snapshot to scratch VMID 199 (task OK, 50 GiB in 9.4 s, decrypted with the stored key), booted with `net0` removed, guest agent responsive after 80 s, then `qm destroy 199 --purge` (no residue, `lvs | grep -c vm-199` = 0). **Two consecutive SCHEDULED runs confirmed (2026-10-24): vzdump `starttime 1792710001` (2026-10-22T23:00:01Z) and `1792796406` (2026-10-23T23:00:06Z), both status OK, each covering all three VMIDs; `next-run` re-armed and each group holds 3 snapshot dirs (`…T20:4x` manual + two `…T23:00:0xZ` nightlies)** — count only entries matching `2*`, because every backup-group dir also contains an `owner` entry that inflates a naive `ls | wc -l` (measured: it reported 4). The nightly vm/100 snapshot body is an 823 KB `drive-scsi0.img.fidx` (incremental dedup against the same-day full) beside `index.json.blob` / `qemu-server.conf.blob` / `client.log.blob`. ⚠ Read pbs01's `task list` in LOCAL EEST, not the UTC of `date -u` or of snapshot directory names — a 3 h discrepancy that will mis-order any correlation of prune tasks against snapshots (evidence §19b). History of the gap: it FAILED 2026-10-21 (no datastore registered, and the only job section was rejected by the parser because its option lines lacked the mandatory leading TAB); the pre-existing malformed section had to be removed by file edit because it blocked every API write to `jobs.cfg`. `qm agent 100 ping` responsive. Evidence: `docs/compliance/evidence/pbs01-admin-ssh-20261022.txt` §17. **Keep the 2026-08-12 manual `vzdump-qemu-100-2026_08_12-23_26_27.vma.zst` until the nightly job has produced ≥ 7 consecutive OK runs** (2 of 7 as of 2026-10-24; the drill proves readability of *this* snapshot, not the schedule). **Updated 2026-10-31: the gate is MET — 9 consecutive scheduled OK runs (local nights 10-23 → 10-31, newest vm/100 group `2026-10-31T00:00:07Z`); the manual dump is still NOT deleted, its retirement is a separate §0.3 change record.** Read-only re-verification: `docs/compliance/evidence/hv01-backup-baseline-20261031.txt`. **VMID 100's own restore drill PASSED 2026-10-31T21:58Z** (issue #131; evidence §9a): `vm/100/2026-10-31T00:00:07Z` → scratch VMID 199, `net0` deleted before boot, 107 GB in 137.8 s at 743 MB/s decrypted, agent responsive after 80 s, `/health` 200 on the live VM throughout, destroyed clean with `lvs | grep -c vm-199` = 0, 4 min 48 s end-to-end — which is the half the 2026-10-22 drill (vm/102) did not cover, and the reason the runbook §4 forward-only rule is now satisfied. **vm/101 drilled and the negative-encryption gate PASSED 2026-11-01T22:41Z** (issue #135, evidence §10): 53.7 GB in 10.3 s @4.97 GB/s with `net0` deleted before boot, agent at 80 s and `qm guest exec 199 -- /bin/hostname` returning `mcp-prod-lt01` (identity proof, not just a boot), destroyed clean — and with `/etc/pve/priv/storage/pbs01.enc` moved aside the same restore was **refused** (`rc=255`, `no encryption key file found`), the fleet's first evidence that client-side encryption is mandatory rather than configured; all three groups (100/101/102) are now individually drilled
+□ VM backup:           **PASSES 2026-10-22T20:47Z — off-host backups of VMIDs 100/101/102 exist on pbs01.** `pvesm status | grep pbs01` → `pbs01 pbs active`; `pvesh get /nodes/pve-prod-hv01/storage/pbs01/content --content backup` lists `pbs-vm` for vmid 100 (107 GB), 101 (54 GB), 102 (54 GB) under namespace `jol-hv01`; nightly job `hv01-nightly-pbs` registered (`schedule 02:00`, `vmid 100,101,102`, `prune-backups keep-daily=7,keep-weekly=4,keep-monthly=6`, `repeat-missed 1`, `next-run` populated). **Restore drill PASSED** — `qmrestore` of the vm/102 snapshot to scratch VMID 199 (task OK, 50 GiB in 9.4 s, decrypted with the stored key), booted with `net0` removed, guest agent responsive after 80 s, then `qm destroy 199 --purge` (no residue, `lvs | grep -c vm-199` = 0). **Two consecutive SCHEDULED runs confirmed (2026-10-24): vzdump `starttime 1792710001` (2026-10-22T23:00:01Z) and `1792796406` (2026-10-23T23:00:06Z), both status OK, each covering all three VMIDs; `next-run` re-armed and each group holds 3 snapshot dirs (`…T20:4x` manual + two `…T23:00:0xZ` nightlies)** — count only entries matching `2*`, because every backup-group dir also contains an `owner` entry that inflates a naive `ls | wc -l` (measured: it reported 4). The nightly vm/100 snapshot body is an 823 KB `drive-scsi0.img.fidx` (incremental dedup against the same-day full) beside `index.json.blob` / `qemu-server.conf.blob` / `client.log.blob`. ⚠ Read pbs01's `task list` in LOCAL EEST, not the UTC of `date -u` or of snapshot directory names — a 3 h discrepancy that will mis-order any correlation of prune tasks against snapshots (evidence §19b). History of the gap: it FAILED 2026-10-21 (no datastore registered, and the only job section was rejected by the parser because its option lines lacked the mandatory leading TAB); the pre-existing malformed section had to be removed by file edit because it blocked every API write to `jobs.cfg`. `qm agent 100 ping` responsive. Evidence: `docs/compliance/evidence/pbs01-admin-ssh-20261022.txt` §17. **Keep the 2026-08-12 manual `vzdump-qemu-100-2026_08_12-23_26_27.vma.zst` until the nightly job has produced ≥ 7 consecutive OK runs** (2 of 7 as of 2026-10-24; the drill proves readability of *this* snapshot, not the schedule). **Updated 2026-10-31: the gate is MET — 9 consecutive scheduled OK runs (local nights 10-23 → 10-31, newest vm/100 group `2026-10-31T00:00:07Z`); the manual dump is still NOT deleted, its retirement is a separate §0.3 change record.** Read-only re-verification: `docs/compliance/evidence/hv01-backup-baseline-20261031.txt`. **VMID 100's own restore drill PASSED 2026-10-31T21:58Z** (issue #131; evidence §9a): `vm/100/2026-10-31T00:00:07Z` → scratch VMID 199, `net0` deleted before boot, 107 GB in 137.8 s at 743 MB/s decrypted, agent responsive after 80 s, `/health` 200 on the live VM throughout, destroyed clean with `lvs | grep -c vm-199` = 0, 4 min 48 s end-to-end — which is the half the 2026-10-22 drill (vm/102) did not cover, and the reason the runbook §4 forward-only rule is now satisfied. **vm/101 drilled and the negative-encryption gate PASSED 2026-10-31T22:41Z** (issue #135, evidence §10): 53.7 GB in 10.3 s @4.97 GB/s with `net0` deleted before boot, agent at 80 s and `qm guest exec 199 -- /bin/hostname` returning `mcp-prod-lt01` (identity proof, not just a boot), destroyed clean — and with `/etc/pve/priv/storage/pbs01.enc` moved aside the same restore was **refused** (`rc=255`, `no encryption key file found`), the fleet's first evidence that client-side encryption is mandatory rather than configured; all three groups (100/101/102) are now individually drilled
 □ Qdrant snapshot:     sudo crontab -l | grep backup-qdrant       # 30 3 * * * (host-authoritative; repo README 02:30 is stale)
 □ Snapshot present:    qm listsnapshot 100 | grep pre-rag-deploy-20260807-1959
 □ AIDE:                sudo aide --check                          # rc=0 (investigate any diff BEFORE rebuilding)
@@ -127,6 +144,20 @@ Tier 3 (Integrations)                                                        └
 ---
 
 ### 2.2 jol-llm (LLM STACK)
+
+> 🛑 **RUNTIME HOST DELETED 2026-12-06 — EVERYTHING BELOW THIS LINE IS HISTORICAL.**
+> `llm-prod-lt01` (bare metal, 10.30.30.10) no longer exists: unreachable from the
+> workstation (`No route to host`), 100 % packet loss with **no ARP entry** from hv02 (the
+> VLAN 30 neighbour), N2048 Gi1/0/4 SHUT + saved. Its chassis and RAM were repurposed as
+> `pve-prod-hv02`, which currently runs **0 VMs** — therefore **the fleet has no Ollama
+> inference host at all**, and the port table's claim that inference "moved to a VM on
+> pve-prod-hv02" is **not supported by measurement**. The Audit Checklist below cannot be
+> executed. The **Rollback retained** gate (`mistral:7b-instruct`, blob `6577803aa9a0`) is
+> now **false in substance**: the registry no longer serves that tag upstream, and the only
+> off-host copy was in `ns/jol-llm/host/llm-prod-lt01` (11 snapshots), which is
+> **undecryptable** because `pbs01.enc` is lost. The `jol-llm` **repository** is unaffected
+> — only its runtime host is gone.
+> See `docs/servers/llm-prod-lt01.md` and `docs/compliance/erasure-log.md` D-1.
 
 **Purpose**: LLM orchestration — model management, prompt templates, inference routing.
 **Runtime**: `llm-prod-lt01` (bare metal, 10.30.30.10), VLAN 30.
@@ -180,6 +211,19 @@ Tier 3 (Integrations)                                                        └
 ---
 
 ### 2.3 jol-mcp-servers (MCP TOOL REGISTRY)
+
+> 🛑 **HOST DELETED 2026-12-06 — EVERYTHING BELOW THIS LINE IS HISTORICAL.**
+> `mcp-prod-lt01` (VMID 101, 10.40.40.11) no longer exists: it ran on `pve-prod-hv01`, which
+> was deleted. Its inventory entry and host_vars were removed 2026-12-06, and the
+> `ai_services` group is gone, so `harden-ai-hosts.yml` now has **zero targets**. **The
+> Audit Checklist below cannot be executed.** The material loss is the **Audit records**
+> and **Audit schema** gates: `/var/log/jol-mcp/audit.jsonl` — the ADR-004 "every
+> invocation logged" evidence and the SOC 2 **CC7.2** trail — existed **only** inside
+> `ns/jol-hv01/vm/101`, which is **undecryptable** because `pbs01.enc` is lost. The
+> scratch-VMID export previously proposed as remediation is **impossible**. This is a CC7.2
+> **evidence-availability gap** requiring period-of-record assessment for any attestation
+> covering 2026-08 → 2026-11; it is not a confidentiality breach.
+> See `docs/servers/mcp-prod-lt01.md` and `docs/compliance/erasure-log.md` D-1/D-3.
 
 **Purpose**: Model Context Protocol servers — `jol-git-server`, `jol-jira-server`, `jol-compliance-server`, `jol-docs-server`.
 **Runtime**: `mcp-prod-lt01` (VM 101, 10.40.40.11), Ubuntu 24.04, 2 vCPU / 8 GB / 50 GB, VLAN 40.
@@ -346,6 +390,16 @@ systemctl restart jol-git-server && systemctl is-active jol-git-server
 ---
 
 ### 2.4 jol-hermes-agents (AGENT CONTRACTS — DECLARATIVE ONLY)
+
+> ⚠ **HOST DELETED 2026-12-06.** `her-prod-lt01` (VMID 102) no longer exists: it ran on
+> `pve-prod-hv01`, which was deleted. This section never claimed a runtime host — it is
+> correctly declarative-only per C1 — so the only correction needed is that the VM carrying
+> that name is gone, and its backup group `ns/jol-hv01/vm/102` (9 snapshots) is
+> **undecryptable** because `pbs01.enc` is lost. The **GDPR retention** constraint below
+> (`memory/retention-policy.yaml`, DPIA required before CoT persistence) is a repo-level
+> control and remains **fully in force**. The Art. 17 / Art. 5(1)(e) determination for the
+> deleted VM's backup group is **OWED** and recorded at
+> `docs/compliance/erasure-log.md` D-2.
 
 **Purpose**: The declarative home of the Hermes operations agent — configuration, skill contracts, memory schema + GDPR retention policy, prompts, and guardrail policies, plus the tests that enforce them.
 **Nature (verified 2026-08-18, C1 resolved 2026-09-19)**: **Definition-only repository — NO RUNTIME exists or is planned in this repo.** `main.py` is a bootstrap/validator only ("Runtime orchestration lives elsewhere"). Finding **C1 CRITICAL** (2026-08-13 audit) is **RESOLVED**: `jol-hermes-agents` is formally declared a declarative definition repo; the readiness gate for runtime deployment moves to whichever future repo implements the runtime orchestration layer. No runtime repo exists in the fleet today. Every runtime claim below is a *contract for a future runtime*, not a verified behaviour.

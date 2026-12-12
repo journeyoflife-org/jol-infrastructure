@@ -7,7 +7,8 @@
 > Ansible-managed.
 > **Compliance**: SOC 2 Type II / GDPR (EU 2016/679) / ISO 27001:2022.
 > **No credentials in this document** — use the secrets manager
-> (Vaultwarden on admin01; see `docs/architecture/secret-flow.md`).
+> (Vaultwarden on the operator workstation, corrected 2026-10-22 — not admin01;
+> see `docs/architecture/secret-flow.md`).
 > **Reference docs**: `docs/servers/mcp-prod-lt01.md` (as-run record),
 > `docs/runbooks/incident-response.md`, `docs/architecture/trust-boundaries.md`.
 > **Change control**: production changes require a change request via

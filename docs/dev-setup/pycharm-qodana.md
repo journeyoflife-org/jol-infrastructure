@@ -11,19 +11,39 @@
 1. Open JetBrains Gateway
 2. Select "Connect via SSH"
 3. Enter host: `your-dev-server.example.com`
-4. Select project path: `/opt/jol/repos/jol-infrastructure`
+4. Select project path: `/opt/projects/journeyoflife/repos/jol-infrastructure`
 
 ### 2. Configure Python Interpreter
-1. Settings → Project → Python Interpreter
-2. Add → SSH Interpreter
-3. Path: `/opt/jol/repos/jol-infrastructure/.venv/bin/python`
+
+> **Corrected 2026-11-23.** This section previously said "Add -> SSH Interpreter" with the path
+> `/opt/jol/repos/jol-infrastructure/.venv/bin/python`. Both terms were wrong on the workstation: the
+> checkout is **local** (no SSH interpreter needed), and `/opt/jol/repos/...` is the retired path — that
+> combination is why the IDE showed `No interpreter` and then refused the dialog with
+> "Environment '.venv' already exists" (PyCharm will not *create* over an existing directory). The
+> `.venv` itself was dead twice over: its `bin/python` symlinked to `/usr/bin/python3.12`, removed by
+> the Ubuntu 26.04 upgrade, and every wrapper shebang still named the old path. See
+> [tool-versions.md](tool-versions.md) — "Repository `.venv` rebuild record (2026-11-23)".
+
+For the local workstation checkout:
+1. Settings -> Project: jol-infrastructure -> Python Interpreter
+2. Add Local Interpreter -> **Virtualenv Environment -> Select existing** (NOT "Generate new", which is
+   the branch that errors on an existing `.venv`)
+3. Path: `/opt/projects/journeyoflife/repos/jol-infrastructure/.venv/bin/python`
+4. Confirm the resolved version reads `Python 3.12.16`; if it reads `No interpreter`, the environment
+   is broken again — re-run the rebuild block in tool-versions.md rather than re-pointing the IDE.
 
 ### 3. Terminal Configuration
 - Shell: `/bin/bash`
-- Working directory: `/opt/jol/repos/jol-infrastructure`
-- Activate venv: enabled (automatic)
+- Working directory: `/opt/projects/journeyoflife/repos/jol-infrastructure`
+- Activate venv: enabled (automatic) — required for `make lint-yaml`, which invokes `yamllint` bare and
+  that binary exists only inside `.venv` (measured 2026-11-23: `command -v yamllint` -> absent on PATH)
 
 ## Qodana Configuration
+
+> **Status 2026-11-23**: Qodana was retired fleet-wide (paid-job removal) and is deliberately absent
+> from the tool matrix in [tool-versions.md](tool-versions.md). The sections below are kept as
+> historical configuration; do not cite them as an operating control until the `qodana-scan` job and the
+> `QODANA_ENABLED` variable are re-verified in `.github/workflows/infra-validate.yml`.
 
 The `qodana.yaml` at the repository root configures the community linter profile.
 
