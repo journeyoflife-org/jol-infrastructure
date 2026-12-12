@@ -445,13 +445,22 @@ systemctl restart jol-git-server && systemctl is-active jol-git-server
 **Priority Rule**: SECONDARY — NEVER contains application logic (RAG assets migrated out per `jol-rag-server/migration_manifest.txt`).
 **Key Subtrees**: `ansible/`, `inventory/prod/`, `llm/`, `policies/`, `scripts/`, `terraform/`, `kubernetes/`, `helm/`, `docs/`.
 
-> 🛑 **DRIFT ALERT**: README.md describes AWS/EKS; reality is 100% on-prem Proxmox. `terraform/` and `helm/charts/` contain legacy AWS assets. Authoritative runtime docs are `docs/servers/*.md` and `inventory/`. README reconciliation is a tracked item.
+> **DRIFT CLOSED 2026-11-01 (finding F-36)**: `README.md` described AWS/EKS/VPC while the platform is
+> 100% on-prem Proxmox, and listed a bootstrap sequence that never ran. It is now rewritten from
+> measured facts (host table backed by `docs/servers/*.md`, `inventory/prod/hosts.yml` groups, the real
+> gate list), and it carries an explicit **Legacy** section for `terraform/` (AWS, frozen, never applied;
+> provider pins say so; dependabot ignores `hashicorp/aws` 6.x) plus a **Known documentation drift**
+> section for `docs/adr/ADR-001` (S3+DynamoDB state backend) and `ADR-002` (Amazon EKS), which still read
+> **Status: Accepted** although the live platform uses a PostgreSQL `pg` backend on `prox01` VMID 205 and
+> has no managed cluster. Superseding an ADR is an architecture decision, so those two are raised as an
+> open finding rather than silently rewritten. Authoritative runtime docs remain `docs/servers/*.md`
+> and `inventory/`.
 
 #### Development Constraints
 - Ansible playbooks must be idempotent: `ansible-playbook --check` passes with 0 changes on compliant hosts
 - OPA policies (4 rego files + tests): no-cluster-admin, no-secrets-in-terraform, pod-security, resource-limits
-- Makefile targets: `validate` (fmt, lint, opa-test, **opa-fmt**, helm-lint, checkov, trivy), `scan` (checkov, trivy, trufflehog)
-- CI workflows (5): `infra-validate.yml`, `llm-validate.yml`, `prod-apply.yml`, `terraform-plan.yml`, `pre-commit-autoupdate.yml`
+- Makefile targets: `validate` (fmt, lint, opa-test, **opa-fmt**, helm-lint, checkov, trivy), `scan` (checkov, trivy, trufflehog), `lint` (lint-yaml **--strict**, lint-shell, lint-terraform, **lint-terraform-fmt**, lint-changelog, lint-stamps), `test-gates` (host-free fixtures)
+- CI workflows (5): `infra-validate.yml`, `llm-validate.yml`, `prod-apply.yml`, `terraform-plan.yml`, `pre-commit-autoupdate.yml`. `infra-validate.yml` jobs: `changelog-guard` (row structure + stamp integrity + `make test-gates`), trufflehog, checkov (**+ terraform fmt -check**), trivy, opa, shell-lint, **yaml-lint** (`make lint-yaml`, added for F-35 — repo-wide YAML had no CI lint before), helm-lint, dependency-review
 - Inventory: `hosts.yml` + `host_vars/` + `group_vars/` — secret VALUES never live here
 
 #### Audit Checklist — Verify Before Declaring Operational

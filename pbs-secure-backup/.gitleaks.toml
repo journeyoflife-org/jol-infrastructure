@@ -1,0 +1,48 @@
+# =============================================================================
+# .gitleaks.toml — secret-scan config for the compliance gate (structural job)
+#
+# WHY GITLEAKS AND NOT TruffleHog --only-verified FOR THIS GATE
+#   The repo Makefile uses `trufflehog --only-verified`, which only reports a hit when
+#   the credential is CONFIRMED LIVE against its provider. From a GitHub-hosted runner a
+#   committed PBS token / MinIO secret CANNOT be verified (no VLAN path), so --only-verified
+#   returns 0 findings and the gate reads GREEN while a real token sits in the tree — a
+#   false-negative. gitleaks matches the *shape* of a secret deterministically, offline,
+#   so it catches a committed token or a leaked terraform.tfstate blob regardless of whether
+#   it is live. TruffleHog remains valid as a belt-and-braces secondary (see workflow note).
+#
+# ALLOWLIST DISCIPLINE (fleet lesson 2026-12-07: "scans hit the guard rules themselves")
+#   This scaffold QUOTES secret patterns on purpose: placeholder tokens, the `REPLACE-…`
+#   tfvars template, and a PUBLIC TLS SHA256 fingerprint. Those are allowlisted by *content
+#   regex* (and pure-doc paths), NOT by blanket-disabling detectors — a genuinely pasted
+#   token that does not match a placeholder shape still trips the gate. Do not add a path to
+#   the allowlist below unless it legitimately only documents patterns; over-allowlisting is
+#   how a secret scanner becomes decorative.
+# =============================================================================
+
+title = "pbs-secure-backup secret gate"
+
+# Inherit all of gitleaks' built-in detectors (AWS, generic api-key, private keys, etc.).
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Scaffold placeholders, pattern documentation, and public data"
+
+# Files that only *describe* secret patterns or are template placeholders — never real values.
+paths = [
+  '''README\.md''',
+  '''\.gitleaks\.toml''',
+  '''terraform/terraform\.tfvars\.example''',
+]
+
+# Content shapes that look secret-ish but are known-safe placeholders / public material.
+regexes = [
+  # Explicit fill-in placeholders copied from the template.
+  '''REPLACE-[A-Za-z0-9_\-]+''',
+  # Zeroed UUID used as a token-id example.
+  '''00000000-0000-0000-0000-000000000000''',
+  # Public SHA256 TLS fingerprint of pbs01 (safe to record; not a credential).
+  '''\b[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){31}\b''',
+  # Environment-variable *references* (the name, never a value).
+  '''\$\{?(PBS_ROOT_PASSWORD|MINIO_[A-Z_]+|AWS_[A-Z_]+|SVC_SECRET_KEY|OFFSITE_RESTIC_PASS)\}?''',
+]

@@ -1,0 +1,31 @@
+# hv03 scheduled-nightly RUN 2 evidence — TEMPLATE (fill on 2026-12-10 after 00:30Z)
+
+DO NOT paste-claim. Capture the outputs below, save as
+`docs/compliance/evidence/hv03-nightly-run2-20261210T<HHMM>0Z-hv03.txt`,
+then update `docs/servers/pve-prod-hv03.md` queue-item 7 to "automated".
+
+--- capture commands (RUN ON hv03: ssh root@10.60.60.22) ---
+# 1. host clock (authoritative; PBS/PVE local time is EET +0200)
+date -u +%Y-%m-%dT%H:%M:%SZ
+
+# 2. newest vzdump tasks — expect a NEW row 2026-12-10T00:30:0xZ OK
+#    (run1 = 2026-12-09T00:30:05Z OK already recorded; manual = 2026-12-08T21:30:11Z OK)
+pvesh get /cluster/tasks --output-format json | \
+  python3 -c 'import json,sys,datetime as dt; d=json.load(sys.stdin); v=[t for t in d if t.get("type")=="vzdump"]; v.sort(key=lambda x:x.get("starttime",0),reverse=True); [print(dt.datetime.fromtimestamp(t["starttime"],dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), t["status"], t.get("id","")) for t in v[:4]]'
+
+# 3. job re-armed for the NEXT night (LIST endpoint is authoritative; single-job GET omits next-run)
+pvesh get /cluster/backup --output-format json | \
+  python3 -c 'import json,sys,datetime as dt; d=json.load(sys.stdin); [print(j["id"],"next-run",dt.datetime.fromtimestamp(int(j["next-run"]),dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if j.get("next-run") else "NONE") for j in d if j["id"]=="jolarca-hv03-nightly"]'
+
+# 4. namespace archive count on pbs01 (RUN ON pbs01) — vm/210 groups now >= 2 scheduled
+proxmox-backup-client snapshot list vm/210 --repository root@pam@localhost:pbs-store --ns jolarca-hv03 --output-format json \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); print("vm/210 snapshot count:", len(d))'
+--- end capture ---
+
+PASS CRITERIA (two consecutive SCHEDULED OK runs):
+  [ ] run 1  2026-12-09T00:30:05Z  OK   (already met — evidence run1-nightly-scheduled-20261209T141500Z-hv03.txt)
+  [ ] run 2  2026-12-10T00:30:0xZ  OK   (this file)
+  [ ] next-run re-armed to 2026-12-11T00:30:00Z
+  [ ] no new "job errors" vzdump rows after 00:30Z
+
+Only when run 2 is OK → set queue-7 to "automated" and add a Change History + CHANGELOG row.

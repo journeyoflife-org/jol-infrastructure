@@ -13,7 +13,8 @@
 # Installed at /usr/local/bin/jol-rotate-cipassword.sh, run by hand:
 #   ssh -t pve 'sudo jol-rotate-cipassword.sh 100 101 102'
 #
-# What it does per VMID: §0.3 snapshot -> read -rs (no echo) -> qm set
+# What it does per VMID: read the BEFORE digest (read-only) -> read -rs twice (no echo)
+# -> only now: create $PRE_DIR + .conf.before + §0.3 snapshot -> qm set
 # --cipassword -> prove the field changed by comparing TRUNCATED SHA-256
 # DIGESTS of the line (never the value) -> unset. One prompt for the whole set,
 # because today all three guests share one provisioning password (verified
@@ -52,7 +53,6 @@ fi
 
 TS="$(date +%Y%m%d-%H%M)"
 PRE_DIR="/root/prechange-$TS-cipassword"
-install -d -m 700 "$PRE_DIR"
 
 digest() { # sha-256 of the cipassword line, truncated: proves change, reveals nothing
     # Leading whitespace tolerated (F-20): an indented option line is still the credential field.
@@ -60,22 +60,20 @@ digest() { # sha-256 of the cipassword line, truncated: proves change, reveals n
 }
 
 echo "F-3 credential rotation — VMIDs ${VMIDS[*]} — $(date '+%F %T %Z')"
-echo "Pre-change copies + snapshots go to $PRE_DIR"
+echo "Pre-change copies + snapshots go to $PRE_DIR (created only once the run will proceed)"
 
-# --- capture BEFORE state, then one prompt -------------------------------------
+# --- capture BEFORE state: READ-ONLY until the operator has supplied a value ----
+# ⚠ ORDER FIXED 2026-11-01 (finding recorded as evidence §15b). The first version took the
+#   §0.3 snapshot BEFORE prompting, so an attempt whose input came back empty still mutated
+#   the host: measured at 2026-11-01T16:31:59Z-16:32:02Z, a refused run left
+#   `pre-f3-cipassword-20261101-1831` on VMIDs 100/101/102 (3 snapshots, 3 new [snapshot]
+#   stanzas each carrying the OLD hash) while printing "nothing was changed". That sentence
+#   was true of the credential and FALSE of the host. The snapshot is still taken strictly
+#   before any `qm set`, so the rollback guarantee is unchanged — it is the WASTE that moved.
 declare -A BEFORE
 for v in "${VMIDS[@]}"; do
     BEFORE[$v]="$(digest "/etc/pve/qemu-server/$v.conf")"
-    cp -p "/etc/pve/qemu-server/$v.conf" "$PRE_DIR/$v.conf.before"
-    echo "  vm $v: cipassword lines=$(grep -cE '^[[:space:]]*cipassword:' "/etc/pve/qemu-server/$v.conf") digest-before=${BEFORE[$v]:-none}"
-    # PVE snapshots capture the VM CONFIG too (that is why a .conf holds inline
-    # [snapshot] sections with parent:/snaptime:) — so this is a real rollback path.
-    if qm snapshot "$v" "pre-f3-cipassword-$TS" >/dev/null 2>&1; then
-        echo "  vm $v: snapshot pre-f3-cipassword-$TS taken"
-    else
-        echo "  vm $v: SNAPSHOT FAILED — aborting before any change (no rollback path otherwise)" >&2
-        exit 1
-    fi
+    echo "  vm $v: cipassword lines=$(grep -cE '^[[:space:]]*cipassword:' "/etc/pve/qemu-server/$v.conf") digest-before=${BEFORE[$v]:-none} (read-only so far)"
 done
 
 PW=''
@@ -83,12 +81,42 @@ printf 'Type the NEW cloud-init console password (input hidden, then confirmed):
 IFS= read -rs PW
 printf 'Type it once more to confirm:                          '
 IFS= read -rs PW2
-if [[ -z "$PW" || "$PW" != "$PW2" ]]; then
-    echo; echo "REFUSED: empty or mismatched input; nothing was changed." >&2
-    PW=''; PW2=''
+if [[ -z "$PW" ]]; then
+    # Measured cause (2026-11-01T16:31:58Z): the FIRST read returned 0 bytes and the refusal
+    # followed immediately — a clipboard paste into a hidden `read` can deliver nothing at all
+    # on a Wayland/XWayland session. Type it; do not paste.
+    echo; echo "REFUSED: the first read returned 0 bytes — no value was received at all." >&2
+    echo "         Type the password instead of pasting it (a paste into a hidden prompt can" >&2
+    echo "         deliver nothing). NOTHING HAS BEEN WRITTEN: no snapshot, no prechange copy," >&2
+    echo "         no qm set. Re-run this command when ready." >&2
+    PW=''; PW2=''; unset PW PW2
+    exit 1
+fi
+if [[ "$PW" != "$PW2" ]]; then
+    # Lengths only — never the value. Proves the two reads differ without disclosing anything.
+    echo; echo "REFUSED: the two entries differ (length ${#PW} vs ${#PW2}); nothing has been" >&2
+    echo "         written — no snapshot, no prechange copy, no qm set." >&2
+    PW=''; PW2=''; unset PW PW2
     exit 1
 fi
 echo
+
+# --- the run will proceed: create the rollback path NOW, before any mutation ----
+install -d -m 700 "$PRE_DIR"
+for v in "${VMIDS[@]}"; do
+    cp -p "/etc/pve/qemu-server/$v.conf" "$PRE_DIR/$v.conf.before"
+    # PVE snapshots capture the VM CONFIG too (that is why a .conf holds inline
+    # [snapshot] sections with parent:/snaptime:) — so this is a real rollback path.
+    if qm snapshot "$v" "pre-f3-cipassword-$TS" >/dev/null 2>&1; then
+        echo "  vm $v: snapshot pre-f3-cipassword-$TS taken"
+    else
+        echo "  vm $v: SNAPSHOT FAILED — aborting before any change (no rollback path otherwise)" >&2
+        echo "  Snapshots already taken in this run: $(printf '%s ' "${VMIDS[@]}")— roll them back with" >&2
+        echo "  qm delsnapshot <vmid> pre-f3-cipassword-$TS; the credential is still UNCHANGED." >&2
+        PW=''; PW2=''; unset PW PW2
+        exit 1
+    fi
+done
 
 # --- apply ---------------------------------------------------------------------
 fail=0
@@ -145,6 +173,11 @@ if command -v hv01-config-backup.sh >/dev/null 2>&1; then
             # a `[snapshot]` stanza carrying the OLD hash (measured 2026-10-31: 9 lines pre-change
             # = 1 live + 2/3/1 snapshot stanzas; +3 new snapshots ⇒ 12 after this run). A count of
             # 9 after rotation would mean the snapshots were NOT taken — it is not the pass signal.
+            # ⚠ AND 12 IS NOT A PASS SIGNAL EITHER, measured 2026-11-01T16:32Z: the operator's first
+            #   attempt refused at the prompt, yet the snapshots it had already taken pushed the
+            #   count from 9 to 12 (4/5/3 per VMID) with the credential UNCHANGED. The marker count
+            #   measures SNAPSHOT STANZAS, not rotation. The only proof this run rotated anything is
+            #   the digest pair printed above (digest-before -> after) plus the console login test.
             if (( CONFS == 0 )); then
                 echo "  VERIFY INCONCLUSIVE: 0 qemu-server confs in the archive — the F-3 gate inspected nothing" >&2
                 fail=1

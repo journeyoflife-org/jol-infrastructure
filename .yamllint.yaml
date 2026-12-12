@@ -6,6 +6,13 @@ extends: default
 # Exclude vendored, generated, and template directories.
 # Helm templates contain Go template directives ({{- }}) that are not valid YAML;
 # lint the rendered output via `helm template | yamllint` instead.
+#
+# The two cloud-init USERDATA files are excluded from THIS config only, and each is then linted with
+# `ansible/.yamllint-cloudinit.yaml` by `make lint-yaml` (finding F-35, 2026-11-01). Reason: their line
+# 1 must be the literal `#cloud-config` at column 0, which the `comments` rule flags as a warning — and
+# under `--strict` a warning fails the gate, so the "fix" yamllint suggests would break VM provisioning.
+# Excluding them here does NOT exempt them from linting; it moves them to a config that relaxes only
+# `comments`. Reach is proved in the make target, not assumed.
 ignore: |
   .venv/
   .terraform/
@@ -15,6 +22,9 @@ ignore: |
   helm/charts/*/templates/
   helm/charts/*/charts/
   node_modules/
+  ansible/roles/terraform_runner/files/cloud-init-userdata.yaml
+  ansible/roles/terraform_state_db/files/cloud-init-userdata.yaml
+  ansible/.yamllint-cloudinit.yaml
 
 rules:
   line-length:

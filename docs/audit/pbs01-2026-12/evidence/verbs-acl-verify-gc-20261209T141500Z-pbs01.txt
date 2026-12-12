@@ -1,0 +1,141 @@
+=== PBS version ===
+proxmox-backup 4.2.0
+=== TOP-LEVEL subcommands ===
+Error: no command specified.
+Possible commands: acl, acme, ad, cert, datastore, disk, dns, garbage-collection, help, ldap, network, node, notification, openid, prune-job, pull, push, remote, report, s3, subscription, sync-job, task, traffic-control, user, verify, verify-job, versions
+
+Usage:
+
+proxmox-backup-manager acl list [OPTIONS]
+proxmox-backup-manager acl update <path> <role> [OPTIONS]
+proxmox-backup-manager acme account deactivate <name> [OPTIONS]
+proxmox-backup-manager acme account info <name> [OPTIONS]
+proxmox-backup-manager acme account list [OPTIONS]
+proxmox-backup-manager acme account register <name> <contact> [OPTIONS]
+proxmox-backup-manager acme account update <name> [OPTIONS]
+proxmox-backup-manager acme cert order [OPTIONS]
+proxmox-backup-manager acme cert revoke
+proxmox-backup-manager acme plugin add <type> <id> --api <string> --data <string> [OPTIONS]
+proxmox-backup-manager acme plugin config <id> [OPTIONS]
+proxmox-backup-manager acme plugin list [OPTIONS]
+proxmox-backup-manager acme plugin remove <id>
+proxmox-backup-manager acme plugin set <id> [OPTIONS]
+proxmox-backup-manager ad create <realm> --server1 <string> [OPTIONS]
+proxmox-backup-manager ad delete <realm> [OPTIONS]
+proxmox-backup-manager ad list [OPTIONS]
+proxmox-backup-manager ad show <realm> [OPTIONS]
+proxmox-backup-manager ad sync <realm> [OPTIONS]
+proxmox-backup-manager ad update <realm> [OPTIONS]
+proxmox-backup-manager cert info
+proxmox-backup-manager cert update [OPTIONS]
+proxmox-backup-manager datastore create <name> <path> [OPTIONS]
+proxmox-backup-manager datastore list [OPTIONS]
+proxmox-backup-manager datastore mount <store> [OPTIONS]
+proxmox-backup-manager datastore remove <name> [OPTIONS]
+proxmox-backup-manager datastore s3-refresh <store>
+proxmox-backup-manager datastore show <name> [OPTIONS]
+proxmox-backup-manager datastore unmount <store> [OPTIONS]
+proxmox-backup-manager datastore update <name> [OPTIONS]
+proxmox-backup-manager datastore uuid-mount <uuid> [OPTIONS]
+proxmox-backup-manager disk fs create <name> --disk <string> [OPTIONS]
+proxmox-backup-manager disk fs delete <name>
+proxmox-backup-manager disk fs list [OPTIONS]
+proxmox-backup-manager disk initialize <disk> [OPTIONS]
+=== acl help ===
+Error: no command specified.
+Possible commands: list, update
+
+Usage:
+
+proxmox-backup-manager acl list [OPTIONS]
+proxmox-backup-manager acl update <path> <role> [OPTIONS]
+=== acl delete help ===
+Error: no such command 'delete'
+
+Usage:
+
+proxmox-backup-manager acl list [OPTIONS]
+proxmox-backup-manager acl update <path> <role> [OPTIONS]
+=== acl update help ===
+Error: parameter verification failed:
+- 'path': missing argument
+- 'role': missing argument
+Usage: proxmox-backup-manager acl update <path> <role> [OPTIONS]
+
+ <path>     <string>
+             Access control path.
+
+ <role>     <role>
+             Enum representing roles via their [PRIVILEGES] combination.
+
+             Since privileges are implemented as bitflags, each unique
+             combination of privileges maps to a single, unique `u64` value that
+             is used in this enum definition.
+
+Optional parameters:
+
+ --auth-id  <string>
+             Authentication ID
+ --delete   <boolean>
+             Remove permissions (instead of adding it).
+ --digest   <string>
+             Prevent changes if current configuration file has different SHA256
+             digest. This can be used to prevent concurrent modifications.
+ --group    <string>
+=== verify-job help ===
+Error: no command specified.
+Possible commands: create, list, remove, run, show, update
+
+Usage:
+
+proxmox-backup-manager verify-job create <id> --store <string> [OPTIONS]
+proxmox-backup-manager verify-job list [OPTIONS]
+proxmox-backup-manager verify-job remove <id> [OPTIONS]
+proxmox-backup-manager verify-job run <id> [OPTIONS]
+proxmox-backup-manager verify-job show <id> [OPTIONS]
+proxmox-backup-manager verify-job update <id> [OPTIONS]
+=== datastore help ===
+Error: no command specified.
+Possible commands: create, list, mount, remove, s3-refresh, show, unmount, update, uuid-mount
+
+Usage:
+
+proxmox-backup-manager datastore create <name> <path> [OPTIONS]
+proxmox-backup-manager datastore list [OPTIONS]
+proxmox-backup-manager datastore mount <store> [OPTIONS]
+proxmox-backup-manager datastore remove <name> [OPTIONS]
+proxmox-backup-manager datastore s3-refresh <store>
+proxmox-backup-manager datastore show <name> [OPTIONS]
+proxmox-backup-manager datastore unmount <store> [OPTIONS]
+proxmox-backup-manager datastore update <name> [OPTIONS]
+proxmox-backup-manager datastore uuid-mount <uuid> [OPTIONS]
+=== snapshot help (may be absent) ===
+Error: no such command 'snapshot'
+
+Usage:
+
+proxmox-backup-manager acl list [OPTIONS]
+proxmox-backup-manager acl update <path> <role> [OPTIONS]
+proxmox-backup-manager acme account deactivate <name> [OPTIONS]
+proxmox-backup-manager acme account info <name> [OPTIONS]
+proxmox-backup-manager acme account list [OPTIONS]
+proxmox-backup-manager acme account register <name> <contact> [OPTIONS]
+proxmox-backup-manager acme account update <name> [OPTIONS]
+proxmox-backup-manager acme cert order [OPTIONS]
+proxmox-backup-manager acme cert revoke
+proxmox-backup-manager acme plugin add <type> <id> --api <string> --data <string> [OPTIONS]
+proxmox-backup-manager acme plugin config <id> [OPTIONS]
+proxmox-backup-manager acme plugin list [OPTIONS]
+proxmox-backup-manager acme plugin remove <id>
+proxmox-backup-manager acme plugin set <id> [OPTIONS]
+proxmox-backup-manager ad create <realm> --server1 <string> [OPTIONS]
+proxmox-backup-manager ad delete <realm> [OPTIONS]
+=== garbage-collection help ===
+Error: no command specified.
+Possible commands: list, start, status
+
+Usage:
+
+proxmox-backup-manager garbage-collection list [OPTIONS]
+proxmox-backup-manager garbage-collection start <store> [OPTIONS]
+proxmox-backup-manager garbage-collection status <store> [OPTIONS]

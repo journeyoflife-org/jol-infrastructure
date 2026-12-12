@@ -51,7 +51,7 @@
 | **Role**           | hypervisor                                 |
 | **Environment**    | prod                                       |
 | **VLAN**           | 60 (Proxmox management)                  |
-| **Static IP**      | 10.60.60.20                              |
+| **Static IP**      | 10.60.60.20 — **RETIRED 2026-12-03** (chassis re-commissioned as pve-prod-hv03 / 10.60.60.22) |
 | **OS**             | Proxmox VE 9.2 (Debian 13 Trixie)         |
 | **Owner**          | jol-admin                                  |
 | **Purpose**        | Hypervisor for AI service VMs (RAG, MCP, Hermes) |
@@ -422,6 +422,7 @@ because it is the reason watchdog gates 9/10 (jobs.cfg-vs-scheduler agreement, l
 
 | Date       | Change | Evidence |
 |------------|--------|----------|
+| 2026-12-05 | **DECOMMISSION initiated (draft — change issue pending creation).** Chassis reinstalled 2026-12-03/04 as pve-prod-hv03 with all disks removed. Gates transferred to the decommission issue: (1) NIST SP 800-88 disposition of the removed NVMe 1.8 TB + HDD 1 TB **or** completed rotation of every key that lived on them (`pve-root-ca.key`, `authkey.key`, `pve-www.key`, cloud-init `cipassword` values — F-3/#128 is now MANDATORY, since the media left the chassis and the pre-fix tarballs travel with it); (2) `jol-hv01` PBS namespace retention decision — sole surviving copies, Art. 17 erasure gap on vm/102 (hermes) still unresolved per the 2026-11 teardown-datacheck; (3) retire 10.60.60.20 from `inventory/prod`, allow-lists and any stale firewall rules; (4) port-table rows Gi1/0/5–6 re-issued to hv03 (done 2026-12-05); (5) AGENTS.md §2.1–2.4 host references now stale (already flagged fleet-wide 2026-11-22). No pbs01 content was modified or deleted in this window. | `docs/servers/pve-prod-hv03.md` Change History 2026-12-03..05; `docs/network/dell-n2048-port-table.md` §2/§9; decommission issue (pending) |
 | 2026-07-31 | vmbr0/vmbr1 migrated to nic1 (Gi1/0/5, VLAN 60) / nic0 (Gi1/0/6, VLAN 40) | n2048-config-2026-07-31.txt |
 | 2026-08-08 | Network incident: vmbr1 had drifted to an isolated NAT bridge (`bridge-ports none`, hypervisor IP 10.40.40.1 squatting the gateway, iptables MASQUERADE to vmbr0) — contradicting the documented L2 design. Restored: `bridge-ports nic0`, NAT rule and host IP removed; rag/mcp/her reachable again from admin01 | `/etc/network/interfaces.bak-20260808`, n2048 session 2026-08-08 |
 | 2026-09-01 | Memory reconfiguration: her-prod-lt01 reduced 8 GB → 4 GB (no runtime, C1 CRITICAL, actual RSS was 2.4 GB). Balloon min set to 2048 MB. Total VM allocation 40 GB → 36 GB. Host available: 29 Gi / 62 Gi (53% free). Storage confirmed LVM thin on NVMe (no ZFS pool). ZFS ARC cap at 6.28 GB exists in `/etc/modprobe.d/zfs.conf` but is moot (no ZFS). | live `qm set 102` session 2026-09-01 |

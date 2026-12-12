@@ -1,0 +1,13 @@
+########## RUNS ON: pbs01 — DIFF rollback(before) vs current acl.cfg ##########
+backup(before): /var/backups/jol-acl-pbs-store-20261209T142757Z.cfg
+=== unified diff (before -> current); '-' = removed by me, '+' = added (should be NONE) ===
+1c1
+< acl:1:/datastore/pbs-store:backup-jolarca@pbs,backup-jolarca@pbs!hv03-push,pve-backup@pbs:DatastoreAudit
+---
+> acl:1:/datastore/pbs-store:backup-jolarca@pbs!hv03-push:DatastoreAudit
+=== any NEW principals not in before? (integrity gate) ===
+=== whole-store lines (current) — enumerate audit/poweruser vectors ===
+1:acl:1:/datastore/pbs-store:backup-jolarca@pbs!hv03-push:DatastoreAudit
+2:acl:1:/datastore/pbs-store:jol-llm-backup@pbs,jol-llm-backup@pbs!llm-token:DatastorePowerUser
+3:acl:1:/datastore/pbs-store:pve-backup@pbs:DatastoreBackup
+rc=0

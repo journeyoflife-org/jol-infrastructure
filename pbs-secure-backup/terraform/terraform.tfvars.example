@@ -1,0 +1,46 @@
+# -----------------------------------------------------------------------------
+# terraform.tfvars.example — COPY to terraform.tfvars (git-ignored) then fill in.
+#
+#   cp terraform.tfvars.example terraform.tfvars
+#
+# SECRETS: the two *_token(s) entries below are PLACEHOLDERS. Prefer injecting secrets
+# through the environment instead of a file, so no plaintext ever touches disk:
+#
+#   RUNS ON: workstation
+#   export TF_VAR_pve_api_token='root@pam!tf=00000000-0000-0000-0000-000000000000'
+#   export TF_VAR_tenant_tokens='{"jol"="jol-push=...", "vv"="vv-push=...", "ca"="ca-push=..."}'
+#
+# If you must use a file, `chmod 600 terraform.tfvars` and confirm it is in .gitignore
+# BEFORE you save it (a committed tfvars is a GDPR Art. 32 / SOC 2 CC6.1 finding).
+# -----------------------------------------------------------------------------
+
+pve_api_endpoint = "https://10.60.60.21:8006/"
+pve_api_token    = "REPLACE-or-use-TF_VAR_pve_api_token"
+
+# CA bundle for verifying the self-signed PVE cert (contents or a file() reference).
+# pve_tls_ca_cert = file("./pve-ca.pem")
+
+pbs_server          = "10.10.10.30"
+pbs_datastore       = "pbs-store"
+pbs_tls_fingerprint = "4B:93:A9:7E:0B:9A:89:EE:1A:9F:64:2C:40:E1:8F:3A:4A:91:92:D4:29:ED:F5:A6:1B:1D:B3:26:E6:4C:54:92"
+
+storage_names = {
+  jol = "pbs-jol"
+  vv  = "pbs-vv"
+  ca  = "pbs-ca"
+}
+
+tenant_userids = {
+  jol = "backup-jol@pbs"
+  vv  = "backup-vv@pbs"
+  ca  = "backup-ca@pbs"
+}
+
+# SENSITIVE — printed once by Phase 1. Prefer TF_VAR_tenant_tokens env over filling this.
+tenant_tokens = {
+  jol = "REPLACE-jol-push-secret"
+  vv  = "REPLACE-vv-push-secret"
+  ca  = "REPLACE-ca-push-secret"
+}
+
+gfs_prune_policy = "keep-daily=7,keep-weekly=4,keep-monthly=6"

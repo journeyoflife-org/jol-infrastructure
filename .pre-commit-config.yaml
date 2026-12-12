@@ -102,6 +102,24 @@ repos:
         files: ^(CHANGELOG\.md|AGENTS\.md|docs/.*\.(md|txt))$
         pass_filenames: false
 
+      # Added 2026-12-11. Fast LOCAL catch for the fleet-wide "never commit a tfstate"
+      # control, mirroring the CI job `secret-artifact-guard` and the Makefile target
+      # `check-secrets` — all three invoke the SAME script so local and CI cannot drift
+      # (the repo's own precedent: `make lint-yaml` is used in CI "so CI executes the same
+      # logic as the workstation"). `--self-test` runs a red/green fixture first so a blinded
+      # matcher fails the commit rather than passing silently (F-23 class). `always_run` +
+      # `pass_filenames:false` because this inspects the INDEX (`git ls-files`), not the
+      # changed-file list, so it must run on every commit regardless of which files touched.
+      # NOTE this is a CONVENIENCE gate (bypassable by `--no-verify` / commit-tree); the
+      # non-bypassable enforcement point is the CI job.
+      - id: tracked-secret-guard
+        name: Tracked-Artifact Secret Guard (tfstate/tfvars/keys)
+        entry: bash scripts/maintenance/check-tracked-secrets.sh --self-test
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [pre-commit]
+
   # --- General ---
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.6.0

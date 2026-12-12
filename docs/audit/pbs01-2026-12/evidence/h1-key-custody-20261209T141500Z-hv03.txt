@@ -1,0 +1,12 @@
+=== H-1 close: jolarca-pbs01 archive key present + perms (NOT catting) ===
+-rw------- 1 root www-data 256 Dec  9 01:31 /etc/pve/priv/storage/jolarca-pbs01.enc
+sha256:
+f404ace6bee011c2551d3fdc301294bc13b51259290fe2c5a36e97ea2f646dd5  /etc/pve/priv/storage/jolarca-pbs01.enc
+=== PBS storage stanza (fingerprint pin) ===
+pbs: jolarca-pbs01
+	datastore pbs-store
+	server 10.10.10.30
+	content backup
+	encryption-key 7f:90:2c:ed:6e:cb:42:8a:b8:d3:a6:12:09:07:bc:22:1a:98:0e:0b:fc:47:26:b8:d8:c3:d2:99:55:9a:03:bc
+	fingerprint 4B:93:A9:7E:0B:9A:89:EE:1A:9F:64:2C:40:E1:8F:3A:4A:91:92:D4:29:ED:F5:A6:1B:1D:B3:26:E6:4C:54:92
+	namespace jolarca-hv03

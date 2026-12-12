@@ -5,9 +5,22 @@ and no PRODUCTION change record may be left without a CC8.1 ticket reference.
 WHY THIS EXISTS (issue #134): `CHANGELOG.md` is the SOC 2 CC8.1 evidence artifact, and every
 record is a single markdown table row. In GFM a `|` inside a code span STILL splits a cell unless
 it is escaped as `\\|`. Six pre-existing rows (added 2026-10-22..24) carry raw pipes from shell
-snippets such as `lvs | grep -c vm-199`, which makes the row render with phantom columns — i.e.
-part of a compliance record is displayed in the wrong place, and anything that parses the table
-sees the wrong fields.
+snippets such as `lvs | grep -c vm-199`.
+
+CONSEQUENCE, measured against the specification instead of assumed (2026-11-12; GFM spec section
+4.10, Example 204): a row with MORE cells than its header is rendered with THE EXCESS IGNORED.
+Everything after the stray pipe shifts one column right and the final cell falls off the table,
+so in those six rows the tail of a compliance record -- the Ticket / evidence column -- was
+displayed NOWHERE, and a parser reading the row sees the wrong fields. Until 2026-11-12 this file
+called that "phantom columns", which is wrong in the direction of understatement: no extra column
+appears, the table keeps the header's width and silently loses content. The correction is
+recorded here rather than only applied, because the wrong word made the defect look cosmetic.
+
+WHY THE PREDICATE HERE IS `!=` AND NOT `>`: the general rule permits a row with FEWER cells than
+its header -- empty cells are inserted -- so a fleet-wide documentation census must flag only
+`cells > header` or it cries wolf at legal rows (measured: 3 such rows in this repo, all correct
+as written). This file is not a general table. The ledger schema DECLARES five columns, so a
+short row is a row missing a mandatory field. Both directions are defects here.
 
 ⚠ CLAIM CORRECTED 2026-11-01 (finding F-14). The #134 record said "nothing in CI catches this
 because infra-validate.yml skips docs-only merges entirely". Measured, that is WRONG in its
@@ -43,6 +56,7 @@ run in CI/pre-commit together with the real scan, so a regression of the checker
 import os
 import re
 import sys
+import tempfile
 
 UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
 DATA_ROW = re.compile(r"^\|\s+\d{4}-\d{2}-\d{2}T|^\|\s+_YYYY")
@@ -109,8 +123,10 @@ def scan(path: str) -> list:
 def scan_tickets(path: str) -> tuple:
     """Rows declaring a production change must name a CC8.1 issue (§0.3).
 
-    Returns (violations, grandfathered, total_prod_rows). A row counts as production when its
-    Scope column says prod/production and does not negate it. Only rows NOT in
+    Returns (violations, grandfathered, total_rows), where total_rows counts the rows this scan
+    could READ AT ALL (exactly five cells) -- not the production ones; the misnomer here is what
+    made a 2026-11-12 fixture expect 1 where the honest answer is 2. A row counts as production
+    when its Scope column says prod/production and does not negate it. Only rows NOT in
     TICKET_DEBT_BASELINE fail; the baseline may shrink, never grow (the ratchet).
     """
     violations, known = [], []
@@ -120,8 +136,14 @@ def scan_tickets(path: str) -> tuple:
             if not DATA_ROW.match(line):
                 continue
             cells = cells_of(line)
-            if len(cells) < 5:
-                continue                      # a phantom-column row is reported by scan()
+            if len(cells) != 5:
+                # A row whose cell count differs was written against a schema it does not match,
+                # so WHICH cell is the scope and which is the ticket is not knowable: reading
+                # cells[3]/cells[4] of a row split by a raw pipe would emit a confident section
+                # 0.3 verdict about fields that are not those fields (a real placeholder in the
+                # true Ticket column lands in cells[5] and would be reported clean). scan() owns
+                # such a row and already fails the run, so skipping here loses no coverage.
+                continue
             total += 1
             if not is_production_change(cells[3]) or not TICKET_PLACEHOLDER.search(cells[4]):
                 continue
@@ -179,6 +201,41 @@ def self_test() -> int:
     if "2026-08-29T20:30:00Z" not in TICKET_DEBT_BASELINE:
         print("FAIL sanity: the grandfathered baseline is missing its own entry")
         failed += 1
+
+    # File-level fixtures, added 2026-11-12. Until now the self-test exercised the pipe COUNTER
+    # and the scope predicate -- never scan() and never scan_tickets(), i.e. never the two
+    # functions that actually gate a merge. That is the startup-only-smoke pattern this repo
+    # already named for the MCP hosts (finding M3): a control whose firing has only ever been
+    # asserted. These fixtures write a throwaway ledger and require the exact line numbers.
+    ledger = (
+        "| Date | Author | Change | Scope | Ticket |\n"
+        "|------|--------|--------|-------|--------|\n"
+        "| 2026-10-31T00:00:00Z | @a | well-formed row | docs (test) | #1 |\n"
+        "| 2026-10-31T00:01:00Z | @a | raw pipe in a span: `lvs | grep -c x` | prod | #2 |\n"
+        "| 2026-10-31T00:02:00Z | @a | row missing its ticket column | prod |\n"
+        "| 2026-10-31T00:03:00Z | @a | placeholder ticket, five cells | prod | "
+        "TBD (CC8.1 issue) |\n"
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "CHANGELOG.md")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(ledger)
+        found, want = scan(path)
+        got_lines = sorted(no for no, _, _, _ in found)
+        good = got_lines == [4, 5] and want == 6
+        print("%-4s scan() flags exactly the over-cell and under-cell rows "
+              "(want [4, 5] of a 6-delimiter schema, got %s)" % ("ok" if good else "FAIL",
+                                                                 got_lines))
+        if not good:
+            failed += 1
+        violations, known, total = scan_tickets(path)
+        got_viol = sorted(no for no, _, _ in violations)
+        good = got_viol == [6] and known == [] and total == 2
+        print("%-4s scan_tickets() reports exactly the one placeholder row and reads only the "
+              "two five-cell rows (want [6] of 2 readable, got %s of %d; grandfathered %d)"
+              % ("ok" if good else "FAIL", got_viol, total, len(known)))
+        if not good:
+            failed += 1
     return 1 if failed else 0
 
 
@@ -200,7 +257,8 @@ def main(argv: list) -> int:
         print("ERROR %s:%d has %d cell delimiters, expected %d — an unescaped `|` inside the row "
               "splits a cell; escape it as \\|  |  %s…" % (path, no, got, exp, head))
     if bad:
-        print("CHANGELOG table check FAILED: %d row(s) would render with phantom columns" % len(bad))
+        print("CHANGELOG table check FAILED: %d row(s) render with their excess cells DROPPED "
+              "by GFM (content loss, not extra columns)" % len(bad))
         rc = 1
 
     violations, known, total = scan_tickets(path)
