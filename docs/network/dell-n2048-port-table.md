@@ -9,6 +9,8 @@
 >
 > **Updated 2026-11-30**: Gi1/0/7 + Gi1/0/8 commissioned for pve-prod-hv02 (issue #170); D4 resolved.
 >
+> **Updated 2026-12-14**: Gi1/0/47 re-homed admin01/10.10.10.50 (retired) → operator workstation/10.10.10.51 (issue #246).
+>
 > **Configuration applied**: 2026-07-31 — see `n2048-config-2026-07-31.txt`
 >
 > **⚠️ NO CREDENTIALS in this document. Use the secrets manager (see `docs/architecture/secret-flow.md`).**
@@ -49,7 +51,7 @@ These ports are verified against the repository source of truth.
 | Gi1/0/6 | pve-prod-hv01 (nic0) | Proxmox VM traffic (Killer E2500) → vmbr1 | 40 | access | — | **Active** (2026-08-08: VLAN 50 drift corrected to 40; VMs reachable — see Notes on Gi1/0/6) |
 | Gi1/0/7 | pve-prod-hv02 (nic1) | Proxmox VE 9.3.1 hypervisor — vmbr0 management (Intel I211-AT `24:4b:fe:55:b1:c4`) | 60 | access | 10.60.60.21 | **Active** (2026-11-30: converted off installer fallback 192.168.100.2 — see Notes on Gi1/0/7 / Gi1/0/8) |
 | Gi1/0/8 | pve-prod-hv02 (nic0) | Proxmox VM traffic (Realtek `24:4b:fe:55:b1:c5`) → vmbr1 | 30,40 | trunk | — | **Active** (2026-11-30: scoped from UNUSED allow-all to trunk allowed vlan 30,40, port-security removed, saved — see Notes) |
-| Gi1/0/47 | admin01 | Ubuntu admin workstation | 10 | access | 10.10.10.50 | **Active** |
+| Gi1/0/47 | workstation (`ubuntu`) | Operator workstation — VLAN 10 mgmt NIC `enp9s0` (`04:d9:f5:c8:ba:35`), NM profile `vlan10-mgmt`; was admin01/10.10.10.50 (retired) | 10 | access | 10.10.10.51 | **Active** (2026-12-14: re-homed per Option A — see Notes on Gi1/0/47) |
 | Gi1/0/48 | — | MikroTik RB5009 ether2 — uplink/router (STP root) | 10,20,30,40,50,60,70,85,90 | trunk | — | **Active** |
 
 ### Notes on Gi1/0/4 (llm-prod-lt01)
@@ -184,6 +186,36 @@ These ports are verified against the repository source of truth.
 - **iSCSI (Gi1/0/23, 10.70.70.20)** deferred until open decision D6 is
   closed.
 
+### Notes on Gi1/0/47 (operator workstation — was admin01)
+
+- **Re-homed 2026-12-14 (issue #246)**: the port now carries the operator
+  workstation's VLAN 10 management NIC `enp9s0` (MAC `04:d9:f5:c8:ba:35`,
+  `UP`/`LOWER_UP`, 1000 Mb/s) at static `10.10.10.51/24` — NetworkManager
+  profile `vlan10-mgmt`, no gateway, no auto-DNS, `never-default` (committed
+  2026-12-13 as `e744ae5`). This is the "Option A" prescribed in
+  `CHANGELOG.md` 2026-10-22T14:05Z and `docs/runbooks/pbs01-admin-ssh-access.md`:
+  place an admin host *inside* VLAN 10 on admin01's already-`access vlan 10`
+  port, so pbs01 is reachable on-link with no firewall change.
+- **Verified on-link (2026-12-14)**: `ip route get 10.10.10.30` → `dev enp9s0
+  src 10.10.10.51`; `ip neigh` → pbs01 `10.10.10.30` REACHABLE
+  (`10:60:4b:b1:74:36`). Same-switch workstation↔pbs01 ARP is clean because no
+  gateway is configured on this NIC (avoids the N2048 VLAN-10 ARP-flooding bug
+  that affects trunk-crossing paths).
+- **admin01 retired**: `10.10.10.50` is offline (100 % ICMP loss, ARP
+  INCOMPLETE, 2026-12-14) — consistent with ADR-008 ("admin01 no longer answers
+  ICMP or TCP"). Its former chrony-peer role on pbs01 was retired 2026-10-22
+  (ADR-008 §Still-open item 4, CLOSED), so reassigning the port does not degrade
+  pbs01 NTP; `.51` was chosen over `.50` deliberately for that reason.
+- **Hostname**: the workstation's static hostname is `ubuntu`; it has **no
+  ratified fleet hostname** — one is not invented here (tracked follow-up).
+- **⚠ Switch-side UNVERIFIED**: Gi1/0/47 `port-security` sticky-MAC state was
+  NOT read back — the N2048 CLI credential is a known gap
+  (`vlan-audit-2026-08-29.md` F2). Traffic flows on-link, so the port is not
+  err-disabled, but `show running-config interface gi1/0/47` (confirm the sticky
+  MAC re-learned to `04d9.f5c8.ba35` and the description updated) is
+  outstanding. Port changes to this active production port require a change
+  request (§10).
+
 ---
 
 ## 3. Port Table — Ready (Cabled, Configuration Pending)
@@ -297,7 +329,8 @@ but have no link (device not yet cabled or powered).
 | Hostname | IP | VLAN | Role | Site |
 |----------|----|------|------|------|
 | sw01-mgmt | 10.10.10.2 | 10 | Dell N2048 switch management | On-site |
-| admin01 | 10.10.10.50 | 10 | Ubuntu admin workstation | On-site |
+| admin01 | ~~10.10.10.50~~ **RETIRED** | 10 | Ubuntu admin workstation — offline 2026-12-14 (100 % ICMP loss, ARP INCOMPLETE); its Gi1/0/47 port re-homed to the operator workstation at 10.10.10.51 | — |
+| workstation (`ubuntu`) | 10.10.10.51 | 10 | Operator workstation — VLAN 10 mgmt NIC `enp9s0` (`04:d9:f5:c8:ba:35`), NM profile `vlan10-mgmt`; legitimate pbs01 admin-SSH source (ADR-008) | On-site |
 | stor01-mgmt | 10.10.10.30 | 10 | HP P4500 management NIC | On-site |
 | stor01-iscsi1 | 10.70.70.10 | 70 | HP P4500 iSCSI target #1 | On-site |
 | stor01-iscsi2 | 10.70.70.11 | 70 | HP P4500 iSCSI target #2 | On-site |
@@ -405,6 +438,7 @@ but have no link (device not yet cabled or powered).
 | Gi1/0/47 | "Move to VLAN 20, 10.20.20.10" | Keep VLAN 10, 10.10.10.50 | Admin workstation manages VLAN 10 devices |
 | Proxmox MGMT section | Two-NIC config (I211 + Killer E2500) | **Restored** — two NICs confirmed (nic0 + nic1) | Physical audit 2026-07-31 confirmed dual NIC |
 | admin01 IP | 10.10.10.50 AND 10.20.20.10 (contradictory) | 10.10.10.50 | Consistent with hostname registry |
+| Gi1/0/47 (2026-12-14) | admin01 / 10.10.10.50 | Operator workstation (`ubuntu`) / 10.10.10.51 | admin01 retired (offline); workstation `enp9s0` re-homed to this access-VLAN-10 port per Option A (CHANGELOG 2026-10-22T14:05Z, `pbs01-admin-ssh-access.md`); issue #246 |
 | Gi1/0/10 IP | Same IP as Gi1/0/11 (10.60.60.10 on both ports) | — (spare/failover, bond candidate) | Duplicate IP on two ports of one host causes MAC-flapping; address via bond only |
 | mcp01 IP | 10.40.40.10 | 10.40.40.11 (mcp-prod-lt01) | 10.40.40.10 = rag-prod-lt01 |
 | Credentials | "Administrator / lexx.lexx." in table | **REMOVED** | SOC 2 CC6.1, GDPR Art. 32 violation |
