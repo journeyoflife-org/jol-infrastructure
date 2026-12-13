@@ -27,8 +27,13 @@ host file or key material changes in this amendment — it aligns the paper with
 
 **Still open (conditions not met by the change itself):**
 
-1. Condition 1 — **the DHCP reservation is NOT yet created.** `192.168.88.249` is still `proto dhcp`, so
-   the `/32` can rot into intermittent access. Until the reservation exists this allowance is provisional.
+1. Condition 1 — **CLOSED 2026-12-14 (issue #244).** The DHCP reservation now exists: the MikroTik lease
+   for `192.168.88.249` (`04:D9:F5:C8:BA:36`, server `defconf`) was converted dynamic → static
+   (`/ip dhcp-server lease make-static`). Read-back: the lease lost its `D` flag with address/MAC/hostname
+   unchanged and status `bound`; the workstation still holds `192.168.88.249` on `enp4s0`, and
+   `ssh -o BatchMode=yes pbs01 'hostname'` → `pbs01` immediately after the change, so the `/32` accept
+   source is now pinned and the allowance is no longer provisional. Rollback (exact inverse): `make-dynamic`
+   on the same lease.
 2. `/ip firewall filter print` on the MikroTik remains uncaptured. It is no longer load-bearing (the path
    is demonstrably forwarded), but the router matrix should be recorded rather than inferred, and
    `vlan-audit-2026-08-29.md` §2 has already misled two sessions by being generalised beyond its source.
