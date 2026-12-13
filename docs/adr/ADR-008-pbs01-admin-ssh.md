@@ -16,6 +16,15 @@ fail2ban `ignoreip` and its 0/0 counters, `hv01 → pbs01:8007`, and the PBS ACL
 in the audit log as `key="firewall"` at `2026-10-22T18:28:48Z`.
 Evidence: `docs/compliance/evidence/pbs01-admin-ssh-20261022.txt` §1–§11.
 
+**Amended 2026-12-14 (Condition 4 only, issue #242):** the authorised workstation public key is now
+`SHA256:Km0lvT4nY5MBW3jLaKja1SThiMF9+AE7xsXLBa2g5pQ` (`jol-workstation-hv02-20261118`, ED25519) — the key
+the reinstated workstation presents and pbs01 authenticates (`ssh -o BatchMode=yes pbs01 'hostname'` →
+`pbs01`, re-proven 2026-12-14). The original `SHA256:5wSsJlMIANmTTvucmimQqYlVGsyVmq8daj7nOZkWlws`
+(`ubuntu24-jol-server-auth`) is RETIRED with the host that held it (2026-11-11 reinstall). No firewall rule,
+host file or key material changes in this amendment — it aligns the paper with the measured state; the stale
+`ubuntu24-jol-server-auth` line still in pbs01 `/root/.ssh/authorized_keys` is a separate host change
+(unblocked now that the new key authenticates, deliberately not bundled).
+
 **Still open (conditions not met by the change itself):**
 
 1. Condition 1 — **the DHCP reservation is NOT yet created.** `192.168.88.249` is still `proto dhcp`, so
@@ -89,7 +98,9 @@ Supporting conditions, all mandatory:
 3. `systemd-run --on-active=5min` restores the pre-change file — pbs01 has **no IPMI**, so a bad rule is
    otherwise a physical visit.
 4. Access stays key-only (`AllowUsers root`, password auth disabled); the workstation's *public* key
-   `SHA256:5wSsJlMIANmTTvucmimQqYlVGsyVmq8daj7nOZkWlws` is what is authorised.
+   `SHA256:Km0lvT4nY5MBW3jLaKja1SThiMF9+AE7xsXLBa2g5pQ` (`jol-workstation-hv02-20261118`, ED25519) is what
+   is authorised — **amended 2026-12-14, issue #242**; the originally authorised
+   `SHA256:5wSsJlMIANmTTvucmimQqYlVGsyVmq8daj7nOZkWlws` (`ubuntu24-jol-server-auth`) is retired with its host.
 5. The change is recorded in `CHANGELOG.md` with a CC8.1 issue reference.
 
 ## Consequences
