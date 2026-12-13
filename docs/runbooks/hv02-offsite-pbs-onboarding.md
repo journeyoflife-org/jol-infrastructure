@@ -109,6 +109,21 @@ ip route get 10.10.10.30          # expect: via 192.168.88.1 dev enp4s0
 #   sudo nmcli connection modify vlan20-workstation ipv4.routes "" && sudo nmcli connection up vlan20-workstation
 ```
 
+> **Executed 2026-12-13 (operator workstation):** the durable option above is now applied in full, after the
+> rejected profile autoconnected again and black-holed 10.10.10.0/24 (Firefox "Unable to connect" to the PBS
+> Web UI; probe source 10.20.20.10; next hop 10.20.20.1 ARP FAILED). Sequence: `nmcli connection down
+> vlan20-workstation && nmcli connection up vlan10-mgmt` (the `vlan10-mgmt` profile now exists: 10.10.10.51/24,
+> no gateway, never-default), autoconnect flags swapped (`vlan10-mgmt` yes / `vlan20-workstation` no), then
+> `nmcli connection delete vlan20-workstation` per this section. Rollback material: pre-delete profile dump at
+> `.staging/vlan20-workstation-profile-dump-20261213.txt` (124 lines). Read-backs after the fix:
+> `ip route get 10.10.10.30` → `dev enp9s0 src 10.10.10.51` (on-link), ICMP 0 % loss,
+> `https://10.10.10.30:8007/` GUI 200 / API 401, `ssh -o BatchMode=yes pbs01 'hostname'` → `pbs01`. The interim
+> `ip route del` step is moot: no profile remains that can re-install the shadow route.
+>
+> **Superseded 2026-12-13:** the identity gap below is closed in substance — the current workstation key
+> authenticates (`ssh -o BatchMode=yes pbs01 'hostname'` → `pbs01`). The ADR-008 fingerprint amendment and the
+> Condition 1 DHCP reservation remain as documented until separately verified.
+
 ⚠ **Expected residual failure even after 0.3**: `Permission denied (publickey)`, and the reason is an
 **identity** gap, not a routing one. The workstation's *current and only* key is
 `SHA256:Km0lvT4nY5MBW3jLaKja1SThiMF9+AE7xsXLBa2g5pQ` (`jol-workstation-hv02-20261118`, held by the agent,
