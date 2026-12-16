@@ -4,12 +4,10 @@
 # =============================================================================
 
 terraform {
-  backend "s3" {
-    bucket         = "jol-terraform-state-prod"
-    key            = "terraform.tfstate"
-    region         = "eu-central-1"
-    encrypt        = true
-    dynamodb_table = "jol-terraform-locks-prod"
-    kms_key_id     = "alias/jol-terraform-state-prod"
+  # ADR-010 (#253): state lives on the control host terraform.jol.lan (10.60.60.33)
+  # with a LOCAL backend, encrypted at rest by LUKS; off-host backup is mandatory.
+  # Supersedes ADR-001 (S3+DynamoDB) and JOL-TFRUNNER-20260925-01 (PostgreSQL pg).
+  backend "local" {
+    path = "terraform.tfstate"
   }
 }

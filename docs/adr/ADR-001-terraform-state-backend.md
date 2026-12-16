@@ -1,7 +1,10 @@
 # ADR-001: Terraform State Backend (S3 + DynamoDB)
 
 ## Status
-Accepted
+**Superseded by ADR-010** (2026-12-17, #253). The fleet is 100% on-prem and this
+S3 + DynamoDB design was never applied (AWS provider frozen). ADR-010 moves Terraform
+state to a local backend on the control host terraform.jol.lan (LUKS-encrypted). Retained
+as a historical design record; do not implement.
 
 ## Context
 We need a reliable, secure, and team-collaborative backend for Terraform state storage.

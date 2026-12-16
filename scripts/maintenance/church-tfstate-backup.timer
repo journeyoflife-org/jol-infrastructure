@@ -1,0 +1,8 @@
+[Unit]
+Description=Daily church Terraform state off-host backup
+[Timer]
+OnCalendar=*-*-* 03:15:00
+RandomizedDelaySec=600
+Persistent=true
+[Install]
+WantedBy=timers.target

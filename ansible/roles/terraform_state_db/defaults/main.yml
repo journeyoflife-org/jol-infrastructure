@@ -1,5 +1,11 @@
 # =============================================================================
 # role: terraform_state_db — defaults
+# DEPRECATED 2026-12-17 per ADR-010 (#253): the PostgreSQL `pg` state backend
+# host (tfstate-prod-01, VMID 205) was destroyed; Terraform state now lives on
+# the control host terraform.jol.lan (10.60.60.33) with a local backend. This
+# role is retained for reference only and must not be re-applied without an
+# ADR reversing ADR-010. Do not delete — historical design record.
+# =============================================================================
 # Dedicated PostgreSQL instance that hosts the Terraform `pg` state backend.
 # One host: tfstate-prod-01 (VMID 205, 10.60.60.32, VLAN 60, prox01).
 #

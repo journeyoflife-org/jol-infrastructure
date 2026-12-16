@@ -11,6 +11,8 @@
 >
 > **Updated 2026-12-14**: Gi1/0/47 re-homed admin01/10.10.10.50 (retired) → operator workstation/10.10.10.51 (issue #246).
 >
+> **Updated 2026-12-16**: Gi1/0/9 promoted spare → Active — church Terraform control host `terraform.jol.lan` (10.60.60.33), access VLAN 60 (issue #253).
+>
 > **Configuration applied**: 2026-07-31 — see `n2048-config-2026-07-31.txt`
 >
 > **⚠️ NO CREDENTIALS in this document. Use the secrets manager (see `docs/architecture/secret-flow.md`).**
@@ -51,6 +53,7 @@ These ports are verified against the repository source of truth.
 | Gi1/0/6 | pve-prod-hv01 (nic0) | Proxmox VM traffic (Killer E2500) → vmbr1 | 40 | access | — | **Active** (2026-08-08: VLAN 50 drift corrected to 40; VMs reachable — see Notes on Gi1/0/6) |
 | Gi1/0/7 | pve-prod-hv02 (nic1) | Proxmox VE 9.3.1 hypervisor — vmbr0 management (Intel I211-AT `24:4b:fe:55:b1:c4`) | 60 | access | 10.60.60.21 | **Active** (2026-11-30: converted off installer fallback 192.168.100.2 — see Notes on Gi1/0/7 / Gi1/0/8) |
 | Gi1/0/8 | pve-prod-hv02 (nic0) | Proxmox VM traffic (Realtek `24:4b:fe:55:b1:c5`) → vmbr1 | 30,40 | trunk | — | **Active** (2026-11-30: scoped from UNUSED allow-all to trunk allowed vlan 30,40, port-security removed, saved — see Notes) |
+| Gi1/0/9 | terraform.jol.lan (`enp4s0`) | Church Terraform/Ansible control host — VLAN 60 mgmt (Realtek RTL8111/8168 `f4:6d:04:57:51:71`) | 60 | access | 10.60.60.33 | **Active** (2026-12-16: promoted from spare — see Notes on Gi1/0/9; #253) |
 | Gi1/0/47 | workstation (`ubuntu`) | Operator workstation — VLAN 10 mgmt NIC `enp9s0` (`04:d9:f5:c8:ba:35`), NM profile `vlan10-mgmt`; was admin01/10.10.10.50 (retired) | 10 | access | 10.10.10.51 | **Active** (2026-12-14: re-homed per Option A — see Notes on Gi1/0/47) |
 | Gi1/0/48 | — | MikroTik RB5009 ether2 — uplink/router (STP root) | 10,20,30,40,50,60,70,85,90 | trunk | — | **Active** |
 
@@ -172,6 +175,23 @@ These ports are verified against the repository source of truth.
   unless the prompt shows `(config-if-Gi1/0/8)`; `show mac-address-table` is not a
   recognised verb — use the router `/interface bridge host print where vid=<n>`.
 
+### Notes on Gi1/0/9 (terraform.jol.lan — church control host)
+
+- **Promoted 2026-12-16 (issue #253)** from §6 spare to an access VLAN 60 management
+  port for the church Terraform/Ansible control host `terraform.jol.lan` (10.60.60.33).
+  Wired: laptop `enp4s0` (Realtek RTL8111/8168, MAC `f4:6d:04:57:51:71`) → Gi1/0/9.
+- **Applied over the serial console** (10.10.10.2 unreachable): `description
+  "TERRAFORM-X509-mgmt-VLAN60"`, `switchport mode access`, `switchport access vlan 60`,
+  `no switchport port-security`, `no shutdown`; saved via `end` → `copy running-config
+  startup-config` at privileged EXEC (the copy is rejected at `(config)#`).
+- **Verification**: `show running-config interface gigabitethernet 1/0/9` → access vlan 60
+  + `no shutdown` + no port-security; workstation `ping 10.60.60.33` 7/7 replies; SSH
+  key-only proven (`ssh -o BatchMode=yes jol@10.60.60.33`). Host key
+  SHA256:OSoYpijrl1eAk8JQruCmX0thLIUqCKBc/pwo6LGb4jM.
+- **Port-security removed** deliberately (single host; key-only SSH + MikroTik inter-VLAN
+  firewall are the controls). Re-arm `maximum 1 / violation shutdown` after the laptop MAC
+  is learned if a MAC-lock is desired.
+
 ### Notes on Gi1/0/10 / Gi1/0/11 (prox01 — Dell R640 Node 1)
 
 - **Hardware**: Dell PowerEdge R640, Service Tag JBJ1BW2, iDRAC9 on
@@ -274,7 +294,7 @@ These ports are verified against the repository source of truth.
 | Ports | Status |
 |-------|--------|
 | Gi1/0/1 | Shutdown — reserved future LAG (was old MikroTik trunk, link down) |
-| Gi1/0/9 | Shutdown — spare (Gi1/0/7 and Gi1/0/8 promoted to **Active** for pve-prod-hv02 on 2026-11-30 — see §2) |
+| Gi1/0/9 | Promoted to **Active** 2026-12-16 — church Terraform control host `terraform.jol.lan` (see §2 / Notes on Gi1/0/9) |
 | Gi1/0/14 – Gi1/0/18 | Shutdown — future R740 (arriving 4–8 wks) |
 | Gi1/0/26 – Gi1/0/39 | Shutdown — future/unused |
 | Gi1/0/43 – Gi1/0/46 | Shutdown — future iDRAC (R740) |
@@ -331,6 +351,7 @@ but have no link (device not yet cabled or powered).
 | sw01-mgmt | 10.10.10.2 | 10 | Dell N2048 switch management | On-site |
 | admin01 | ~~10.10.10.50~~ **RETIRED** | 10 | Ubuntu admin workstation — offline 2026-12-14 (100 % ICMP loss, ARP INCOMPLETE); its Gi1/0/47 port re-homed to the operator workstation at 10.10.10.51 | — |
 | workstation (`ubuntu`) | 10.10.10.51 | 10 | Operator workstation — VLAN 10 mgmt NIC `enp9s0` (`04:d9:f5:c8:ba:35`), NM profile `vlan10-mgmt`; legitimate pbs01 admin-SSH source (ADR-008) | On-site |
+| terraform.jol.lan | 10.60.60.33 | 60 | Church Terraform/Ansible control host (ASUS X509 laptop, `enp4s0`, LUKS, key-only SSH); N2048 Gi1/0/9; ADR-010/ADR-011 | On-site |
 | stor01-mgmt | 10.10.10.30 | 10 | HP P4500 management NIC | On-site |
 | stor01-iscsi1 | 10.70.70.10 | 70 | HP P4500 iSCSI target #1 | On-site |
 | stor01-iscsi2 | 10.70.70.11 | 70 | HP P4500 iSCSI target #2 | On-site |
