@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed — owner selected Option A (2026-12-17); flip to Accepted on review.**
+**Accepted — owner signed 2026-12-17. Option A (four per-controller control planes) is the estate architecture.**
 This ADR records the estate-wide IaC control-plane architecture. It is authored in
 the church reference-implementation repo (`jol-infrastructure`) as the **origin**;
 because the four controllers are separate GitHub orgs, the same principle must be
@@ -90,4 +90,4 @@ control plane while the rest are design targets.
 
 ## Approver
 
-[[@JourneyOfLife]]  Date: ______  (Status → Accepted on signature)
+[[@JourneyOfLife]]  Date: 2026-12-17  (Accepted)

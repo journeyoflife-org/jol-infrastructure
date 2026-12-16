@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed — owner decision required.** This record supersedes, in substance, the state-backend
+**Accepted (owner signed 2026-12-17).** This record supersedes, in substance, the state-backend
 decision still recorded as **Accepted** in `docs/adr/ADR-001-terraform-state-backend.md`
 (S3 + DynamoDB) and the ratified on-prem pivot recorded in
 `docs/compliance/evidence/change-record-tf-runner-proxmox-20260925.md` (change record
@@ -128,4 +128,4 @@ follow-up.
 
 ## Approver
 
-[[@JourneyOfLife]]  Date: ______
+[[@JourneyOfLife]]  Date: 2026-12-17  (Accepted)

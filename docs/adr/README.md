@@ -11,5 +11,5 @@
 | [ADR-007](ADR-007-descope-jol-core.md) | De-scope `jol-core` from Tier 0 | Accepted | 2026-09-19 |
 | [ADR-008](ADR-008-pbs01-admin-ssh.md) | Admin SSH Reachability to the Backup Server (pbs01) | Proposed | 2026-10-22 |
 | [ADR-009](ADR-009-descope-frozen-aws-tree.md) | De-scope the Frozen AWS Terraform Tree | Proposed (owner decision) | 2026-11-04 |
-| [ADR-010](ADR-010-terraform-state-local-control-host.md) | Terraform State — Local Backend on the Control Host | Proposed (owner decision) | 2026-12-16 |
-| [ADR-011](ADR-011-per-controller-control-planes.md) | Per-Controller Control Planes (Four Control Planes) | Proposed (Option A selected) | 2026-12-17 |
+| [ADR-010](ADR-010-terraform-state-local-control-host.md) | Terraform State — Local Backend on the Control Host | Accepted | 2026-12-16 |
+| [ADR-011](ADR-011-per-controller-control-planes.md) | Per-Controller Control Planes (Four Control Planes) | Accepted | 2026-12-17 |
