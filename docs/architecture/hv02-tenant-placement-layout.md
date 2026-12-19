@@ -1,9 +1,13 @@
 # pve-prod-hv02 — per-tenant storage & network layout (reinstall target)
 
-**Status**: DRAFT — agent-authored design. Not applied. Host-level allocation only: **tenant guest
-definitions do NOT live in `jol-infrastructure`** (AGENTS.md §1 rule 1; ADR-0005 §2). `ca-*`,
-`vv-*`, `ja-*` config belongs in `custos-arcae-control`, `viavitae-*`, `jolarca-*` respectively.
-This document carves out the host's *pools, VLANs, namespaces and keys* for each boundary.
+**Status**: DRAFT design — the storage/network target below is **not applied**, but a **partial synthetic
+provisioning HAS happened on the live host**: #214 cloned stopped vv-*/ca-* guests (VMIDs 304–309) off
+church template 9000 on the single unencrypted `vmdata`, sharing VLAN 40 (recorded + gated in
+`changes/CHG-hv02-coresidency-214.md`). Host-level allocation only: **tenant guest definitions do NOT
+live in `jol-infrastructure`** (AGENTS.md §1 rule 1; ADR-0005 §2). `ca-*`, `vv-*`, `ja-*` config belongs
+in `custos-arcae-control`, `viavitae-*`, `jolarca-*` respectively. This document carves out the host's
+*pools, VLANs, namespaces and keys* for each boundary — the state the co-residency must reach before
+any guest runs real data.
 
 **Governing constraint**: four unaffiliated data controllers are being co-located on one
 non-ECC / no-BMC / no-UPS consumer host. That is only tolerable as a **time-boxed** staging with
@@ -19,8 +23,8 @@ placed on hv02 at all** — move it to the R640 (prox01) as soon as it exists.
 | Tenant | VMs | Disk (GiB) | RAM (GiB) | On hv02? |
 |---|---|---:|---:|---|
 | Journey of Life (church) | jol-mcp, jol-rag, jol-hermes | 144 | 14 | **yes** |
-| Custos Arcae | ca-hermes, ca-mcp, ca-monitoring, ca-vault, ca-registry | 208 | 16 | **only if signed** — `ca-monitoring` re-opens the self-monitoring + segregation gates |
-| ViaVitae | vv-hermes, vv-mcp, vv-rag | 144 | 14 | **no** — blocked (no DPIA / controller / classification) |
+| Custos Arcae | ca-rag, ca-mcp, ca-hermes (built); ca-monitoring, ca-vault, ca-registry (not built) | 208 | 16 | **STOPPED synthetic clones 307–309 exist under #214** — measurement only; real data blocked until C-1..C-4 + governance (see `changes/CHG-hv02-coresidency-214.md`) |
+| ViaVitae | vv-rag, vv-mcp, vv-hermes | 144 | 14 | **STOPPED synthetic clones 304–306 exist under #214** — **no DPIA/controller/classification → real data still blocked**; shared VLAN 40, no backup |
 | JolArca (PCI) | ja-mcp, ja-rag, jolarca-hermes | 144 | 14 | **no** — CDE tenant; place on prox01/R640 |
 | **Total** | **14** | **640** | **58** | |
 
@@ -84,8 +88,11 @@ mandatory; a backup with an un-escrowed key is unreadable by design).
 
 ## 5. Governance gates that this layout does NOT satisfy on its own
 
-- **ViaVitae**: no data classification / controller determination / DPIA / Art. 28 DPA →
-  cannot be co-resident with the church trio; its slice is blocked until governance exists.
+- **ViaVitae**: no data classification / controller determination / DPIA / Art. 28 DPA. As of
+  2026-12-19 its guests (304–306) exist on hv02 **only as stopped, synthetic measurement clones**
+  under #214 (`changes/CHG-hv02-coresidency-214.md`); they **cannot carry real data** and the
+  compensating controls C-1..C-4 are not met until an ADR-004 amendment, per-tenant PBS custody
+  (#178) and the governance artifacts land. This is a time-boxed allowance, not co-residency approval.
 - **JolArca**: PCI CDE — even isolated VLANs on a shared hypervisor put segmentation-validation
   scope on the host; place on the R640 (ECC, iDRAC9, PLP) instead of hv02.
 - **`ca-*`**: guest definitions are a `custos-arcae` decision (`ca-vault` = HashiCorp Vault CE per
