@@ -53,7 +53,7 @@ These ports are verified against the repository source of truth.
 | Gi1/0/6 | pve-prod-hv01 (nic0) | Proxmox VM traffic (Killer E2500) → vmbr1 | 40 | access | — | **Active** (2026-08-08: VLAN 50 drift corrected to 40; VMs reachable — see Notes on Gi1/0/6) |
 | Gi1/0/7 | pve-prod-hv02 (nic1) | Proxmox VE 9.3.1 hypervisor — vmbr0 management (Intel I211-AT `24:4b:fe:55:b1:c4`) | 60 | access | 10.60.60.21 | **Active** (2026-11-30: converted off installer fallback 192.168.100.2 — see Notes on Gi1/0/7 / Gi1/0/8) |
 | Gi1/0/8 | pve-prod-hv02 (nic0) | Proxmox VM traffic (Realtek `24:4b:fe:55:b1:c5`) → vmbr1 | 30,40 | trunk | — | **Active** (2026-11-30: scoped from UNUSED allow-all to trunk allowed vlan 30,40, port-security removed, saved — see Notes) |
-| Gi1/0/9 | terraform.jol.lan (`enp4s0`) | Church Terraform/Ansible control host — VLAN 60 mgmt (Realtek RTL8111/8168 `f4:6d:04:57:51:71`) | 60 | access | 10.60.60.33 | **Active** (2026-12-16: promoted from spare — see Notes on Gi1/0/9; #253) |
+| Gi1/0/9 | terraform.jol.lan (`enp3s0`) | Church Terraform/Ansible control host — VLAN 60 mgmt (Realtek RTL8111/8168 `f4:6d:04:57:51:71`) | 60 | access | 10.60.60.33 | **Active** (2026-12-16: promoted from spare — see Notes on Gi1/0/9; #253) |
 | Gi1/0/47 | workstation (`ubuntu`) | Operator workstation — VLAN 10 mgmt NIC `enp9s0` (`04:d9:f5:c8:ba:35`), NM profile `vlan10-mgmt`; was admin01/10.10.10.50 (retired) | 10 | access | 10.10.10.51 | **Active** (2026-12-14: re-homed per Option A — see Notes on Gi1/0/47) |
 | Gi1/0/48 | — | MikroTik RB5009 ether2 — uplink/router (STP root) | 10,20,30,40,50,60,70,85,90 | trunk | — | **Active** |
 
@@ -179,7 +179,7 @@ These ports are verified against the repository source of truth.
 
 - **Promoted 2026-12-16 (issue #253)** from §6 spare to an access VLAN 60 management
   port for the church Terraform/Ansible control host `terraform.jol.lan` (10.60.60.33).
-  Wired: laptop `enp4s0` (Realtek RTL8111/8168, MAC `f4:6d:04:57:51:71`) → Gi1/0/9.
+  Wired: laptop `enp3s0` (Realtek RTL8111/8168, MAC `f4:6d:04:57:51:71`) → Gi1/0/9.
 - **Applied over the serial console** (10.10.10.2 unreachable): `description
   "TERRAFORM-X509-mgmt-VLAN60"`, `switchport mode access`, `switchport access vlan 60`,
   `no switchport port-security`, `no shutdown`; saved via `end` → `copy running-config
@@ -191,6 +191,15 @@ These ports are verified against the repository source of truth.
 - **Port-security removed** deliberately (single host; key-only SSH + MikroTik inter-VLAN
   firewall are the controls). Re-arm `maximum 1 / violation shutdown` after the laptop MAC
   is learned if a MAC-lock is desired.
+- **2026-12-19 corrections (issue #253).** (1) *NIC name erratum*: the wired Realtek boots as
+  **`enp3s0`**, not `enp4s0` as first recorded here — verified from live `ip -br link` and
+  `/etc/netplan/50-cloud-init.yaml` (netplan is name-matched to `enp3s0`; live address
+  `10.60.60.33/24` confirms). The switch binding is by MAC `f4:6d:04:57:51:71` + access VLAN 60,
+  so the Gi1/0/9 port configuration is **unaffected**; only the host-side interface label was wrong.
+  (2) *Wi-Fi removed at hardware level*: the Qualcomm Atheros wireless card was **physically
+  removed** from the laptop. Measured: `ip -br link` shows only `lo`+`enp3s0`, `NO_WIRELESS_INTERFACE`,
+  `rfkill` empty, single default route via `enp3s0`. This is the strongest form of the
+  second-default-route segregation control and supersedes the rfkill/blacklist software-disable plan.
 
 ### Notes on Gi1/0/10 / Gi1/0/11 (prox01 — Dell R640 Node 1)
 
@@ -351,7 +360,7 @@ but have no link (device not yet cabled or powered).
 | sw01-mgmt | 10.10.10.2 | 10 | Dell N2048 switch management | On-site |
 | admin01 | ~~10.10.10.50~~ **RETIRED** | 10 | Ubuntu admin workstation — offline 2026-12-14 (100 % ICMP loss, ARP INCOMPLETE); its Gi1/0/47 port re-homed to the operator workstation at 10.10.10.51 | — |
 | workstation (`ubuntu`) | 10.10.10.51 | 10 | Operator workstation — VLAN 10 mgmt NIC `enp9s0` (`04:d9:f5:c8:ba:35`), NM profile `vlan10-mgmt`; legitimate pbs01 admin-SSH source (ADR-008) | On-site |
-| terraform.jol.lan | 10.60.60.33 | 60 | Church Terraform/Ansible control host (ASUS X509 laptop, `enp4s0`, LUKS, key-only SSH); N2048 Gi1/0/9; ADR-010/ADR-011 | On-site |
+| terraform.jol.lan | 10.60.60.33 | 60 | Church Terraform/Ansible control host (ASUS X509 laptop, `enp3s0`, LUKS, key-only SSH, Wi-Fi card physically removed); N2048 Gi1/0/9; ADR-010/ADR-011 | On-site |
 | stor01-mgmt | 10.10.10.30 | 10 | HP P4500 management NIC | On-site |
 | stor01-iscsi1 | 10.70.70.10 | 70 | HP P4500 iSCSI target #1 | On-site |
 | stor01-iscsi2 | 10.70.70.11 | 70 | HP P4500 iSCSI target #2 | On-site |
