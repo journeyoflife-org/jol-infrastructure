@@ -1,12 +1,18 @@
 [Unit]
-Description=Church control-plane Terraform state off-host backup (ADR-010 compensating control)
+# Runs on the operator WORKSTATION: pulls church tfstate from the laptop over SSH
+# and stores an encrypted restic repo on /mnt/backup (see the script header).
+# Inert until TFSTATE_BACKUP_ENABLED=1 is set in the EnvironmentFile.
+Description=Church Terraform state off-host backup — workstation pulls from the laptop (ADR-010 compensating control)
 Documentation=docs/adr/ADR-010-terraform-state-local-control-host.md
 Wants=network-online.target
 After=network-online.target
 
 [Service]
 Type=oneshot
-# Inert until TFSTATE_RESTIC_REPO is set (see the drop-in); unset => logs LOCAL-ONLY, exits 0.
+# Run as the operator user: the laptop SSH trust and the $HOME-based pass/stage defaults
+# belong to jol. Only /mnt/backup/church-tfstate needs a one-time `sudo chown jol` (root dir).
+User=jol
+# Inert until TFSTATE_BACKUP_ENABLED is set (see the drop-in); unset => logs NOT-CONFIGURED, exits 0.
 EnvironmentFile=-/etc/church-tfstate-backup/env
 ExecStart=/usr/local/bin/church-tfstate-backup.sh
 # self-serialise; do not stack runs
