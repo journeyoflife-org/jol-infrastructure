@@ -269,6 +269,27 @@ was unlogged; the F-3 rotation of `pve-root-ca.key`/`authkey.key` is still owed 
 returning (`10.60.60.20` → `No route to host` from the workstation).
 
 
+### Church (JOL) PBS backup plane — added 2026-12-20 (issue **#178**)
+
+The **church** tenant's own backup plane, built with the corrections proven on the marketplace plane
+(#263) and active on the first pass: PVE storage `jol-pbs01` → `pbs-store` @ `10.10.10.30`,
+`nodes pve-prod-hv02`, **active, 2.1 TiB**, scoped to namespace `ns/jol-hv02` with principal
+`backup-jolhv02@pbs` + token `hv02-push`, union namespace-scoped ACL (`DatastoreAudit` on the store +
+`DatastorePowerUser` on `ns/jol-hv02` only) and its **own client-side archive key** (distinct from the
+marketplace `jolarca-pbs01` key and from the lost church-fleet `pbs01.enc`). vzdump job
+`jol-hv02-nightly`: `enabled`, `mode snapshot`, `schedule 04:00`, `vmid 301,302,303`,
+`prune-backups keep-daily=7,keep-weekly=4,keep-monthly=6`. Archive key **paper-escrowed** (owner
+attested 2026-12-21, machine-unverifiable); loose key + both token copies shredded after confirming the
+operational `.enc` persists; storage stayed active.
+
+⚠ **Registration + job are DONE; the trio are NOT yet *proven protected*.** That verdict requires the
+**first scheduled run** to produce `ns/jol-hv02/vm/{301,302,303}` groups AND a **restore drill** to a
+ratified scratch VMID (**399**, #174 amendment) with the **negative-encryption gate** (`7d9acfc`).
+`storage.cfg` now carries **two** pbs stanzas (`jol-pbs01` + `jolarca-pbs01`); the 2026-12-06/12-10
+checklist rows reading "0 pbs stanzas / pbs01 NOT registered / trio unprotected" are superseded on
+those facts. Templates 9000/9003 excluded. Custody row in
+`docs/compliance/sops-age-key-custody-plan.md` §3b; method `docs/runbooks/hv02-offsite-pbs-onboarding.md`.
+
 ### Marketplace (JolArca) PBS backup plane — added 2026-12-20 (issue **#263**)
 
 **One** PVE `pbs` storage is now registered on hv02: `jolarca-pbs01` → `pbs-store` @ `10.10.10.30`,
@@ -670,6 +691,7 @@ to no controller, and be destroyed or converted before tenant workloads land.
 
 | Date | Change | Evidence |
 |------|--------|----------|
+| 2026-12-20T23:10:00Z | Built the CHURCH (JOL) PBS backup plane, closing the #178 infrastructure gate: pbs01 user backup-jolhv02@pbs + token hv02-push (file-relay 0600, both token copies later shredded) + dir ns/jol-hv02 + union namespace-scoped ACL (DatastoreAudit store, DatastorePowerUser on ns/jol-hv02 only); hv02 pvesh create /storage jol-pbs01 with nodes pve-prod-hv02 = active 2.1 TiB, .pw/.enc 600; vzdump job jol-hv02-nightly 04:00 snapshot vmid 301,302,303 prune keep-daily=7/weekly=4/monthly=6. Applied the #263 corrections and it went active first pass. Church archive key paper-escrowed (owner attested 2026-12-21), loose copies shredded after .enc confirmed. Trio NOT yet proven protected until first run + restore drill to ratified 399 + negative-encryption gate. Two pbs stanzas now on the node. No secret committed. | issue #178; `docs/compliance/sops-age-key-custody-plan.md` §3b; `pvesm status`; pbs01 acl.cfg |
 | 2026-12-20T22:50:00Z | Onboarded the marketplace (JolArca) PBS backup plane (issue #263, close of section 4 gate C-3 as an infrastructure precondition, NOT a placement approval): pbs01 user backup-jolarcahv02@pbs + token hv02-push minted via file-relay to a 0600 file + dir ns/jolarca-hv02 + a union namespace-scoped ACL (DatastoreAudit on the store, DatastorePowerUser on the tenant ns only, no church-ns power); hv02 pvesh create /storage jolarca-pbs01 with nodes pve-prod-hv02 = active 2.1 TiB, .pw/.enc root:www-data 600. Root-caused a disabled/active-0 storage to nodes carrying the SSH alias hv02 instead of the real node name pve-prod-hv02 (the earlier GUI-only conclusion was wrong; enabled being CLI-unsettable is irrelevant). Token-only ACL returned missing Datastore.Audit until a second acl update for the bare user merged it into the union line, after which proxmox-backup-client list from hv02 returned rc=0. Archive key paper-escrowed (owner attested 2026-12-21, machine-unverifiable); loose key+token shredded after confirming .enc persists. DISCLOSED and neutralized: an earlier attempt wrote the key inline into storage.cfg and a diagnostic sed printed it to the transcript; that storage was deleted and its key rotated before any backup, zero blast radius. Still open: church trio 301-303 unprotected (church plane #178 unregistered); vzdump job + restore drill deferred (no ja-prod-* VMIDs); RSK-017/RA-2026-017 unsigned; vmdata encryption off. No secret value committed. | issue #263; `docs/runbooks/jolarca-hv02-pbs-plane.md`; `pvesm status`; pbs01 `/etc/proxmox-backup/acl.cfg` |
 | 2026-12-09T23:48:13Z | Renamed trial VMs to fleet grammar: 304-306 lt-vilnius-01-vv-prod-rag01/mcp01/hermes01, 307-309 lt-vilnius-01-ca-prod-rag01/mcp01/hermes01 (was arka-*, which collided with the JolArca marketplace token on hv03; ca- matches custos-arcae-control). PVE label + in-guest hostname + /etc/hosts done; PVE name==guest hostname, 6 machine-ids still unique. Baked qemu-guest-agent into NEW template 9003 tpl-ubuntu2404-20261017-agent (clone 9000, resize 16G, install, truncate machine-id, strip IP, qm template); verified by throwaway clone 310 (agent answered qm guest exec with no install, fresh machine-id 47d5e949), destroyed clean, 9000 retained. Capacity correction: hv02 zvols THICK (refreservation), growth charges pool now; vmdata 399/952 (42 pct). Backup #178 human-blocked (pbs01 reachable, needs scoped token + paper-escrowed key before first backup). SUPERSEDES the 2026-12-01 church-tier-only stance for synthetic data under #214. | #214 |
 | 2026-12-09T23:08:41Z | 6 synthetic trial VMs placed from template 9000 under #212 posture for capacity measurement: 304 vv-rag / 305 vv-mcp / 306 vv-hermes (ViaVitae) + 307 arka-rag / 308 arka-mcp / 309 arka-hermes (Custos Arcae), vmdata VLAN 40, IPs .60-65 (ping-proven free), resize-before-boot, balloon 0. 6 distinct machine-ids + hostnames proven via qm guest exec exitcode 0. Template 9000 un-baked so installed qemu-guest-agent 8.2.2 into all six (apt-get update + ForceIPv4 needed). Deviations recorded: NO backup (#178 open, unprotected), vmdata encryption off, shared VLAN 40, church-template ciuser inherited; revert at first real data or R640 ~100d. JolArca PCI excluded (stays hv03). Receipt on #214. | #214 |
