@@ -112,13 +112,16 @@ Never dump church 301–303 into `ns/jolarca-hv02` — AGENTS §0.2 commingling.
 file, then the **negative-encryption gate** (`.enc` aside → restore REFUSED). The ratified image ships
 no guest agent → archives are **crash-consistent**; do not assume fs-freeze.
 
-## Custody register (required — the escrow is worthless if untracked)
+## Custody register (DONE — landed in jolarca-infrastructure#78)
 
-The single-paper-copy posture for a pre-launch JolArca tenant must carry a **key-custody register row**
-naming the single-custodian risk + its upgrade trigger/expiry (first real data, second tenant VM,
-hardware fault, SLA) — the #185-style clause. Because this is a **marketplace** tenant, the register
-row belongs in the **`jolarca-compliance` / marketplace** custody register (AGENTS §0.2 tree
-separation), cross-referenced from this repo — not recorded only here.
+The single-paper-copy posture for a pre-launch JolArca tenant is carried as a **key-custody register
+row** in `jolarca-infrastructure` `security/key-custody.md` (added **2026-12-21** via PR **#78**,
+squash-merged to `origin/main 57afd02`), naming the single-custodian risk + its upgrade trigger/expiry
+(first real data, second tenant VM, hardware fault, SLA) — the #185-style clause, mirroring the
+`jolarca-hv03` row. **Routing correction:** the *key-custody register* lives in `jolarca-infrastructure`
+(operational), while the co-residency **risk acceptance RSK-017** lives in `jolarca-compliance` — both
+marketplace-tree (AGENTS §0.2), different repos. Earlier drafts of this runbook mis-named the former as
+`jolarca-compliance`.
 
 ## Still-open gap this does NOT close
 

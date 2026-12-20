@@ -286,8 +286,7 @@ would breach AGENTS §0.2). So the standing finding "**hv02 has no off-host copy
 unprotected**" remains TRUE. `storage.cfg` now carries exactly one `pbs` stanza (`jolarca-pbs01`); the
 2026-12-06 checklist rows reading "0 pbs stanzas / pbs01 NOT registered" describe the **church** plane
 and are otherwise superseded. The marketplace archive key is paper-escrowed (owner attested 2026-12-21,
-machine-unverifiable); its **key-custody register row is owed in the marketplace custody register**
-(`jolarca-compliance`, per §0.2 tree separation).
+machine-unverifiable); its **key-custody register row landed in `jolarca-infrastructure` `security/key-custody.md` (PR #78, main 57afd02)** — the marketplace-tree operational custody register, per AGENTS §0.2 (distinct from the RSK-017 risk acceptance, which lives in `jolarca-compliance`).
 
 ## Secrets / SSH policy
 
