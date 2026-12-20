@@ -269,6 +269,26 @@ was unlogged; the F-3 rotation of `pve-root-ca.key`/`authkey.key` is still owed 
 returning (`10.60.60.20` → `No route to host` from the workstation).
 
 
+### Marketplace (JolArca) PBS backup plane — added 2026-12-20 (issue **#263**)
+
+**One** PVE `pbs` storage is now registered on hv02: `jolarca-pbs01` → `pbs-store` @ `10.10.10.30`,
+`nodes pve-prod-hv02`, **active, 2.1 TiB**, scoped to pbs01 namespace `ns/jolarca-hv02` with its own
+principal `backup-jolarcahv02@pbs` + token `hv02-push` + union, namespace-scoped ACL (`DatastoreAudit`
+on the store + `DatastorePowerUser` on the tenant ns only) + its own client-side archive key. It is a
+**key-isolated marketplace tenant plane** — full build and the three measured defects (union-ACL, the
+`--nodes` must be the real node name not the alias, and never read `storage.cfg`) are in
+[`docs/runbooks/jolarca-hv02-pbs-plane.md`](../runbooks/jolarca-hv02-pbs-plane.md).
+
+⚠ **This does NOT protect the church trio 301–303.** The **church** plane (`jol-pbs01` / `ns/jol-hv02`,
+issue **#178**) is **still unregistered**, and **no vzdump job exists on either plane** (the marketplace
+job is deferred until `ja-prod-*` VMIDs exist — dumping church guests into the marketplace namespace
+would breach AGENTS §0.2). So the standing finding "**hv02 has no off-host copy; the trio are
+unprotected**" remains TRUE. `storage.cfg` now carries exactly one `pbs` stanza (`jolarca-pbs01`); the
+2026-12-06 checklist rows reading "0 pbs stanzas / pbs01 NOT registered" describe the **church** plane
+and are otherwise superseded. The marketplace archive key is paper-escrowed (owner attested 2026-12-21,
+machine-unverifiable); its **key-custody register row is owed in the marketplace custody register**
+(`jolarca-compliance`, per §0.2 tree separation).
+
 ## Secrets / SSH policy
 
 - Fleet convention: **key-only** root SSH, no credentials in argv/history.
@@ -651,6 +671,7 @@ to no controller, and be destroyed or converted before tenant workloads land.
 
 | Date | Change | Evidence |
 |------|--------|----------|
+| 2026-12-20T22:50:00Z | Onboarded the marketplace (JolArca) PBS backup plane (issue #263, close of section 4 gate C-3 as an infrastructure precondition, NOT a placement approval): pbs01 user backup-jolarcahv02@pbs + token hv02-push minted via file-relay to a 0600 file + dir ns/jolarca-hv02 + a union namespace-scoped ACL (DatastoreAudit on the store, DatastorePowerUser on the tenant ns only, no church-ns power); hv02 pvesh create /storage jolarca-pbs01 with nodes pve-prod-hv02 = active 2.1 TiB, .pw/.enc root:www-data 600. Root-caused a disabled/active-0 storage to nodes carrying the SSH alias hv02 instead of the real node name pve-prod-hv02 (the earlier GUI-only conclusion was wrong; enabled being CLI-unsettable is irrelevant). Token-only ACL returned missing Datastore.Audit until a second acl update for the bare user merged it into the union line, after which proxmox-backup-client list from hv02 returned rc=0. Archive key paper-escrowed (owner attested 2026-12-21, machine-unverifiable); loose key+token shredded after confirming .enc persists. DISCLOSED and neutralized: an earlier attempt wrote the key inline into storage.cfg and a diagnostic sed printed it to the transcript; that storage was deleted and its key rotated before any backup, zero blast radius. Still open: church trio 301-303 unprotected (church plane #178 unregistered); vzdump job + restore drill deferred (no ja-prod-* VMIDs); RSK-017/RA-2026-017 unsigned; vmdata encryption off. No secret value committed. | issue #263; `docs/runbooks/jolarca-hv02-pbs-plane.md`; `pvesm status`; pbs01 `/etc/proxmox-backup/acl.cfg` |
 | 2026-12-09T23:48:13Z | Renamed trial VMs to fleet grammar: 304-306 lt-vilnius-01-vv-prod-rag01/mcp01/hermes01, 307-309 lt-vilnius-01-ca-prod-rag01/mcp01/hermes01 (was arka-*, which collided with the JolArca marketplace token on hv03; ca- matches custos-arcae-control). PVE label + in-guest hostname + /etc/hosts done; PVE name==guest hostname, 6 machine-ids still unique. Baked qemu-guest-agent into NEW template 9003 tpl-ubuntu2404-20261017-agent (clone 9000, resize 16G, install, truncate machine-id, strip IP, qm template); verified by throwaway clone 310 (agent answered qm guest exec with no install, fresh machine-id 47d5e949), destroyed clean, 9000 retained. Capacity correction: hv02 zvols THICK (refreservation), growth charges pool now; vmdata 399/952 (42 pct). Backup #178 human-blocked (pbs01 reachable, needs scoped token + paper-escrowed key before first backup). SUPERSEDES the 2026-12-01 church-tier-only stance for synthetic data under #214. | #214 |
 | 2026-12-09T23:08:41Z | 6 synthetic trial VMs placed from template 9000 under #212 posture for capacity measurement: 304 vv-rag / 305 vv-mcp / 306 vv-hermes (ViaVitae) + 307 arka-rag / 308 arka-mcp / 309 arka-hermes (Custos Arcae), vmdata VLAN 40, IPs .60-65 (ping-proven free), resize-before-boot, balloon 0. 6 distinct machine-ids + hostnames proven via qm guest exec exitcode 0. Template 9000 un-baked so installed qemu-guest-agent 8.2.2 into all six (apt-get update + ForceIPv4 needed). Deviations recorded: NO backup (#178 open, unprotected), vmdata encryption off, shared VLAN 40, church-template ciuser inherited; revert at first real data or R640 ~100d. JolArca PCI excluded (stays hv03). Receipt on #214. | #214 |
 | 2026-12-09T16:25:48Z | Installed + enabled qemu-guest-agent on trio 301/302/303 (agent 8.2.2, agent enabled=1); verified by qm guest exec hostname exitcode 0 per VM; 301 dpkg clean. Upgrades #178 backups to application-consistent + graceful shutdown. Template 9000 still agentless - rebuild follow-up. | #212 |
