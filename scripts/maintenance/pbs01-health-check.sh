@@ -302,6 +302,33 @@ if [[ -z "${FROZEN_GROUPS// /}" ]]; then
     info "gate 5b: no groups under a frozen-retention assertion — every former retained producer (ns/jol-hv01/*, ns/jol-llm/*) was destroyed by the 2026-12-21 full-wipe disposition (source + custodian copies + drives removed; see docs/compliance/erasure-log.md). Intentional erasure, NOT a silent-green gap; re-add a group here only if a future plane is retired while its archive is kept."
 fi
 
+# --- 5c. Coverage cross-check: every archived group is asserted ---------------
+# Self-audits the FRESH_GROUPS / FROZEN_GROUPS lists against what is ACTUALLY on the
+# datastore. A group that has landed (so a producer exists and is writing nightly) but
+# appears in NEITHER list is monitored by nobody — its backups could silently stop and no
+# gate would notice. This is the mirror of the born-unprotected rule (7d9acfc): a guest
+# added to a job creates a group here; if nobody also adds it to FRESH_GROUPS, monitoring
+# has a hole. Enumeration is scoped to ns/*/ (never the datastore root — it walks .chunks/).
+PRESENT=""
+for nsd in "${BACKUP_ROOT}"/ns/*/; do
+    [[ -d "$nsd" ]] || continue
+    nsn="$(basename "$nsd")"
+    for t in vm host; do
+        for g in "${nsd}${t}"/*/; do
+            [[ -d "$g" ]] || continue
+            PRESENT="${PRESENT} ns/${nsn}/${t}/$(basename "$g")"
+        done
+    done
+done
+ASSERTED=" ${FRESH_GROUPS} ${FROZEN_GROUPS} "
+for grp in $PRESENT; do
+    case "$ASSERTED" in
+        *" $grp "*) ;;
+        *) alert "archived group ${grp} is present on ${DATASTORE} but appears in NEITHER FRESH_GROUPS nor FROZEN_GROUPS — its backups are unmonitored; add it to FRESH_GROUPS (live producer) or retire it via an erasure-log entry" ;;
+    esac
+done
+[[ -n "${PRESENT// /}" ]] && info "gate 5c: ${PRESENT## } — cross-checked against FRESH+FROZEN"
+
 # --- 6. ACL drift on the hv01 namespace ------------------------------------
 if [[ -r /etc/proxmox-backup/acl.cfg ]]; then
     grep -q 'jol-hv01' /etc/proxmox-backup/acl.cfg || \

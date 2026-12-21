@@ -32,7 +32,10 @@ pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; FAIL=$((FAIL + 1)); }
 
 # --- Extract the real gate region ------------------------------------------
-awk '/^# --- 5\. Freshness per group/,/^# --- 6\. ACL drift/' "$SRC" \
+# Gate 5 + 5b only (STOP before 5c): 5c re-scans the whole ns/ tree against the lists,
+# so if it were included it would react to the mutation fixtures T4-T8 and make the
+# baseline "alerts=0" assertions about 5/5b meaningless. 5c gets its own isolated root below.
+awk '/^# --- 5\. Freshness per group/,/^# --- 5c\./' "$SRC" \
     | sed '$d' > "$WORK/gate.sh"
 if [[ ! -s "$WORK/gate.sh" ]]; then
     printf 'FATAL: could not extract gate 5/5b from %s — the fixture would test nothing\n' "$SRC" >&2
@@ -210,6 +213,39 @@ else
 fi
 if [[ "$ALERTS" -eq 0 ]]; then pass "T9 retirement raises no CRITICAL (authorized erasure, not a gap)"
 else fail "T9 unexpected alerts=$ALERTS: $(cat "$ALERT_LOG")"; fi
+
+# === T10: gate 5c coverage cross-check (isolated tree) =====================
+# 5c lists what is on the datastore and flags any group in neither FRESH_GROUPS nor
+# FROZEN_GROUPS. Isolated root so it never collides with the T1-T8 mutation tree.
+printf '\n== T10 gate 5c: archived group must be in one of the lists ==\n'
+awk '/^# --- 5c\./,/^# --- 6\./' "$SRC" | sed '$d' > "$WORK/gate5c.sh"
+if [[ ! -s "$WORK/gate5c.sh" ]]; then
+    fail "T10 could not extract gate 5c — fixture would test nothing"
+else
+    BS5C="$WORK/bs5c/pbs-store"
+    mkdir -p "$BS5C/ns/testplane/vm/301"
+    run_gate5c() { # $1=FRESH_GROUPS $2=FROZEN_GROUPS
+        (
+            ALERTS=0
+            BACKUP_ROOT="$BS5C"
+            DATASTORE="pbs-store"
+            FRESH_GROUPS="$1"
+            FROZEN_GROUPS="$2"
+            alert() { ALERTS=$((ALERTS + 1)); printf 'CRITICAL: %s\n' "$1"; }
+            info() { :; }
+            . "$WORK/gate5c.sh"
+            echo "alerts=$ALERTS"
+        )
+    }
+    G5C="$(run_gate5c 'ns/testplane/vm/301' '')"
+    if [[ "$G5C" == *"alerts=0"* ]]; then pass "T10 present group IN FRESH_GROUPS -> silent (positive control)"; else fail "T10 asserted group still alerted: $G5C"; fi
+    G5C="$(run_gate5c '' '')"
+    if printf '%s' "$G5C" | grep -q 'in NEITHER FRESH_GROUPS nor FROZEN_GROUPS'; then
+        pass "T10 present group in NEITHER list -> CRITICAL (negative control)"
+    else
+        fail "T10 unasserted group NOT detected: $G5C"
+    fi
+fi
 
 printf '\n=========================================\n'
 if [[ "$FAIL" -eq 0 ]]; then printf 'ALL FIXTURE CHECKS PASSED\n'; else printf '%d FIXTURE CHECK(S) FAILED\n' "$FAIL"; fi
