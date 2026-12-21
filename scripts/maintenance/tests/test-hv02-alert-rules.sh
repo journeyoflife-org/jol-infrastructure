@@ -57,8 +57,9 @@ extract_gate() {
 extract_gate 1 2 "$WORK/gate1.sh"
 extract_gate 2 3 "$WORK/gate2.sh"
 extract_gate 5 6 "$WORK/gate5.sh"
+extract_gate 4b 5 "$WORK/gate4b.sh"
 extract_gate 11 12 "$WORK/gate11.sh"
-echo "extracted gates 1/2/5/11 from $SRC ($(grep -c '' "$WORK/gate1.sh")/$(grep -c '' "$WORK/gate2.sh")/$(grep -c '' "$WORK/gate5.sh")/$(grep -c '' "$WORK/gate11.sh") lines)"
+echo "extracted gates 1/2/5/4b/11 from $SRC ($(grep -c '' "$WORK/gate1.sh")/$(grep -c '' "$WORK/gate2.sh")/$(grep -c '' "$WORK/gate5.sh")/$(grep -c '' "$WORK/gate4b.sh")/$(grep -c '' "$WORK/gate11.sh") lines)"
 
 pass=0
 fail=0
@@ -273,6 +274,40 @@ echo "--- g5.4 (NEGATIVE CONTROL): a FAILED query must NOT read as a backup find
 G5="$(run_gate5 '' 255)"
 expect_text 'pvesh rc!=0 -> UNVERIFIED' 'query failed' "$G5"
 expect_not 'pvesh rc!=0 -> not "backups not running"' 'backups not running' "$G5"
+
+# -----------------------------------------------------------------------------
+# gate 4b — PBS datastore ONLINE. Regression guard for the name-first column bug:
+# `pvesm status` prints "Name Type Status ..." so the storage line is
+# "jol-pbs01  pbs  active", which a naive `grep '^pbs .*active'` NEVER matches and
+# so false-alerted on a healthy node until 2026-12-21. g4b.1 feeds that EXACT shape
+# (POSITIVE control: must stay silent); g4b.2 has no active pbs row (must fire).
+# -----------------------------------------------------------------------------
+run_gate4b() { # $1 = pvesm status stdout to emit
+    (
+        ALERTS=0
+        # shellcheck disable=SC2034
+        LOG="$WORK/log"
+        alert() { ALERTS=$((ALERTS + 1)); printf 'CRITICAL: %s\n' "$1"; }
+        info() { printf 'INFO: %s\n' "$1"; }
+        have() { [[ "$1" == pvesm ]]; }
+        probe_missing() { alert "probe unavailable: $1"; }
+        pvesm() { printf '%s\n' "$G4B_OUT"; }
+        export G4B_OUT="$1"
+        # shellcheck disable=SC1090,SC1091
+        . "$WORK/gate4b.sh"
+        echo "alerts=$ALERTS"
+    )
+}
+
+echo "--- g4b.1 (POSITIVE CONTROL): name-first 'jol-pbs01 pbs active' -> silent (the old bug fired here)"
+expect_not 'active pbs (name-first) -> no alert' 'CRITICAL' \
+    "$(run_gate4b 'local             dir     active      115994240   1213312   114780928   1.05%
+jol-pbs01         pbs     active     2262705792   4430592  2258275200   0.20%')"
+
+echo "--- g4b.2 (NEGATIVE CONTROL): no active pbs row -> off-host gate unmet"
+expect_text 'no pbs active -> alert' 'No active PBS datastore' \
+    "$(run_gate4b 'local             dir     active      115994240   1213312   114780928   1.05%
+local-zfs         zfspool active     114781032        96   114780936   0.00%')"
 
 # -----------------------------------------------------------------------------
 # gate 11 — hardware virtualization (AMD-V/SVM), regression guard for #264

@@ -290,17 +290,26 @@ if have pvesh; then
     if [[ "$API_COUNT" != 0 ]] && ! printf '%s' "$API_JOBS" | grep -q 'pbs'; then
         alert "Backup job(s) registered with no PBS storage - VZDump would write onto the node only (3-2-1 unmet)"
     fi
-    # The PBS datastore must actually be online, not merely declared.
-    if have pvesm; then
-        if pvesm status 2>/dev/null | grep -q '^pbs .*active'; then
-            info "PBS datastore online"
-        else
-            alert "No active PBS datastore - off-host backup gate (STEP 2A) unmet for this node"
-        fi
-    fi
 else
     probe_missing pvesh 4
 fi
+
+# --- 4b. PBS datastore ONLINE (active, not merely declared) ------------------
+# The datastore must be reachable AND active, not just present in storage.cfg.
+# NOTE the column order of `pvesm status` is Name Type Status ... — a naive
+# `grep '^pbs .*active'` NEVER matches (the line starts with the storage NAME,
+# e.g. "jol-pbs01  pbs  active"), so it false-alerted on a healthy node until
+# 2026-12-21. The awk below keys on the Type and Status FIELDS, not position-in-line.
+if have pvesm; then
+    if pvesm status 2>/dev/null | awk '$2=="pbs" && $3=="active"{f=1} END{exit !f}'; then
+        info "PBS datastore online"
+    else
+        alert "No active PBS datastore - off-host backup gate (STEP 2A) unmet for this node"
+    fi
+else
+    probe_missing pvesm 4
+fi
+
 
 # --- 5. Last vzdump outcome (STEP 4 alert class 4) ---------------------------
 if have pvesh; then
