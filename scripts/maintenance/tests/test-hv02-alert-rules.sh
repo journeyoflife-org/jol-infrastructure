@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2034,SC2329
+# shellcheck disable=SC2034,SC2329,SC2317
 # =============================================================================
 # test-hv02-alert-rules.sh — negative-control fixtures for the STEP 4 alert
 #                            classes in hv02-health-check.sh.
@@ -57,7 +57,8 @@ extract_gate() {
 extract_gate 1 2 "$WORK/gate1.sh"
 extract_gate 2 3 "$WORK/gate2.sh"
 extract_gate 5 6 "$WORK/gate5.sh"
-echo "extracted gates 1/2/5 from $SRC ($(grep -c '' "$WORK/gate1.sh")/$(grep -c '' "$WORK/gate2.sh")/$(grep -c '' "$WORK/gate5.sh") lines)"
+extract_gate 11 12 "$WORK/gate11.sh"
+echo "extracted gates 1/2/5/11 from $SRC ($(grep -c '' "$WORK/gate1.sh")/$(grep -c '' "$WORK/gate2.sh")/$(grep -c '' "$WORK/gate5.sh")/$(grep -c '' "$WORK/gate11.sh") lines)"
 
 pass=0
 fail=0
@@ -272,6 +273,39 @@ echo "--- g5.4 (NEGATIVE CONTROL): a FAILED query must NOT read as a backup find
 G5="$(run_gate5 '' 255)"
 expect_text 'pvesh rc!=0 -> UNVERIFIED' 'query failed' "$G5"
 expect_not 'pvesh rc!=0 -> not "backups not running"' 'backups not running' "$G5"
+
+# -----------------------------------------------------------------------------
+# gate 11 — hardware virtualization (AMD-V/SVM), regression guard for #264
+# The gate reads a CPU flags file and checks a kvm device node path, both made
+# overridable (CPUINFO / KVM_DEV). Three shapes: present-and-OK (silent), the
+# #264 fault (no svm/vmx flag -> must alert), and flag-set-but-node-missing.
+# -----------------------------------------------------------------------------
+run_gate11() { # $1=cpuinfo contents  $2=kvm_present (yes|no)
+    (
+        ALERTS=0
+        # shellcheck disable=SC2034
+        LOG="$WORK/log"
+        alert() { ALERTS=$((ALERTS + 1)); printf 'CRITICAL: %s\n' "$1"; }
+        info() { printf 'INFO: %s\n' "$1"; }
+        CPUINFO="$WORK/cpuinfo11"; printf '%s\n' "$1" >"$CPUINFO"
+        if [[ "$2" == "yes" ]]; then KVM_DEV="$WORK/kvm11"; : >"$KVM_DEV"; else KVM_DEV="$WORK/no_kvm11"; fi
+        export CPUINFO KVM_DEV
+        # shellcheck disable=SC1090,SC1091
+        . "$WORK/gate11.sh"
+        echo "alerts=$ALERTS"
+    )
+}
+
+echo "--- g11.1: svm flag present + /dev/kvm exists -> no alert"
+expect_not 'svm + kvm node -> no alert' 'CRITICAL' "$(run_gate11 'flags : fpu vme de svm nx' 'yes')"
+
+echo "--- g11.2 (NEGATIVE CONTROL, #264 fault): no svm/vmx flag must fire"
+expect_text 'no virt flag -> BIOS-revert alert' 'Hardware virtualization flag ABSENT' \
+    "$(run_gate11 'flags : fpu vme de nx' 'no')"
+
+echo "--- g11.3 (NEGATIVE CONTROL): flag present but /dev/kvm absent must fire"
+expect_text 'svm but no /dev/kvm -> kvm-absent alert' '/dev/kvm absent' \
+    "$(run_gate11 'flags : fpu svm nx' 'no')"
 
 echo
 echo "hv02 alert-rule fixtures: $pass passed, $fail failed"

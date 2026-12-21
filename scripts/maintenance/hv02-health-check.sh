@@ -418,6 +418,26 @@ else
     alert "Alert transport never proven: $PROOF_FILE absent - alerts are generated but no delivery to the operator has been demonstrated"
 fi
 
+# --- 11. Hardware virtualization (AMD-V/SVM) ---------------------------------
+# Regression guard for issue #264: on this consumer board AMD-V can revert to
+# DISABLED IN BIOS (dmesg "SVM disabled (by BIOS) in MSR_VM_CR") across a power
+# event. When it does, NO guest can start and a snapshot-mode vzdump aborts at the
+# kvm-start step - i.e. nightly backups fail SILENTLY at schedule time while every
+# other gate stays green. This gate asserts the OS-visible evidence of
+# virtualization so the loss ALERTS instead of degrading unnoticed. Read-only.
+# Paths are overridable (defaults = the real node paths) so the fixture can prove
+# the branch fires without touching the live host.
+VIRT_FLAGS="$(grep -oEw 'svm|vmx' "${CPUINFO:-/proc/cpuinfo}" 2>/dev/null | sort -u | tr '\n' ' ')"
+info "CPU virt flags: ${VIRT_FLAGS:-none}"
+if [[ -z "${VIRT_FLAGS// /}" ]]; then
+    alert "Hardware virtualization flag ABSENT from /proc/cpuinfo (no svm/vmx) - BIOS AMD-V/VT-x reverted (see #264); no guest can start and vzdump --mode snapshot aborts at kvm-start, so nightly backups fail silently"
+elif [[ ! -e "${KVM_DEV:-/dev/kvm}" ]]; then
+    alert "/dev/kvm absent although CPU exposes '${VIRT_FLAGS}' - kvm module not loaded (modprobe kvm_amd); guests and vzdump snapshot mode will fail"
+else
+    info "/dev/kvm present and virt flag set - virtualization gate OK"
+fi
+
+# --- 12. Completion marker (fleet-health-pull contract) ----------------------
 # The marker string MUST contain "HEALTH CHECK COMPLETE" and MUST reach stdout:
 # fleet-health-pull.sh sanity-checks its captured output for that exact substring,
 # and info() writes only to the log file. hv01/pbs01 satisfy it with a direct
