@@ -94,3 +94,11 @@ terraform/bootstrap/backend.tpl
 
 # Session-local staging (audit scratch, temp scripts)
 .staging/
+
+# --- Personal / local-only artifacts (not part of the estate of record) ---
+# Qoder IDE indexing config
+.qoderignore
+# Separate sub-project — lives in its own repo, never vendored here
+pbs-secure-backup/
+# Dated local audit instruments (untracked-by-design; run from the working copy)
+scripts/audit/*-2026*.py
