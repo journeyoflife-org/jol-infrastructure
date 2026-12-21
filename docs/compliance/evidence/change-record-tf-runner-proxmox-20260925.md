@@ -172,3 +172,24 @@ coverage, AIDE baseline. These are the §7 operator gates.
 4. Revoke the Proxmox API token and the GitHub JIT token in Vaultwarden.
 
 No existing production service depends on this VM; rollback is non-disruptive.
+
+## 9. Erratum (2026-12-21) — superseded by ADR-010
+
+> Append-only correction. The body above (sections 1–8) is retained verbatim per
+> AGENTS.md §0.3; this erratum records the later decision without rewriting history.
+
+- **Supersession.** This change record (`JOL-TFRUNNER-20260925-01`) is superseded in
+  substance by **ADR-010** (`docs/adr/ADR-010-terraform-state-local-control-host.md`,
+  Accepted 2026-12-17, #253) and scoped church-only by **ADR-011** (Option A — four
+  per-controller control planes).
+- **Backend pivot.** The PostgreSQL `pg` state backend on `tfstate-prod-01` and the
+  self-hosted runner VM described here were **retired**. Terraform state now lives on
+  the church control host `terraform.jol.lan` (10.60.60.33) with a `backend "local"`,
+  encrypted at rest by LUKS, backed up off-host and restore-verified by
+  `scripts/maintenance/church-tfstate-backup.sh` (serving-proven 2026-12-19).
+- **VMID correction.** This record lists the runner as **VMID 206**; the VM actually
+  destroyed was **207** (`inventory/prod/hosts.yml` note, 2026-12-17 — pre-existing
+  doc-vs-reality drift, corrected by removal).
+- **Artifacts.** The `tf_runner` / `tf_state_db` inventory groups and
+  `ansible/roles/terraform_state_db` are deprecated/removed; `scripts/maintenance/backup-state.sh`
+  (this record's AWS S3 lineage) is a retired tombstone (`exit 64`).

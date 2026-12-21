@@ -100,10 +100,12 @@ follow-up.
 
 ## Supersedes / re-status (owner acts, gated)
 
-- [ ] `docs/adr/ADR-001-terraform-state-backend.md` → Status: **Superseded by ADR-010**.
-- [ ] `docs/compliance/evidence/change-record-tf-runner-proxmox-20260925.md` (JOL-TFRUNNER-20260925-01)
-      → append an erratum pointing to ADR-010 (do not rewrite the original body).
-- [ ] `docs/adr/README.md` register row for ADR-001 updated; ADR-010 added.
+- [x] `docs/adr/ADR-001-terraform-state-backend.md` → Status: **Superseded by ADR-010**. — DONE: ADR-001 body §Status now reads "Superseded by ADR-010 (2026-12-17, #253)".
+- [x] `docs/compliance/evidence/change-record-tf-runner-proxmox-20260925.md` (JOL-TFRUNNER-20260925-01)
+      → append an erratum pointing to ADR-010 (do not rewrite the original body). — **DONE 2026-12-21**:
+      §9 Erratum appended (supersession, backend pivot to `local`, VMID 206→207 correction, retired
+      artifacts); original body retained verbatim per AGENTS.md §0.3.
+- [x] `docs/adr/README.md` register row for ADR-001 updated; ADR-010 added. — DONE: README lists ADR-010 (Accepted, 2026-12-16) and the ADR-001 row re-statused to **Superseded by ADR-010**.
 
 ## Acceptance criteria before any merge
 
@@ -114,8 +116,8 @@ follow-up.
       at the laptop control host; `inventory/prod/hosts.yml` updated (tfstate-prod-01 / tf-runner
       entries removed under the gated subtask).
 - [ ] Pre-destroy export of any VMID 205 state completed and proven (or "confirmed empty" recorded).
-- [ ] Off-host encrypted state backup scheduled and a restore proven once.
-- [ ] LUKS header backup captured + passphrase escrowed.
+- [x] Off-host encrypted state backup scheduled and a restore proven once. — **CLOSED 2026-12-19**: `church-tfstate-backup.timer` (daily 03:15, `Persistent=true`) pulls `terraform.tfstate*` off the laptop into an encrypted restic repo (`/mnt/backup/church-tfstate`, repo `be4564cd3e`); `restic check` clean + `RESTORE-VERIFY PASS` byte-match (snapshot `db49a4cd`). Evidence: `docs/compliance/sops-age-key-custody-plan.md` §3b. **Residual (accepted):** off-host but SAME-SITE — site-loss RPO/RTO still OPEN, no off-site tier pre-launch (upgrade trigger: first real data / SLA). The dead AWS-path `backup-state.sh` is retired as a superseded tombstone.
+- [x] LUKS header backup captured + passphrase escrowed. — **CLOSED 2026-12-18/19**: single-slot header `luks-header-terraform-20261218-final.img` (sha256 `0b8ca6ce…`) in dual custody (church DR-JOL stick + workstation `~/custody/`), byte-identical; Slot 0 `cryptsetup open --test-passphrase` rc=0 after reducing 3 keyslots to one; passphrase + restic repo key escrowed to the single sealed on-site-safe envelope (**owner-attested** — agent cannot verify physical paper). Evidence: `docs/compliance/sops-age-key-custody-plan.md` §3b rows for `terraform.jol.lan` and the church tfstate restic repo.
 
 ## Rollback
 

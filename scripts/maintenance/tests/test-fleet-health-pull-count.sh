@@ -158,7 +158,9 @@ else bad "a zero record count on a failing rc is reported as '0 CRITICAL(s)' —
 
 echo "== 4. the record-format contract holds across the fleet =="
 # The narrowed needle only works while every watchdog emits `[ts] CRITICAL: <text>`.
-for w in pbs01-health-check.sh hv01-health-check.sh workstation-capacity-check.sh; do
+# hv01-health-check.sh removed from this list 2026-12-22: pve-prod-hv01 is decommissioned
+# and its watchdog retired under ADR-010/#253, so the pull no longer counts it.
+for w in pbs01-health-check.sh workstation-capacity-check.sh; do
     if grep -qF 'CRITICAL: ' "$HERE/../$w"; then
         ok "$w emits the pinned record shape"
     else bad "$w no longer emits 'CRITICAL: ' — the pull would count its alerts as zero"; fi
