@@ -83,6 +83,11 @@ FROZEN_GROUPS="${FROZEN_GROUPS:-}"
 # Snapshot counts are recorded between runs so a SHRINK is detectable. Age is reported
 # as info only. Limitation, stated rather than hidden: deleting this state file resets
 # shrink detection to "no baseline" until the next run re-establishes it.
+# LOG_DIR is defined HERE (before FROZEN_STATE) because `set -u` aborts on any
+# forward reference — the previous ordering read LOG_DIR before assignment and killed
+# the script at line 86 the first time it actually ran on pbs01 (it had only ever been
+# exercised by the fixture, which pre-exports LOG_DIR). Honour an env override.
+LOG_DIR="${LOG_DIR:-/var/log/jol-pbs01}"
 FROZEN_STATE="${LOG_DIR}/frozen-groups.state"
 
 RPO_MAX_HOURS="${RPO_MAX_HOURS:-26}"
@@ -90,7 +95,6 @@ POOL_ALERT_PCT="${POOL_ALERT_PCT:-70}"
 GC_PENDING_ALERT_G="${GC_PENDING_ALERT_G:-50}"
 CHRONY_MAX_SOURCES_OFFLINE="${CHRONY_MAX_SOURCES_OFFLINE:-0}"
 CHRONY_MAX_OFFSET_S="${CHRONY_MAX_OFFSET_S:-1}"
-LOG_DIR="/var/log/jol-pbs01"
 ALERTS=0
 
 # --- 0. Host guard ----------------------------------------------------------
