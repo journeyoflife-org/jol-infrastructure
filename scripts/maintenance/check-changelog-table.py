@@ -48,6 +48,16 @@ UNESCAPED_PIPE = re.compile(r"(?<!\\)\|")
 DATA_ROW = re.compile(r"^\|\s+\d{4}-\d{2}-\d{2}T|^\|\s+_YYYY")
 TICKET_PLACEHOLDER = re.compile(r"\bTBD\b", re.I)
 PROD_SCOPE = re.compile(r"\bprod(uction)?\b", re.I)
+# THIRD CHECK (blind-spot found 2026-12-21): a data row's timestamp cell must be a STRICT
+# YYYY-MM-DDTHH:MM:SSZ. check-record-stamps.py keys on the same well-formed pattern, so a
+# malformed stamp (e.g. "…:49:00Z" or "…14:21:340Z" from a shell date-slicing slip) is INVISIBLE
+# to it and the ledger silently carries an unparseable chronology entry. This checker is the
+# right place to catch it because it already parses every row. The template row is exempt.
+STRICT_STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+TEMPLATE_STAMP = re.compile(r"^_YYYY-MM-DDTHH:MM:SSZ_$")
+# Pre-existing non-strict stamps, grandfathered by their leading token (added 2026-12-21 when the
+# check went live). Shrink-only: fix the row, delete its entry; the baseline may never grow.
+STAMP_DEBT_BASELINE = {"2026-11-01T16:55Z"}
 # A scope that says "prod" only to deny that anything was touched is not a production change.
 NOT_A_PROD_CHANGE = re.compile(
     r"no production|zero production|no prod\b|not production|docs-only|repo only|"
@@ -131,6 +141,29 @@ def scan_tickets(path: str) -> tuple:
     return violations, known, total
 
 
+def scan_stamps(path: str) -> tuple:
+    """Every data-row timestamp's leading token must be a strict YYYY-MM-DDTHH:MM:SSZ.
+
+    Keys on the first whitespace-delimited token so a VALID stamp with a trailing annotation
+    (e.g. "2026-09-17T16:00:00Z (re-stamp at commit)") is accepted, while the shell date-slicing
+    class ("…:49:00Z", "…14:21:340Z", "16:55Z") fails. check-record-stamps.py silently ignores
+    these because its own regex only recognises well-formed stamps. Returns (violations, known),
+    where `known` are rows in STAMP_DEBT_BASELINE (shrink-only ratchet)."""
+    bad, known = [], []
+    with open(path, encoding="utf-8") as fh:
+        for no, line in enumerate(fh, 1):
+            if not DATA_ROW.match(line):
+                continue
+            cells = cells_of(line)
+            if not cells:
+                continue
+            key = cells[0].split()[0] if cells[0].split() else ""
+            if STRICT_STAMP.match(key) or TEMPLATE_STAMP.match(key):
+                continue
+            (known if key in STAMP_DEBT_BASELINE else bad).append((no, cells[0][:48]))
+    return bad, known
+
+
 def self_test() -> int:
     """Fixtures: the checker must accept valid rows and reject both defect classes."""
     cases = [
@@ -179,6 +212,22 @@ def self_test() -> int:
     if "2026-08-29T20:30:00Z" not in TICKET_DEBT_BASELINE:
         print("FAIL sanity: the grandfathered baseline is missing its own entry")
         failed += 1
+
+    # Timestamp-format fixtures (blind-spot found 2026-12-21). (label, ts, expected_valid)
+    scases = [
+        ("well-formed full stamp accepted", "2026-10-31T00:00:00Z", True),
+        ("template row accepted", "_YYYY-MM-DDTHH:MM:SSZ_", True),
+        ("extra-seconds slip '…:49:00Z' rejected", "2026-12-20T23:58:49:00Z", False),
+        ("digit-run slip '…14:21:340Z' rejected", "2026-12-21T14:21:340Z", False),
+        ("bare date rejected", "2026-08-23", False),
+        ("space instead of T rejected", "2026-10-31 00:00:00Z", False),
+    ]
+    for label, ts, want_ok in scases:
+        got_ok = bool(STRICT_STAMP.match(ts) or TEMPLATE_STAMP.match(ts))
+        ok = got_ok == want_ok
+        print("%-4s %s (accepted=%s expected=%s)" % ("ok" if ok else "FAIL", label, got_ok, want_ok))
+        if not ok:
+            failed += 1
     return 1 if failed else 0
 
 
@@ -215,9 +264,22 @@ def main(argv: list) -> int:
               "delete its entry from TICKET_DEBT_BASELINE; the baseline may only shrink." % len(known))
     if violations:
         rc = 1
+
+    badstamps, knownstamps = scan_stamps(path)
+    for no, ts in badstamps:
+        print("ERROR %s:%d timestamp cell '%s' is not a strict YYYY-MM-DDTHH:MM:SSZ — a malformed "
+              "stamp is invisible to check-record-stamps.py yet breaks CC8.1 chronology"
+              % (path, no, ts))
+    if knownstamps:
+        print("NOTE: %d grandfathered non-strict stamp(s) (STAMP_DEBT_BASELINE) — fix the row and "
+              "delete its entry; this debt may only shrink." % len(knownstamps))
+    if badstamps:
+        print("Timestamp-format check FAILED: %d new row(s) carry an unparseable stamp" % len(badstamps))
+        rc = 1
+
     if rc == 0:
-        print("CHANGELOG table check PASS (%s, %d delimiters per data row, no new ticket placeholder)"
-              % (path, want))
+        print("CHANGELOG table check PASS (%s, %d delimiters per data row, no new ticket placeholder, "
+              "all stamps strict)" % (path, want))
     return rc
 
 
