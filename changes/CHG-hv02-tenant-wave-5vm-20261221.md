@@ -1,6 +1,6 @@
 # CHG-hv02-tenant-wave-5vm — draft: 2 Custos + 3 JolArca guests to reach the 14-VM target
 
-- **Status**: **DRAFT — NOT EXECUTED, NOT SIGNED, NO `qm` WRITE RUN.** Authored 2026-12-21 after the operator corrected the hv02 tenant map. Nothing here is ratified until §4 gates clear. Carries **no CHANGELOG row** by design (a draft does not touch the CC8.1 ledger; the row lands only when a guest is actually created).
+- **Status**: **JOINT 4 EXECUTED 2026-12-22 as empty, STOPPED, SYNTHETIC clones (VMIDs 310–314) — but NOT ratified.** Created on operator instruction as full clones off template 9003, nothing started, no real data. **The §4 gates below remain OWED and must close before any of these guests boots with real data or is called protected.** This record still carries **no CHANGELOG row** (the ledger row lands when the change is ratified, not for a synthetic clone).
 - **Severity**: **HIGH** — adds a fourth-controller identity mix to the church hypervisor and a Vault control VM beside its consumers, on a pool that is still `encryption=off`.
 - **Host**: pve-prod-hv02 (10.60.60.21), standalone node, `vmbr1` VLAN-aware, measured `bridge-vids 30 40 41`.
 - **Supersedes / refines**: the operator's initial ask (VMIDs 310–314, JolArca names `lt-vilnius-01-ca-prod-ja-*`). Those IDs/names are **defective** — see §3.
@@ -19,13 +19,13 @@
 | 307 | `lt-vilnius-01-ca-prod-rag01` | **Custos-Arcae** (custos-arcae) | 40 | stopped/synthetic | **records only** — name already `ca-prod`, ownership was mis-labelled as JolArca; no `qm` action |
 | 308 | `lt-vilnius-01-ca-prod-mcp01` | Custos-Arcae | 40 | stopped/synthetic | records only |
 | 309 | `lt-vilnius-01-ca-prod-hermes01` | Custos-Arcae | 40 | stopped/synthetic | records only |
-| 310 | `lt-vilnius-01-ca-prod-vault01` | Custos-Arcae | **43 (not carved)** | absent | **NEW — BLOCKED** (§4) |
-| 311 | `lt-vilnius-01-ca-prod-t01` | Custos-Arcae | **43 (not carved)** | absent | **NEW — BLOCKED** (§4) |
-| (TBD) | `lt-vilnius-01-ja-prod-mcp01` | **JolArca** (jolarca-dev) | 41 | absent | **NEW — BLOCKED** (§4) |
-| (TBD) | `lt-vilnius-01-ja-prod-rag01` | JolArca | 41 | absent | **NEW — BLOCKED** (§4) |
-| (TBD) | `lt-vilnius-01-ja-prod-hermes01` | JolArca | 41 | absent | **NEW — BLOCKED** (§4) |
+| 310 | `lt-vilnius-01-ca-prod-vault01` | Custos-Arcae | 40 (43 pending) | **created stopped/synthetic 2026-12-22** | §4.2 owed |
+| 311 | `lt-vilnius-01-ca-prod-t01` | Custos-Arcae | 40 (43 pending) | **created stopped/synthetic 2026-12-22** | §4.2 owed; `t01` role undefined |
+| 312 | `lt-vilnius-01-ja-prod-mcp01` | **JolArca** (jolarca-dev) | 41 | **created stopped/synthetic 2026-12-22** | §4.1 owed |
+| 313 | `lt-vilnius-01-ja-prod-rag01` | JolArca | 41 | **created stopped/synthetic 2026-12-22** | §4.1 owed |
+| 314 | `lt-vilnius-01-ja-prod-hermes01` | JolArca | 41 | **created stopped/synthetic 2026-12-22** | §4.1 owed |
 
-JolArca VMIDs are **deliberately left TBD** — the operator's proposed 312–314 are rejected (§3); they require a #174 amendment creating a distinct hv02-marketplace block.
+JolArca guests were created at **312–314** on operator instruction (override of the hv03-only marketplace placement). ⚠ This still **violates the §4.1/§3c gate**: 312–313 sit inside the ratified church block 300–313 and 314 is outside it — a **#174 amendment** creating a distinct hv02-marketplace block is OWED, and the names are `ja-prod-*` (not `ca-prod-ja-*`).
 
 ## 2. What is already satisfied (measured, do not re-litigate)
 
