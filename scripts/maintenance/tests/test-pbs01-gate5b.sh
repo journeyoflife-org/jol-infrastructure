@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC1091,SC2329
+# shellcheck disable=SC1091,SC2329,SC2317
 # Fixture test for pbs01-health-check.sh gate 5 + 5b (frozen-group retention mode).
 #
 # WHY A FIXTURE: the real script has a host guard (EXPECTED_HOST=pbs01) so it cannot run
@@ -195,6 +195,21 @@ if grep -q 'STALE: newest snapshot in ns/jol-hv02/vm/399' "$ALERT_LOG"; then
 else
     fail "T8 fresh-group RPO assertion lost"; sed -n '1,20p' "$ALERT_LOG"
 fi
+
+# === T9: retired-empty FROZEN_GROUPS documents the disposition, not silence ===
+printf '\n== T9 retired-empty FROZEN_GROUPS (2026-12-21 full-wipe) ==\n'
+FRESH_GROUPS=""
+FROZEN_GROUPS=""
+ALERTS=0; : > "$ALERT_LOG"; : > "$LOG"; rm -f "$FROZEN_STATE"
+run_gate
+gate_ran_clean
+if grep -q 'no groups under a frozen-retention assertion' "$LOG"; then
+    pass "T9 empty FROZEN_GROUPS emits the documented disposition (not a silent green dead branch)"
+else
+    fail "T9 empty FROZEN_GROUPS was silent — dead-branch regression"
+fi
+if [[ "$ALERTS" -eq 0 ]]; then pass "T9 retirement raises no CRITICAL (authorized erasure, not a gap)"
+else fail "T9 unexpected alerts=$ALERTS: $(cat "$ALERT_LOG")"; fi
 
 printf '\n=========================================\n'
 if [[ "$FAIL" -eq 0 ]]; then printf 'ALL FIXTURE CHECKS PASSED\n'; else printf '%d FIXTURE CHECK(S) FAILED\n' "$FAIL"; fi

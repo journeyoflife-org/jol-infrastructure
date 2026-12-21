@@ -101,6 +101,24 @@ breach. `audit.jsonl` also carries a `caller` field that may identify operators,
 Art. 5(1)(e) question exists for it too — but the controlling issue is control evidence,
 not erasure.
 
+### D-4 — 2026-12-21: hv01 / llm full-wipe disposition EXECUTED (operator = sole owner & DPO)
+
+The operator directed complete destruction of `pve-prod-hv01` and `llm-prod-lt01` — source,
+the pbs01 custodian's retained copies, **and the physical drives removed** ("it will never
+exist again"). Confirmed read-only on pbs01: `ns/jol-hv01/*` and `ns/jol-llm/*` are **absent**;
+only `jol-hv02`, `jolarca-hv02`, `jolarca-hv03` remain on `pbs-store`.
+
+- **D-2 resolved:** position **B (delete under Art. 5(1)(e) storage limitation)** was executed
+  by the data controller/owner; the open Art. 17 request is now moot (data destroyed).
+- **D-3 consequence made permanent:** the SOC 2 **CC7.2** MCP `audit.jsonl` (sole copy in
+  `vm/101`) and the **Art. 9** data (`vm/102`) were already undecryptable (D-1); with the drives
+  gone they are unrecoverable. Any attestation covering the **2026-08 → 2026-11** MCP period must
+  treat that control evidence as a permanent availability gap, not a restorable record.
+- Supersedes the **#183** backup-retention hold **for hv01/llm only**. The active planes are
+  governed by their own custody (#263 / #264). The pbs01 watchdog `FROZEN_GROUPS` was
+  retired-empty the same day citing this disposition, so it no longer false-alerts on intentional
+  erasure (regression-tested by `test-pbs01-gate5b.sh` T9).
+
 ## Verification (auditor-facing)
 
 - [ ] Every row has a matching application audit entry (timestamp, actor,
@@ -117,3 +135,4 @@ not erasure.
 | 2026-08-23 | Register created (Step 4 D3); policy linked from backup plan | this document |
 | 2026-08-23 | Ratified-spec reconciliation: `deleted_at` logical-deletion mechanism + scheduled hard-purge; legal-counsel sign-off required for Art. 17(3) refusals | Step 4 ratified task spec |
 | 2026-12-06 | **D-1/D-2/D-3 added — the pbs01 archive key is lost, so all 38 retained snapshots in `ns/jol-hv01` and `ns/jol-llm` are permanently undecryptable, which falsifies the "sole surviving copy" framing in CHANGELOG #183 and the host docs.** Recorded with the six measurements that establish it (single-node cluster, absent `priv/storage` on hv02/hv03, no escrow copy on the custodian, non-serving Vaultwarden, circular host-backup, refused restore). `vm/102` Art. 17 vs Art. 5(1)(e) determination set out as three positions with **B (delete under storage limitation) recommended**, plus an explicit statement that the Art. 33/34 assessment belongs to the DPO. Also recorded: the Register holds **zero real entries**, so a prior question blocks all three positions, and `jol-pilot-acceptance-gate.md` gate 0.7 ("erasure register live") is unmet. `vm/101` CC7.2 evidence loss recorded separately. **No backup group was deleted, pruned or modified** | this document; `docs/servers/{pve-prod-hv01,rag,mcp,her,llm}-prod-lt01.md`; probes 2026-12-06; `docs/servers/pve-prod-hv02.md` 2026-12-01 row; 2026-10-31 negative-encryption drill |
+| 2026-12-21 | **D-4 added — hv01/llm full-wipe disposition EXECUTED by the operator (sole owner/DPO):** source, the pbs01 custodian copies (`ns/jol-hv01/vm/{100,101,102}`, `host/pve-prod-hv01`, `ns/jol-llm`) and the physical drives were all destroyed; pbs01 read-back confirms those namespaces are now absent (only `jol-hv02`/`jolarca-hv02`/`jolarca-hv03` remain). D-2 resolved as authorized erasure under Art. 5(1)(e) (position B); D-3 recorded as a **permanent** CC7.2/Art.9 evidence-availability loss (already-undecryptable copies now physically gone). Supersedes the #183 retention hold for hv01/llm only. pbs01 watchdog `FROZEN_GROUPS` retired-empty the same day with this citation (gate 5b) so it stops false-alerting on intentional erasure; regression case T9 added. | operator disposition 2026-12-21; pbs01 `ls /backup-pool/pbs-store/ns/`; `scripts/maintenance/pbs01-health-check.sh` gate 5b; `scripts/maintenance/tests/test-pbs01-gate5b.sh`; issues #183/#189 |

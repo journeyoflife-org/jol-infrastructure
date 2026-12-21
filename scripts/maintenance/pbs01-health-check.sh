@@ -68,9 +68,18 @@ BACKUP_ROOT="${BACKUP_ROOT:-/backup-pool/${DATASTORE}}"
 # new host's group is added here.
 FRESH_GROUPS="${FRESH_GROUPS:-}"
 
-# Groups whose producer no longer exists and can never write again. These are retained
-# evidence, not a backup schedule: the assertion is EXISTENCE + NON-SHRINK, never age.
-FROZEN_GROUPS="${FROZEN_GROUPS:-ns/jol-hv01/vm/100 ns/jol-hv01/vm/101 ns/jol-hv01/vm/102 ns/jol-hv01/host/pve-prod-hv01 ns/jol-llm/host/llm-prod-lt01}"
+# Groups whose producer no longer exists BUT whose archive is retained as evidence: the
+# assertion is EXISTENCE + NON-SHRINK, never age.
+# ⚠ RETIRED-EMPTY 2026-12-21. All five former entries (ns/jol-hv01/vm/{100,101,102},
+#   ns/jol-hv01/host/pve-prod-hv01, ns/jol-llm/host/llm-prod-lt01) were DESTROYED by the
+#   operator's full-wipe disposition of pve-prod-hv01 and llm-prod-lt01 — source, the
+#   custodian's retained copies, AND the physical drives removed ("it will never exist
+#   again"). With the archives intentionally gone, keeping them here would fire
+#   "FROZEN group ABSENT — retained evidence deleted" on every run = permanent cry-wolf.
+#   This is an AUTHORIZED erasure, not an unauthorized retention gap; the disposition and
+#   its SOC 2 CC7.2 / GDPR Art.9 consequence are recorded in docs/compliance/erasure-log.md.
+#   Re-populate ONLY if a NEW plane is decommissioned while its archive is deliberately kept.
+FROZEN_GROUPS="${FROZEN_GROUPS:-}"
 # Snapshot counts are recorded between runs so a SHRINK is detectable. Age is reported
 # as info only. Limitation, stated rather than hidden: deleting this state file resets
 # shrink detection to "no baseline" until the next run re-establishes it.
@@ -278,6 +287,9 @@ if [[ -n "$FROZEN_TMP" && -s "$FROZEN_TMP" ]]; then
     mv -f "$FROZEN_TMP" "$FROZEN_STATE" 2>/dev/null || warn "could not update ${FROZEN_STATE} — frozen-group shrink detection is not persisted"
 elif [[ -n "$FROZEN_TMP" ]]; then
     rm -f "$FROZEN_TMP" 2>/dev/null || true
+fi
+if [[ -z "${FROZEN_GROUPS// /}" ]]; then
+    info "gate 5b: no groups under a frozen-retention assertion — every former retained producer (ns/jol-hv01/*, ns/jol-llm/*) was destroyed by the 2026-12-21 full-wipe disposition (source + custodian copies + drives removed; see docs/compliance/erasure-log.md). Intentional erasure, NOT a silent-green gap; re-add a group here only if a future plane is retired while its archive is kept."
 fi
 
 # --- 6. ACL drift on the hv01 namespace ------------------------------------
