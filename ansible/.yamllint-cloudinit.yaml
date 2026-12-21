@@ -1,0 +1,20 @@
+# yamllint configuration for Proxmox/cloud-init USERDATA files.
+#
+# WHY A SECOND CONFIG EXISTS (finding F-35, 2026-11-01). The fleet-wide `yamllint --strict` gate must
+# not force a broken file: cloud-init recognises its directive only as the literal `#cloud-config` on
+# LINE 1 at COLUMN 0, and yamllint's `comments` rule wants `# cloud-config`. Both
+# `ansible/roles/*/files/cloud-init-userdata.yaml` files carry a header comment saying so; the earlier
+# draft of this fix (add the space) would have silently disabled the whole userdata file on VM creation.
+# So the rule is relaxed HERE, for these files only, and everything else the parent config checks —
+# indentation, truthy, line-length, braces, duplicate keys — still applies to them.
+#
+# `ignore` is reset to empty on purpose: it is inherited from the parent, whose list excludes exactly
+# these two paths from the repo-wide run. Without the reset this config would lint NOTHING and report
+# success — the "unmeasured quantity presented as health" class (see pbs01 gate 3, F-5). The red test
+# in `make lint-yaml`'s comment block proves the reach.
+extends: .yamllint.yaml
+
+ignore: |
+
+rules:
+  comments: disable

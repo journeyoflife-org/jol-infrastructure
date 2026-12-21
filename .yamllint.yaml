@@ -15,6 +15,11 @@ ignore: |
   helm/charts/*/templates/
   helm/charts/*/charts/
   node_modules/
+  # cloud-init userdata files carry the literal `#cloud-config` directive on line 1,
+  # which the `comments` rule flags; they are linted separately with the relaxed
+  # ansible/.yamllint-cloudinit.yaml (F-35), so exclude them from the repo-wide run.
+  ansible/roles/terraform_runner/files/cloud-init-userdata.yaml
+  ansible/roles/terraform_state_db/files/cloud-init-userdata.yaml
 
 rules:
   line-length:

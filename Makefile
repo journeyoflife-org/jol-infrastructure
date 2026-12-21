@@ -37,6 +37,10 @@ lint: lint-yaml lint-shell lint-terraform lint-changelog check-secrets  ## Lint 
 lint-yaml:  ## Lint YAML files
 	@echo "$(GREEN)Linting YAML...$(NC)"
 	yamllint -c .yamllint.yaml .
+	@echo "$(GREEN)Linting cloud-init userdata (relaxed comments rule, F-35)...$(NC)"
+	yamllint -c ansible/.yamllint-cloudinit.yaml \
+		ansible/roles/terraform_runner/files/cloud-init-userdata.yaml \
+		ansible/roles/terraform_state_db/files/cloud-init-userdata.yaml
 
 .PHONY: lint-shell
 lint-shell:  ## Lint shell scripts
