@@ -66,7 +66,13 @@ BACKUP_ROOT="${BACKUP_ROOT:-/backup-pool/${DATASTORE}}"
 # (gate 3's dead branch, gate 13's decay-to-zero, "an absence of measurement rendered as
 # a number"). Gate 5 therefore WARNs when the list is empty, so the gap is visible until a
 # new host's group is added here.
-FRESH_GROUPS="${FRESH_GROUPS:-}"
+# ⚠ SUPERSEDED 2026-12-21 — live producers now EXIST again. The church trio (ns/jol-hv02) and
+# the marketplace estate (ns/jolarca-hv03) write nightly; all eleven groups were read back
+# present and < 26 h old on 2026-12-21, so FRESH_GROUPS is populated (RPO IS assertable again).
+# The destroyed ns/jol-hv01 / ns/jol-llm groups are deliberately ABSENT (erasure-log D-4). A
+# missing or stale entry for a LIVE producer here is a genuine RPO finding, not noise. Re-derive
+# the list from `ls /backup-pool/pbs-store/ns/<ns>/vm/` when a plane gains/loses guests.
+FRESH_GROUPS="${FRESH_GROUPS:-ns/jol-hv02/vm/301 ns/jol-hv02/vm/302 ns/jol-hv02/vm/303 ns/jolarca-hv03/vm/210 ns/jolarca-hv03/vm/211 ns/jolarca-hv03/vm/212 ns/jolarca-hv03/vm/213 ns/jolarca-hv03/vm/214 ns/jolarca-hv03/vm/215 ns/jolarca-hv03/vm/216 ns/jolarca-hv03/vm/217}"
 
 # Groups whose producer no longer exists BUT whose archive is retained as evidence: the
 # assertion is EXISTENCE + NON-SHRINK, never age.

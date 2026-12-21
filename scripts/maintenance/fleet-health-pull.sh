@@ -55,7 +55,11 @@ ONLY="${ONLY:-}"                 # optional: run one host alias only (proof/tria
 # binary (see hv02-health-check.sh header); a sudo-prefixed command there exits
 # 127 and would read as a gate-coverage failure rather than what it is.
 TARGETS=(
-    "pve|sudo /usr/local/bin/jol-health-check.sh"
+    # "pve" (pve-prod-hv01) REMOVED 2026-12-21: the host was fully wiped (source + the PBS
+    # copies + the physical drives) and never returns — erasure-log D-4. Leaving it here would
+    # fire "No route to host — monitoring blind, not green" on every 15-min cycle forever, i.e.
+    # the permanent cry-wolf this file's empty-branch discipline exists to prevent. Re-add ONLY
+    # if a same-named host is genuinely brought back (and re-pin its host key).
     "pbs01|/usr/local/bin/jol-pbs01-health-check.sh"
     "hv02|/usr/local/bin/jol-hv02-health-check.sh"
 )
