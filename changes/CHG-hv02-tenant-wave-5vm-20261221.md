@@ -20,7 +20,7 @@
 | 308 | `lt-vilnius-01-ca-prod-mcp01` | Custos-Arcae | 40 | stopped/synthetic | records only |
 | 309 | `lt-vilnius-01-ca-prod-hermes01` | Custos-Arcae | 40 | stopped/synthetic | records only |
 | 310 | `lt-vilnius-01-ca-prod-vault01` | Custos-Arcae | 40 (43 pending) | **created stopped/synthetic 2026-12-22** | §4.2 owed |
-| 311 | `lt-vilnius-01-ca-prod-t01` | Custos-Arcae | 40 (43 pending) | **created stopped/synthetic 2026-12-22** | §4.2 owed; `t01` role undefined |
+| 311 | `lt-vilnius-01-ca-prod-tools01` | Custos-Arcae | 40 (43 pending) | running (renamed 2026-12-22) | §4.2 owed; = internal governance tools |
 | 312 | `lt-vilnius-01-ja-prod-mcp01` | **JolArca** (jolarca-dev) | 41 | **created stopped/synthetic 2026-12-22** | §4.1 owed |
 | 313 | `lt-vilnius-01-ja-prod-rag01` | JolArca | 41 | **created stopped/synthetic 2026-12-22** | §4.1 owed |
 | 314 | `lt-vilnius-01-ja-prod-hermes01` | JolArca | 41 | **created stopped/synthetic 2026-12-22** | §4.1 owed |
