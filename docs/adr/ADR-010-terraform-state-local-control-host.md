@@ -17,6 +17,8 @@ selected **Option A — four control planes, one per controller**, so this local
 decision is bounded to JOL. `terraform.jol.lan` must not hold, read, or apply any other
 controller's state.
 
+Ground-truth host record: `docs/servers/terraform-jol-lan.md` — identity, LUKS root + key custody, backup state, deviations and verification status for this control-plane host.
+
 **Non-scope:** ADR-010 does **NOT** authorize a local state backend for **jolarca,
 viavitae, or custos-arcae**. Each of those controllers is BLOCKED (per ADR-011) until its
 governance artifacts exist (JolArca: PCI-DSS CDE placement/#185; ViaVitae: DPIA,
