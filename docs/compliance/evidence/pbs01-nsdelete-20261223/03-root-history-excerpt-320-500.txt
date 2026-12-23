@@ -1,0 +1,181 @@
+proxmox-backup-manager user permissions 'backup-jolarca@pbs!hv03-push'
+# TFA status:
+proxmox-backup-manager user tfa list root@pam
+proxmox-backup-manager user tfa list backup-jolarca@pbs
+# ── M-4: GC schedule and last status ──────────────────────────
+proxmox-backup-manager garbage-collection list
+proxmox-backup-manager garbage-collection status pbs-store
+# ── M-6: actual on-disk vs logical size ───────────────────────
+zfs list -o name,used,avail,refer,mountpoint
+proxmox-backup-client snapshot list --repository root@pam@localhost:pbs-store   --ns jolarca-hv03 --output-format json | python3 -m json.tool | head -40
+# PBS01 (your browser console). Read-only identity + baseline.
+hostname; ls -1 /backup-pool/pbs-store/ns/; for n in jol-hv01 jol-llm; do echo -n "$n: "; find /backup-pool/pbs-store/ns/$n -type d -name "20*" | wc -l; done
+# PBS01 console. Fill PATH-FROM-DEVTOOLS from the copied request; do NOT invent it.
+# Groups remaining: ns/jol-hv01 -> host/pve-prod-hv01, vm/100, vm/101, vm/102
+curl -sk -b "PVEAuthCookie=<REDACTED>" -H "CSRFToken: <REDACTED>" -X DELETE   "https://127.0.0.1:8007/api2/json/<PATH-FROM-DEVTOOLS>?ns=jol-hv01&repository=vm%2F100"
+# PBS01 console. Password goes via stdin, never argv.
+read -rs -p "root@pam password: " PW
+R=$(printf 'username=root@pam&password=<REDACTED> "$PW" | curl -sk -X POST --data-binary @- https://127.0.0.1:8007/api2/json/access/ticket)
+TICKET=$(echo "$R" | jq -r .data.ticket); CSRF=$(echo "$R" | jq -r .data.CSRFToken); unset PW
+echo "ticket_len=${#TICKET} csrf_len=${#CSRF}"   # both must be > 0
+# PBS01 console. <COPIED_PATH_AND_QUERY> must come from DevTools, never from me.
+curl -sk -b "PVEAuthCookie=<REDACTED>" -H "CSRFToken: <REDACTED>" -X DELETE   "https://127.0.0.1:8007/api2/json<COPIED_PATH_AND_QUERY>"
+# PBS01 console (browser). Read-only discovery — no DELETE here.
+read -rs -p "root@pam password: " PW
+R=$(printf 'username=root@pam&password=<REDACTED> "$PW" | curl -sk -X POST --data-binary @- https://127.0.0.1:8007/api2/json/access/ticket)
+T=$(echo "$R" | jq -r .data.ticket); C=$(echo "$R" | jq -r .data.CSRFToken); unset PW
+echo "ticket_len=${#T} csrf_len=${#C}"
+for p in "groups" "groups/ns%2Fjol-llm" "snapshots"; do   echo "--- GET /admin/datastore/pbs-store/$p";   curl -sk -b "PVEAuthCookie=<REDACTED>" -H "CSRFToken: <REDACTED>"     "https://127.0.0.1:8007/api2/json/admin/datastore/pbs-store/$p" | head -c 260; echo; done
+clear
+# PBS01 console (browser). Read-only: ticket + namespace inventory. No DELETE here.
+read -rs -p "root@pam password: " PW
+R=$(printf 'username=root@pam&password=<REDACTED> "$PW" | curl -sk -X POST --data-binary @- https://127.0.0.1:8007/api2/json/access/ticket)
+T=$(echo "$R" | jq -r .data.ticket); C=$(echo "$R" | jq -r .data.CSRFToken); unset PW
+echo "ticket_len=${#T} csrf_len=${#C}"
+curl -sk -b "PVEAuthCookie=<REDACTED>" "https://127.0.0.1:8007/api2/json/admin/datastore/pbs-store/namespace?max-depth=7" | jq -c .
+echo "== live tenant must still be intact =="
+curl -sk -b "PVEAuthCookie=<REDACTED>" "https://127.0.0.1:8007/api2/json/admin/datastore/pbs-store/groups" | jq -r '.data[]? | "\(.namespace) \(.["backup-id"])"' | sort | head -12
+# PBS01 console. PILOT: jol-llm only. Substitute the exact ns identifier returned by the GET.
+curl -sk -b "PVEAuthCookie=<REDACTED>" -H "CSRFToken: <REDACTED>" -X DELETE   "https://127.0.0.1:8007/api2/json/admin/datastore/pbs-store/namespace?ns=<EXACT_NS>&delete-groups=true&error-on-protected=false"
+echo "exit=$?"
+# PBS01 console. Step 1 ONLY — type the password when prompted, do not paste a block after it.
+read -rs -p "root@pam password: " PW; echo
+R=$(printf 'username=root@pam&password=<REDACTED> "$PW" | curl -sk -X POST --data-binary @- https://127.0.0.1:8007/api2/json/access/ticket)
+echo "$R" | head -c 200; echo; unset PW
+# PBS01 console. Step 3 — set vars, then PROVE the session before any destructive call.
+T=$(echo "$R" | jq -r '.data.ticket // empty'); C=$(echo "$R" | jq -r '.data.CSRFToken // empty')
+echo "ticket_len=${#T} csrf_len=${#C}"
+curl -sk -o /dev/null -w "current_user http=%{http_code}\n" -b "PVEAuthCookie=<REDACTED>" https://127.0.0.1:8007/api2/json/access/current-user
+curl -sk -b "PVEAuthCookie=<REDACTED>" "https://127.0.0.1:8007/api2/json/admin/datastore/pbs-store/namespace?max-depth=7" | head -c 300; echo
+# PBS01 console. Values stay on the box; I read them only from this file.
+read -p "PVEAuthCookie: " CK; read -p "CSRFPreventionToken: " CT
+umask 077; printf 'CK=%s\nCT=%s\n' "$CK" "$CT" > /root/.sess
+# WORKSTATION -> target pbs01
+ssh pbs01 'for n in jol-llm jol-hv01 jolarca-hv03; do printf "%s=%s\n" $n "$(find /backup-pool/pbs-store/ns/$n -type d -name "20*" 2>/dev/null|wc -l)"; done; grep -ac DELETE /var/log/proxmox-backup/api/access.log'
+# PBS01 console
+read -rs -p "PVEAuthCookie: " CK; read -rs -p "CSRFPreventionToken: " CS; echo
+for ns in jol-llm jol-hv01; do   curl -sk -b "PVEAuthCookie=<REDACTED>; CSRFPreventionToken=${CS}" -H "CSRFToken: <REDACTED>"     -X DELETE "https://127.0.0.1:8007/api2/json/admin/datastore/pbs-store/namespace?ns=${ns}&delete-groups=true&error-on-protected=false"     -w " [%{http_code}]\n"; done
+const cs = document.cookie.match(/CSRFPreventionToken=([^;]+)/)[1];
+for (const ns of ['jol-llm','jol-hv01']) {
+  const r = await fetch(`/api2/json/admin/datastore/pbs-store/namespace?ns=${ns}&delete-groups=true&error-on-protected=false`,
+    { method:'DELETE', credentials:'include', headers:{ 'CSRFToken': cs } });
+  console.log(ns, r.status, await r.text());
+}
+# WORKSTATION -> target pbs01
+ssh pbs01 'for n in jol-llm jol-hv01 jolarca-hv03; do printf "%s=%s\n" $n "$(find /backup-pool/pbs-store/ns/$n -type d -name "20*" 2>/dev/null|wc -l)"; done; grep -ac DELETE /var/log/proxmox-backup/api/access.log'
+# PBS01 console
+read -rs -p "PVEAuthCookie: " CK; read -rs -p "CSRFPreventionToken: " CS; echo
+const cs=document.cookie.match(/CSRFPreventionToken=([^;]+)/)[1];for(const ns of ['jol-llm','jol-hv01']){const r=await fetch(`/api2/json/admin/datastore/pbs-store/namespace?ns=${ns}&delete-groups=true&error-on-protected=false`,{method:'DELETE',credentials:'include',headers:{CSRFToken:cs}});console.log(ns,r.status,await r.text())}
+clear
+# Identify the datastore name (and its path)
+proxmox-backup-manager datastore list
+# Confirm nothing is currently running against these namespaces
+proxmox-backup-manager task list --limit 20
+# Inventory exactly what's there (counts should match 11 and 36)
+proxmox-backup-manager snapshot list <STORE> --ns jol-llm
+proxmox-backup-manager snapshot list <STORE> --ns jol-hv01
+# Check for protected snapshots — forget will fail on them
+proxmox-backup-manager snapshot list <STORE> --ns jol-llm   | grep -i protect || true
+proxmox-backup-manager snapshot list <STORE> --ns jol-hv01  | grep -i protect || true
+# Any scheduled jobs that target these namespaces?
+proxmox-backup-manager prune-job  list
+proxmox-backup-manager verify-job list
+proxmox-backup-manager sync-job   list
+proxmox-backup-manager tape-job   list
+# Any ACLs scoped to these namespace paths? (look for /datastore/<STORE>/jol-llm and .../jol-hv01)
+proxmox-backup-manager acl list
+# Record baseline space usage
+proxmox-backup-manager datastore show <STORE>
+export STORE=pbs-store
+proxmox-backup-manager snapshot list "$STORE" --ns jol-llm
+proxmox-backup-manager snapshot list "$STORE" --ns jol-hv01
+proxmox-backup-manager datastore show "$STORE"
+proxmox-backup-manager task list --limit 20
+proxmox-backup-manager sync-job list
+proxmox-backup-manager remote list
+ls -la /backup-pool/pbs-store/
+du -sh /backup-pool/pbs-store/jol-llm /backup-pool/pbs-store/jol-hv01 2>/dev/null
+ls -la /backup-pool/pbs-store/ns/
+du -sh /backup-pool/pbs-store/ns/* 2>/dev/null
+find /backup-pool/pbs-store/ns/jol-llm  -maxdepth 2 -type d | head -50
+find /backup-pool/pbs-store/ns/jol-hv01 -maxdepth 2 -type d | head -50
+clear
+ls -la /backup-pool/pbs-store/ns/
+du -sh /backup-pool/pbs-store/ns/* 2>/dev/null
+find /backup-pool/pbs-store/ns/jol-llm  -maxdepth 2 -type d | head -50
+find /backup-pool/pbs-store/ns/jol-hv01 -maxdepth 2 -type d | head -50
+proxmox-backup-manager versions
+dpkg -l | grep -E 'proxmox-backup-(manager|server)'
+clear
+# 1. Real disk usage (the number that matters for "cleaning up disks")
+du -sh /backup-pool/pbs-store/.chunks
+df -h /backup-pool
+# 2. Actual snapshot directories — they're named like 2026-08-11T23:33:00Z
+find /backup-pool/pbs-store/ns/jol-llm  -maxdepth 4 -type d | sort
+find /backup-pool/pbs-store/ns/jol-hv01 -maxdepth 4 -type d | sort
+find /backup-pool/pbs-store/ns/jol-hv02 -maxdepth 4 -type d | sort
+# 3. Was llm-prod-lt01 backing up recently? Check its last modification:
+ls -la /backup-pool/pbs-store/ns/jol-llm/host/llm-prod-lt01/
+# And activity history
+proxmox-backup-manager task list --limit 50 | grep -Ei 'llm|hv01|hv02|failed|error' || true
+# Reversible first step: move aside, don't rm yet
+mkdir -p /var/tmp/pbs-removed
+mv /backup-pool/pbs-store/ns/jol-hv02 /var/tmp/pbs-removed/
+mv /backup-pool/pbs-store/ns/jol-hv01 /var/tmp/pbs-removed/
+# Reclaim unreferenced chunks
+proxmox-backup-manager garbage-collection start pbs-store
+proxmox-backup-manager task list --limit 5
+proxmox-backup-manager garbage-collection status pbs-store
+# Once GC has completed cleanly:
+rm -rf /var/tmp/pbs-removed/jol-hv01 /var/tmp/pbs-removed/jol-hv02
+clear
+proxmox-backup-manager garbage-collection start pbs-store
+proxmox-backup-manager garbage-collection status pbs-store
+df -h /backup-pool
+mv /backup-pool/pbs-store/ns/jol-llm /var/tmp/pbs-removed/jol-llm
+# ACLs: none exist on jol-llm, so nothing to clean there
+# Then two GC cycles (the first queues, the second frees):
+proxmox-backup-manager garbage-collection start pbs-store
+# wait for the grace window (or just let Sat 04:30 run), then:
+proxmox-backup-manager garbage-collection start pbs-store
+# when both are clean:
+rm -rf /var/tmp/pbs-removed/jol-llm
+proxmox-backup-manager verify pbs-store
+ls -la /backup-pool/pbs-store/ns/          # expect: only jolarca-hv03
+ls -la /var/tmp/pbs-removed/ 2>/dev/null    # expect: jol-llm, jol-hv01, jol-hv02
+du -sh /backup-pool/pbs-store/.chunks /var/tmp/pbs-removed/* 2>/dev/null
+df -h /backup-pool
+proxmox-backup-manager garbage-collection status pbs-store   # pending should be ~71.6 GiB, removed 0
+mkdir -p /var/tmp/pbs-removed
+[ -d /backup-pool/pbs-store/ns/jol-llm ]  && mv /backup-pool/pbs-store/ns/jol-llm  /var/tmp/pbs-removed/
+[ -d /backup-pool/pbs-store/ns/jol-hv01 ] && mv /backup-pool/pbs-store/ns/jol-hv01 /var/tmp/pbs-removed/
+[ -d /backup-pool/pbs-store/ns/jol-hv02 ] && mv /backup-pool/pbs-store/ns/jol-hv02 /var/tmp/pbs-removed/
+# 1. Make sure no backup is running against jolarca-hv03
+proxmox-backup-manager task list --limit 10
+# (if anything is RUNNING, wait for it to finish — don't touch atimes mid-backup)
+# 2. Set chunk atimes to "ancient" so GC sees them as expired
+find /backup-pool/pbs-store/.chunks -type f -exec touch -a -t 202001010000 {} +
+# 3. Run GC — this should now free the pending chunks
+proxmox-backup-manager garbage-collection start pbs-store
+# 4. Confirm the queue is empty
+proxmox-backup-manager garbage-collection status pbs-store
+# expect: pending-bytes 0, pending-chunks 0, removed-bytes ~71.6 GiB
+# Once pending is 0 in step 2 (or Saturday's GC has run):
+rm -rf /var/tmp/pbs-removed/jol-llm /var/tmp/pbs-removed/jol-hv01 /var/tmp/pbs-removed/jol-hv02
+rmdir /var/tmp/pbs-removed 2>/dev/null
+# Re-verify the only namespace you're keeping
+proxmox-backup-manager verify pbs-store
+# expect: found 8 groups, all 8 verified OK
+# Confirm disk usage dropped
+df -h /backup-pool
+# RUNS ON: workstation (drives pbs01 over the pbs01 ssh alias)
+# Confirm the appliance's own truth BEFORE any namespace/user write:
+ssh pbs01 'proxmox-backup-manager datastore list'                 # authoritative name + real path
+ssh pbs01 'proxmox-backup-manager datastore show pbs-store'       # path field — do not assume /mnt/datastore
+# Derive verbs from the tool's own usage dump if a subcommand surprises you — never conclude a fault from a wrong arg.
+# on pbs01
+proxmox-backup-manager datastore list
+# illustrative, operator-run AFTER ca-monitoring + the store exist — NOT now
+# S3 Object Lock compliance test (expect denial within retention window):
+aws s3api put-object --bucket <loki-chunks> --key retention-probe --body /tmp/probe --retention 'Days=1' ...
+aws s3api delete-object --bucket <loki-chunks> --key retention-probe   # expect AccessDenied

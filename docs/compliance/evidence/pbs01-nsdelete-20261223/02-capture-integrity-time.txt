@@ -1,0 +1,55 @@
+=== jol-hv02 (ACTIVE church trio) integrity ===
+total 53
+drwxr-xr-x 5 backup backup 5 Dec 21 01:38 .
+drwxr-x--- 3 backup backup 3 Dec 21 01:37 ..
+drwxr-xr-x 5 backup backup 6 Dec 23 04:00 301
+drwxr-xr-x 5 backup backup 6 Dec 23 04:00 302
+drwxr-xr-x 5 backup backup 6 Dec 23 04:00 303
+snapshot dirs under jol-hv02/vm:
+9
+=== /var/tmp/pbs-removed remnants (recoverability) ===
+ls: cannot access '/var/tmp/pbs-removed/': No such file or directory
+=== api access.log: DELETE ops (timestamp + status + client) ===
+total 49104
+drwx------ 2 backup backup     4096 Dec 23 00:00 .
+drwxr-xr-x 4 root   root       4096 Jul  4 13:12 ..
+-rw-r----- 1 backup backup 10963900 Dec 24 01:32 access.log
+-rw-r----- 1 backup backup 35061022 Dec 23 00:00 access.log.1
+-rw-r----- 1 backup backup   757110 Dec 23 00:00 access.log.2.zst
+-rw-r----- 1 backup backup   748026 Dec 18 00:00 access.log.3.zst
+-rw-r----- 1 backup backup   739560 Dec 13 00:00 access.log.4.zst
+-rw-r----- 1 backup backup   613777 Dec 11 00:00 access.log.5.zst
+-rw-r--r-- 1 backup backup  1369576 Dec 24 01:30 auth.log
+--- total DELETE lines ---
+2
+0
+0
+0
+0
+0
+=== garbage_collection task runs in December (marks lower-bound of removal) ===
+=== any root login NOT from 10.10.10.51/console (foreign actor?) ===
+root     pts/1                         Wed Dec 23 17:24:15 2026 - still logged in
+root     pts/0                         Sat Dec 19 19:17:31 2026 - Mon Dec 21 18:52:24 2026 (1+23:34)
+root     pts/0                         Sat Dec 19 18:44:34 2026 - Sat Dec 19 19:17:26 2026  (00:32)
+root     pts/0                         Thu Dec 17 13:04:19 2026 - Sat Dec 19 18:44:34 2026 (2+05:40)
+root     pts/0                         Tue Dec 15 22:45:39 2026 - Wed Dec 16 01:29:59 2026  (02:44)
+root     pts/0                         Tue Dec 15 01:52:24 2026 - Tue Dec 15 22:45:38 2026  (20:53)
+root     pts/0                         Fri Dec 11 01:58:09 2026 - Fri Dec 11 12:30:41 2026  (10:32)
+root     pts/0                         Fri Dec 11 00:46:10 2026 - Fri Dec 11 01:48:09 2026  (01:01)
+root     pts/0                         Tue Dec  8 21:01:28 2026 - Thu Dec 10 23:31:23 2026 (2+02:29)
+root     pts/0                         Sun Nov 22 23:25:35 2026 - Mon Nov 23 01:35:18 2026  (02:09)
+root     pts/0                         Sun Nov 22 20:03:13 2026 - Sun Nov 22 23:20:51 2026  (03:17)
+root     pts/0                         Thu Oct 22 23:33:11 2026 - Fri Oct 23 03:34:43 2026  (04:01)
+root     pts/0                         Thu Oct 22 23:05:28 2026 - Thu Oct 22 23:33:10 2026  (00:27)
+root     pts/0                         Thu Oct 22 20:52:01 2026 - Thu Oct 22 23:05:24 2026  (02:13)
+root     pts/0                         Thu Oct 22 19:49:06 2026 - Thu Oct 22 20:46:19 2026  (00:57)
+root     pts/0        10.10.10.50      Sun Aug 16 02:57:34 2026 - Sun Aug 16 03:49:09 2026  (00:51)
+root     tty1                          Sat Aug  1 00:03:16 2026 - Sat Aug  1 22:19:45 2026  (22:16)
+root     pts/0        10.10.10.50      Sun Jul  5 17:22:09 2026 - Sun Jul  5 20:56:13 2026  (03:34)
+root     pts/0        10.10.10.50      Sat Jul  4 19:00:50 2026 - Sun Jul  5 02:57:36 2026  (07:56)
+root     tty1                          Sat Jul  4 14:11:02 2026 - crash
+=== bash_history mtime (upper bound) ===
+2026-12-21 18:52:24.509307927 +0200
+=== /var/tmp/pbs-removed stat if exists ===
+stat: cannot statx '/var/tmp/pbs-removed': No such file or directory

@@ -1,0 +1,319 @@
+== NOW UTC ==
+Wed Dec 23 11:31:03 PM UTC 2026
+== HOST ==
+pbs01
+pbs01.jol.lan
+== DATASTORES (confirm single) ==
+┌───────────┬────────────────────────┬─────────┐
+│ name      │ path                   │ comment │
+╞═══════════╪════════════════════════╪═════════╡
+│ pbs-store │ /backup-pool/pbs-store │         │
+└───────────┴────────────────────────┴─────────┘
+== ns dir listing + mtime ==
+total 6
+drwxr-x--- 6 backup backup 6 2026-12-23 22:22:03.445900266 +0200 .
+drwxr-xr-x 4 backup backup 6 2026-12-19 04:30:05.443516329 +0200 ..
+drwxr-x--- 2 backup backup 2 2026-12-23 22:22:03.445900266 +0200 custos-hv02
+drwxr-x--- 3 backup backup 3 2026-12-22 01:41:23.082502080 +0200 jolarca-hv02
+drwxr-x--- 3 backup backup 3 2026-12-08 23:19:41.092100183 +0200 jolarca-hv03
+drwxr-x--- 3 backup backup 3 2026-12-21 01:37:56.739093920 +0200 jol-hv02
+-- stat ns parent --
+  File: /backup-pool/pbs-store/ns/
+  Size: 6         	Blocks: 2          IO Block: 512    directory
+Device: 0,40	Inode: 131206      Links: 6
+Access: (0750/drwxr-x---)  Uid: (   34/  backup)   Gid: (   34/  backup)
+Access: 2026-08-11 23:33:44.886824710 +0300
+Modify: 2026-12-23 22:22:03.445900266 +0200
+Change: 2026-12-23 22:22:03.445900266 +0200
+ Birth: 2026-08-11 23:33:44.886824710 +0300
+== each remaining ns vm-groups ==
+-- jol-hv02 --
+vm
+-- jolarca-hv02 --
+vm
+-- jolarca-hv03 --
+vm
+-- custos-hv02 --
+== jol-hv01 / jol-llm anywhere? ==
+ls: cannot access '/backup-pool/pbs-store/ns/jol-hv01': No such file or directory
+ls: cannot access '/backup-pool/pbs-store/ns/jol-llm': No such file or directory
+== zfs datasets referencing hv01/llm ==
+  no such dataset
+== ACL + user.cfg mtimes ==
+-rw-r----- 1 root backup 827 2026-12-23 22:22:03.480900402 +0200 /etc/proxmox-backup/acl.cfg
+-rw-r----- 1 root backup 417 2026-12-23 22:22:03.436900230 +0200 /etc/proxmox-backup/user.cfg
+-- principals --
+== PBS log files ==
+total 16
+drwxr-xr-x   4 root   root   4096 Jul  4 13:12 .
+drwxr-xr-x  13 root   root   4096 Dec 23 20:01 ..
+drwx------   2 backup backup 4096 Dec 23 00:00 api
+drwxr-xr-x 118 backup backup 4096 Dec 24 00:00 tasks
+== grep PBS logs for the deleted ns / ops ==
+/var/log/proxmox-backup/tasks/DE/UPID:pbs01:0000657C:0014FADE:00000063:6AE3DE05:prune:pbs\x2dstore\x3ajol\x2dhv01\x3avm-100:pve-backup@pbs!pve-token::1:2026-10-30T02:00:05+02:00: retention options: --ns jol-hv01 --keep-daily 7 --keep-weekly 4 --keep-monthly 6
+/var/log/proxmox-backup/tasks/DE/UPID:pbs01:0000657C:0014FADE:00000063:6AE3DE05:prune:pbs\x2dstore\x3ajol\x2dhv01\x3avm-100:pve-backup@pbs!pve-token::2:2026-10-30T02:00:05+02:00: Starting prune on datastore 'pbs-store', namespace 'jol-hv01' group "vm/100"
+/var/log/proxmox-backup/tasks/DE/UPID:pbs01:0000657C:0014FADE:00000063:6AE3DE05:prune:pbs\x2dstore\x3ajol\x2dhv01\x3avm-100:pve-backup@pbs!pve-token::3:2026-10-30T02:00:05+02:00: vm/100/2026-10-22T23:00:01Z remove
+/var/log/proxmox-backup/tasks/DE/UPID:pbs01:0000657C:0014FADE:00000063:6AE3DE05:prune:pbs\x2dstore\x3ajol\x2dhv01\x3avm-100:pve-backup@pbs!pve-token::4:2026-10-30T02:00:05+02:00: removing backup snapshot "/backup-pool/pbs-store/ns/jol-hv01/vm/100/2026-10-22T23:00:01Z"
+/var/log/proxmox-backup/tasks/DE/UPID:pbs01:0000657C:0014FADE:00000066:6AE3DE08:backup:pbs\x2dstore\x3avm-102:pve-backup@pbs!pve-token::1:2026-10-30T02:00:08+02:00: starting new backup on datastore 'pbs-store' from ::ffff:10.60.60.20: "ns/jol-hv01/vm/102/2026-10-30T00:00:08Z"
+/var/log/proxmox-backup/tasks/DE/UPID:pbs01:0000657C:0014FADE:00000066:6AE3DE08:backup:pbs\x2dstore\x3avm-102:pve-backup@pbs!pve-token::5:2026-10-30T02:00:08+02:00: created new fixed index 1 ("ns/jol-hv01/vm/102/2026-10-30T00:00:08Z/drive-scsi0.img.fidx")
+/var/log/proxmox-backup/tasks/DE/UPID:pbs01:0000657C:0014FADE:00000066:6AE3DE08:backup:pbs\x2dstore\x3avm-102:pve-backup@pbs!pve-token::6:2026-10-30T02:00:08+02:00: add blob "/backup-pool/pbs-store/ns/jol-hv01/vm/102/2026-10-30T00:00:08Z/qemu-server.conf.blob" (618 bytes, comp: 618)
+/var/log/proxmox-backup/tasks/DE/UPID:pbs01:0000657C:0014FADE:00000066:6AE3DE08:backup:pbs\x2dstore\x3avm-102:pve-backup@pbs!pve-token::16:2026-10-30T02:00:10+02:00: add blob "/backup-pool/pbs-store/ns/jol-hv01/vm/102/2026-10-30T00:00:08Z/index.json.blob" (435 bytes, comp: 435)
+/var/log/proxmox-backup/tasks/DE/UPID:pbs01:0000657C:0014FADE:0000003A:6ADEA9F8:prune:pbs\x2dstore\x3ajol\x2dllm\x3ahost-llm\x2dprod\x2dlt01:jol-llm-backup@pbs!llm-token::1:2026-10-26T03:16:40+02:00: retention options: --ns jol-llm --keep-daily 7 --keep-weekly 4
+/var/log/proxmox-backup/tasks/DE/UPID:pbs01:0000657C:0014FADE:0000003A:6ADEA9F8:prune:pbs\x2dstore\x3ajol\x2dllm\x3ahost-llm\x2dprod\x2dlt01:jol-llm-backup@pbs!llm-token::2:2026-10-26T03:16:40+02:00: Starting prune on datastore 'pbs-store', namespace 'jol-llm' group "host/llm-prod-lt01"
+/var/log/proxmox-backup/tasks/DE/UPID:pbs01:0000657C:0014FADE:0000003A:6ADEA9F8:prune:pbs\x2dstore\x3ajol\x2dllm\x3ahost-llm\x2dprod\x2dlt01:jol-llm-backup@pbs!llm-token::7:2026-10-26T03:16:40+02:00: host/llm-prod-lt01/2026-10-19T00:15:02Z remove
+/var/log/proxmox-backup/tasks/DE/UPID:pbs01:0000657C:0014FADE:0000003A:6ADEA9F8:prune:pbs\x2dstore\x3ajol\x2dllm\x3ahost-llm\x2dprod\x2dlt01:jol-llm-backup@pbs!llm-token::8:2026-10-26T03:16:40+02:00: removing backup snapshot "/backup-pool/pbs-store/ns/jol-llm/host/llm-prod-lt01/2026-10-19T00:15:02Z"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000C:6AFA5590:prunejob:pbs\x2dstore:root@pam::1:2026-11-16T03:00:00+02:00: prune job 'pbs-store-prune'
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000C:6AFA5590:prunejob:pbs\x2dstore:root@pam::3:2026-11-16T03:00:00+02:00: Starting datastore prune on datastore 'pbs-store', root namespace, down to full depth
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000C:6AFA5590:prunejob:pbs\x2dstore:root@pam::5:2026-11-16T03:00:00+02:00: Pruning group jol-llm:"host/llm-prod-lt01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000C:6AFA5590:prunejob:pbs\x2dstore:root@pam::17:2026-11-16T03:00:00+02:00: Pruning group jol-hv01:"vm/100"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000C:6AFA5590:prunejob:pbs\x2dstore:root@pam::27:2026-11-16T03:00:00+02:00: Pruning group jol-hv01:"vm/101"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000C:6AFA5590:prunejob:pbs\x2dstore:root@pam::37:2026-11-16T03:00:00+02:00: Pruning group jol-hv01:"vm/102"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000C:6AFA5590:prunejob:pbs\x2dstore:root@pam::47:2026-11-16T03:00:00+02:00: Pruning group jol-hv01:"host/pve-prod-hv01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000008:6AF7C7A8:garbage_collection:pbs\x2dstore:root@pam::174:2026-11-14T04:33:28+02:00: Removed garbage: 694.752 MiB
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000008:6AF7C7A8:garbage_collection:pbs\x2dstore:root@pam::175:2026-11-14T04:33:28+02:00: Removed chunks: 783
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000000:6AF43994:prunejob:pbs\x2dstore:root@pam::1:2026-11-11T11:47:00+02:00: prune job 'pbs-store-prune'
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000000:6AF43994:prunejob:pbs\x2dstore:root@pam::3:2026-11-11T11:47:00+02:00: Starting datastore prune on datastore 'pbs-store', root namespace, down to full depth
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000000:6AF43994:prunejob:pbs\x2dstore:root@pam::5:2026-11-11T11:47:03+02:00: Pruning group jol-llm:"host/llm-prod-lt01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000000:6AF43994:prunejob:pbs\x2dstore:root@pam::17:2026-11-11T11:47:03+02:00: Pruning group jol-hv01:"vm/100"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000000:6AF43994:prunejob:pbs\x2dstore:root@pam::27:2026-11-11T11:47:03+02:00: Pruning group jol-hv01:"vm/101"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000000:6AF43994:prunejob:pbs\x2dstore:root@pam::37:2026-11-11T11:47:03+02:00: Pruning group jol-hv01:"vm/102"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000000:6AF43994:prunejob:pbs\x2dstore:root@pam::47:2026-11-11T11:47:03+02:00: Pruning group jol-hv01:"host/pve-prod-hv01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000005:6AF66110:prunejob:pbs\x2dstore:root@pam::1:2026-11-13T03:00:00+02:00: prune job 'pbs-store-prune'
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000005:6AF66110:prunejob:pbs\x2dstore:root@pam::3:2026-11-13T03:00:00+02:00: Starting datastore prune on datastore 'pbs-store', root namespace, down to full depth
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000005:6AF66110:prunejob:pbs\x2dstore:root@pam::5:2026-11-13T03:00:00+02:00: Pruning group jol-llm:"host/llm-prod-lt01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000005:6AF66110:prunejob:pbs\x2dstore:root@pam::17:2026-11-13T03:00:00+02:00: Pruning group jol-hv01:"vm/100"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000005:6AF66110:prunejob:pbs\x2dstore:root@pam::27:2026-11-13T03:00:00+02:00: Pruning group jol-hv01:"vm/101"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000005:6AF66110:prunejob:pbs\x2dstore:root@pam::37:2026-11-13T03:00:00+02:00: Pruning group jol-hv01:"vm/102"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000005:6AF66110:prunejob:pbs\x2dstore:root@pam::47:2026-11-13T03:00:00+02:00: Pruning group jol-hv01:"host/pve-prod-hv01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000010:6AFCF890:prunejob:pbs\x2dstore:root@pam::1:2026-11-18T03:00:00+02:00: prune job 'pbs-store-prune'
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000010:6AFCF890:prunejob:pbs\x2dstore:root@pam::3:2026-11-18T03:00:00+02:00: Starting datastore prune on datastore 'pbs-store', root namespace, down to full depth
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000010:6AFCF890:prunejob:pbs\x2dstore:root@pam::5:2026-11-18T03:00:00+02:00: Pruning group jol-llm:"host/llm-prod-lt01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000010:6AFCF890:prunejob:pbs\x2dstore:root@pam::17:2026-11-18T03:00:00+02:00: Pruning group jol-hv01:"vm/100"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000010:6AFCF890:prunejob:pbs\x2dstore:root@pam::27:2026-11-18T03:00:00+02:00: Pruning group jol-hv01:"vm/101"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000010:6AFCF890:prunejob:pbs\x2dstore:root@pam::37:2026-11-18T03:00:00+02:00: Pruning group jol-hv01:"vm/102"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000010:6AFCF890:prunejob:pbs\x2dstore:root@pam::47:2026-11-18T03:00:00+02:00: Pruning group jol-hv01:"host/pve-prod-hv01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000019:6B023E90:prunejob:pbs\x2dstore:root@pam::1:2026-11-22T03:00:00+02:00: prune job 'pbs-store-prune'
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000019:6B023E90:prunejob:pbs\x2dstore:root@pam::3:2026-11-22T03:00:00+02:00: Starting datastore prune on datastore 'pbs-store', root namespace, down to full depth
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000019:6B023E90:prunejob:pbs\x2dstore:root@pam::5:2026-11-22T03:00:00+02:00: Pruning group jol-llm:"host/llm-prod-lt01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000019:6B023E90:prunejob:pbs\x2dstore:root@pam::17:2026-11-22T03:00:00+02:00: Pruning group jol-hv01:"vm/100"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000019:6B023E90:prunejob:pbs\x2dstore:root@pam::27:2026-11-22T03:00:00+02:00: Pruning group jol-hv01:"vm/101"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000019:6B023E90:prunejob:pbs\x2dstore:root@pam::37:2026-11-22T03:00:00+02:00: Pruning group jol-hv01:"vm/102"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000019:6B023E90:prunejob:pbs\x2dstore:root@pam::47:2026-11-22T03:00:00+02:00: Pruning group jol-hv01:"host/pve-prod-hv01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000E:6AFBA710:prunejob:pbs\x2dstore:root@pam::1:2026-11-17T03:00:00+02:00: prune job 'pbs-store-prune'
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000E:6AFBA710:prunejob:pbs\x2dstore:root@pam::3:2026-11-17T03:00:00+02:00: Starting datastore prune on datastore 'pbs-store', root namespace, down to full depth
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000E:6AFBA710:prunejob:pbs\x2dstore:root@pam::5:2026-11-17T03:00:00+02:00: Pruning group jol-llm:"host/llm-prod-lt01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000E:6AFBA710:prunejob:pbs\x2dstore:root@pam::17:2026-11-17T03:00:00+02:00: Pruning group jol-hv01:"vm/100"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000E:6AFBA710:prunejob:pbs\x2dstore:root@pam::27:2026-11-17T03:00:00+02:00: Pruning group jol-hv01:"vm/101"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000E:6AFBA710:prunejob:pbs\x2dstore:root@pam::37:2026-11-17T03:00:00+02:00: Pruning group jol-hv01:"vm/102"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000E:6AFBA710:prunejob:pbs\x2dstore:root@pam::47:2026-11-17T03:00:00+02:00: Pruning group jol-hv01:"host/pve-prod-hv01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000017:6B010228:garbage_collection:pbs\x2dstore:root@pam::174:2026-11-21T04:30:05+02:00: Removed garbage: 0 B
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000017:6B010228:garbage_collection:pbs\x2dstore:root@pam::175:2026-11-21T04:30:05+02:00: Removed chunks: 0
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000016:6B00ED10:prunejob:pbs\x2dstore:root@pam::1:2026-11-21T03:00:00+02:00: prune job 'pbs-store-prune'
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000016:6B00ED10:prunejob:pbs\x2dstore:root@pam::3:2026-11-21T03:00:00+02:00: Starting datastore prune on datastore 'pbs-store', root namespace, down to full depth
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000016:6B00ED10:prunejob:pbs\x2dstore:root@pam::5:2026-11-21T03:00:00+02:00: Pruning group jol-llm:"host/llm-prod-lt01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000016:6B00ED10:prunejob:pbs\x2dstore:root@pam::17:2026-11-21T03:00:00+02:00: Pruning group jol-hv01:"vm/100"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000016:6B00ED10:prunejob:pbs\x2dstore:root@pam::27:2026-11-21T03:00:00+02:00: Pruning group jol-hv01:"vm/101"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000016:6B00ED10:prunejob:pbs\x2dstore:root@pam::37:2026-11-21T03:00:00+02:00: Pruning group jol-hv01:"vm/102"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000016:6B00ED10:prunejob:pbs\x2dstore:root@pam::47:2026-11-21T03:00:00+02:00: Pruning group jol-hv01:"host/pve-prod-hv01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000014:6AFF9B90:prunejob:pbs\x2dstore:root@pam::1:2026-11-20T03:00:00+02:00: prune job 'pbs-store-prune'
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000014:6AFF9B90:prunejob:pbs\x2dstore:root@pam::3:2026-11-20T03:00:00+02:00: Starting datastore prune on datastore 'pbs-store', root namespace, down to full depth
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000014:6AFF9B90:prunejob:pbs\x2dstore:root@pam::5:2026-11-20T03:00:00+02:00: Pruning group jol-llm:"host/llm-prod-lt01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000014:6AFF9B90:prunejob:pbs\x2dstore:root@pam::17:2026-11-20T03:00:00+02:00: Pruning group jol-hv01:"vm/100"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000014:6AFF9B90:prunejob:pbs\x2dstore:root@pam::27:2026-11-20T03:00:00+02:00: Pruning group jol-hv01:"vm/101"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000014:6AFF9B90:prunejob:pbs\x2dstore:root@pam::37:2026-11-20T03:00:00+02:00: Pruning group jol-hv01:"vm/102"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000014:6AFF9B90:prunejob:pbs\x2dstore:root@pam::47:2026-11-20T03:00:00+02:00: Pruning group jol-hv01:"host/pve-prod-hv01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000012:6AFE4A10:prunejob:pbs\x2dstore:root@pam::1:2026-11-19T03:00:00+02:00: prune job 'pbs-store-prune'
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000012:6AFE4A10:prunejob:pbs\x2dstore:root@pam::3:2026-11-19T03:00:00+02:00: Starting datastore prune on datastore 'pbs-store', root namespace, down to full depth
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000012:6AFE4A10:prunejob:pbs\x2dstore:root@pam::5:2026-11-19T03:00:00+02:00: Pruning group jol-llm:"host/llm-prod-lt01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000012:6AFE4A10:prunejob:pbs\x2dstore:root@pam::17:2026-11-19T03:00:00+02:00: Pruning group jol-hv01:"vm/100"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000012:6AFE4A10:prunejob:pbs\x2dstore:root@pam::27:2026-11-19T03:00:00+02:00: Pruning group jol-hv01:"vm/101"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000012:6AFE4A10:prunejob:pbs\x2dstore:root@pam::37:2026-11-19T03:00:00+02:00: Pruning group jol-hv01:"vm/102"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000012:6AFE4A10:prunejob:pbs\x2dstore:root@pam::47:2026-11-19T03:00:00+02:00: Pruning group jol-hv01:"host/pve-prod-hv01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000007:6AF7B290:prunejob:pbs\x2dstore:root@pam::1:2026-11-14T03:00:00+02:00: prune job 'pbs-store-prune'
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000007:6AF7B290:prunejob:pbs\x2dstore:root@pam::3:2026-11-14T03:00:00+02:00: Starting datastore prune on datastore 'pbs-store', root namespace, down to full depth
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000007:6AF7B290:prunejob:pbs\x2dstore:root@pam::5:2026-11-14T03:00:00+02:00: Pruning group jol-llm:"host/llm-prod-lt01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000007:6AF7B290:prunejob:pbs\x2dstore:root@pam::17:2026-11-14T03:00:00+02:00: Pruning group jol-hv01:"vm/100"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000007:6AF7B290:prunejob:pbs\x2dstore:root@pam::27:2026-11-14T03:00:00+02:00: Pruning group jol-hv01:"vm/101"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000007:6AF7B290:prunejob:pbs\x2dstore:root@pam::37:2026-11-14T03:00:00+02:00: Pruning group jol-hv01:"vm/102"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000007:6AF7B290:prunejob:pbs\x2dstore:root@pam::47:2026-11-14T03:00:00+02:00: Pruning group jol-hv01:"host/pve-prod-hv01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000003:6AF50F90:prunejob:pbs\x2dstore:root@pam::1:2026-11-12T03:00:00+02:00: prune job 'pbs-store-prune'
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000003:6AF50F90:prunejob:pbs\x2dstore:root@pam::3:2026-11-12T03:00:00+02:00: Starting datastore prune on datastore 'pbs-store', root namespace, down to full depth
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000003:6AF50F90:prunejob:pbs\x2dstore:root@pam::5:2026-11-12T03:00:00+02:00: Pruning group jol-llm:"host/llm-prod-lt01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000003:6AF50F90:prunejob:pbs\x2dstore:root@pam::17:2026-11-12T03:00:00+02:00: Pruning group jol-hv01:"vm/100"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000003:6AF50F90:prunejob:pbs\x2dstore:root@pam::27:2026-11-12T03:00:00+02:00: Pruning group jol-hv01:"vm/101"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000003:6AF50F90:prunejob:pbs\x2dstore:root@pam::37:2026-11-12T03:00:00+02:00: Pruning group jol-hv01:"vm/102"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:00000003:6AF50F90:prunejob:pbs\x2dstore:root@pam::47:2026-11-12T03:00:00+02:00: Pruning group jol-hv01:"host/pve-prod-hv01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000A:6AF90410:prunejob:pbs\x2dstore:root@pam::1:2026-11-15T03:00:00+02:00: prune job 'pbs-store-prune'
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000A:6AF90410:prunejob:pbs\x2dstore:root@pam::3:2026-11-15T03:00:00+02:00: Starting datastore prune on datastore 'pbs-store', root namespace, down to full depth
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000A:6AF90410:prunejob:pbs\x2dstore:root@pam::5:2026-11-15T03:00:00+02:00: Pruning group jol-llm:"host/llm-prod-lt01"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000A:6AF90410:prunejob:pbs\x2dstore:root@pam::17:2026-11-15T03:00:00+02:00: Pruning group jol-hv01:"vm/100"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000A:6AF90410:prunejob:pbs\x2dstore:root@pam::27:2026-11-15T03:00:00+02:00: Pruning group jol-hv01:"vm/101"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000A:6AF90410:prunejob:pbs\x2dstore:root@pam::37:2026-11-15T03:00:00+02:00: Pruning group jol-hv01:"vm/102"
+/var/log/proxmox-backup/tasks/CB/UPID:pbs01:00000658:000006CB:0000000A:6AF90410:prunejob:pbs\x2dstore:root@pam::47:2026-11-15T03:00:00+02:00: Pruning group jol-hv01:"host/pve-prod-hv01"
+== journalctl proxmox-backup hits ==
+== journal daemon hits ==
+Oct 29 02:00:08 pbs01 proxmox-backup-proxy[25980]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/100/2026-10-29T00:00:04Z/client.log.blob
+Oct 29 02:00:10 pbs01 proxmox-backup-proxy[25980]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/101/2026-10-29T00:00:08Z/client.log.blob
+Oct 29 02:00:13 pbs01 proxmox-backup-proxy[25980]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/102/2026-10-29T00:00:10Z/client.log.blob
+Oct 30 02:00:06 pbs01 proxmox-backup-proxy[25980]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/100/2026-10-30T00:00:02Z/client.log.blob
+Oct 30 02:00:08 pbs01 proxmox-backup-proxy[25980]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/101/2026-10-30T00:00:06Z/client.log.blob
+Oct 30 02:00:11 pbs01 proxmox-backup-proxy[25980]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/102/2026-10-30T00:00:08Z/client.log.blob
+Oct 31 02:00:10 pbs01 proxmox-backup-proxy[25980]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/100/2026-10-31T00:00:07Z/client.log.blob
+Oct 31 02:00:13 pbs01 proxmox-backup-proxy[25980]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/101/2026-10-31T00:00:10Z/client.log.blob
+Oct 31 02:00:16 pbs01 proxmox-backup-proxy[25980]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/102/2026-10-31T00:00:13Z/client.log.blob
+Nov 01 02:00:04 pbs01 proxmox-backup-proxy[25980]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/100/2026-11-01T00:00:01Z/client.log.blob
+Nov 01 02:00:07 pbs01 proxmox-backup-proxy[25980]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/101/2026-11-01T00:00:04Z/client.log.blob
+Nov 01 02:00:10 pbs01 proxmox-backup-proxy[25980]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/102/2026-11-01T00:00:07Z/client.log.blob
+Nov 02 02:00:09 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/100/2026-11-02T00:00:02Z/client.log.blob
+Nov 02 02:00:12 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/101/2026-11-02T00:00:09Z/client.log.blob
+Nov 02 02:00:17 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/102/2026-11-02T00:00:12Z/client.log.blob
+Nov 03 02:00:11 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/100/2026-11-03T00:00:06Z/client.log.blob
+Nov 03 02:00:15 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/101/2026-11-03T00:00:11Z/client.log.blob
+Nov 03 02:00:17 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/102/2026-11-03T00:00:15Z/client.log.blob
+Nov 04 02:00:09 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/100/2026-11-04T00:00:05Z/client.log.blob
+Nov 04 02:00:12 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/101/2026-11-04T00:00:09Z/client.log.blob
+Nov 04 02:00:15 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/102/2026-11-04T00:00:12Z/client.log.blob
+Nov 05 02:00:16 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/100/2026-11-05T00:00:10Z/client.log.blob
+Nov 05 02:00:19 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/101/2026-11-05T00:00:16Z/client.log.blob
+Nov 05 02:00:22 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/102/2026-11-05T00:00:19Z/client.log.blob
+Nov 06 02:00:08 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/100/2026-11-06T00:00:01Z/client.log.blob
+Nov 06 02:00:10 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/101/2026-11-06T00:00:08Z/client.log.blob
+Nov 06 02:00:15 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/102/2026-11-06T00:00:10Z/client.log.blob
+Nov 07 02:00:10 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/100/2026-11-07T00:00:06Z/client.log.blob
+Nov 07 02:00:15 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/101/2026-11-07T00:00:10Z/client.log.blob
+Nov 07 02:00:19 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/102/2026-11-07T00:00:15Z/client.log.blob
+Nov 08 02:00:06 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/100/2026-11-08T00:00:03Z/client.log.blob
+Nov 08 02:00:09 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/101/2026-11-08T00:00:06Z/client.log.blob
+Nov 08 02:00:12 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/102/2026-11-08T00:00:09Z/client.log.blob
+Nov 09 02:00:09 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/100/2026-11-09T00:00:04Z/client.log.blob
+Nov 09 02:00:12 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/101/2026-11-09T00:00:09Z/client.log.blob
+Nov 09 02:00:17 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/102/2026-11-09T00:00:12Z/client.log.blob
+Nov 10 02:00:05 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/100/2026-11-10T00:00:01Z/client.log.blob
+Nov 10 02:00:09 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/101/2026-11-10T00:00:05Z/client.log.blob
+Nov 10 02:00:10 pbs01 proxmox-backup-proxy[1620]: Upload backup log to datastore 'pbs-store', namespace 'jol-hv01' vm/102/2026-11-10T00:00:09Z/client.log.blob
+Dec 11 01:16:12 pbs01 proxmox-backup-proxy[1600]: GET /api2/json/admin/datastore/pbs-store/groups/ns%2Fjol-llm: 401 Unauthorized: [client [::ffff:127.0.0.1]:33742] authentication failed
+== last logins (full) ==
+root     pts/2        10.10.10.51      Wed Dec 23 19:59:04 2026 - Wed Dec 23 20:01:25 2026  (00:02)
+root     pts/1                         Wed Dec 23 17:24:15 2026 - still logged in
+root     pts/0        10.10.10.51      Wed Dec 23 17:15:28 2026 - still logged in
+root     pts/0                         Sat Dec 19 19:17:31 2026 - Mon Dec 21 18:52:24 2026 (1+23:34)
+root     pts/0                         Sat Dec 19 18:44:34 2026 - Sat Dec 19 19:17:26 2026  (00:32)
+root     pts/0                         Thu Dec 17 13:04:19 2026 - Sat Dec 19 18:44:34 2026 (2+05:40)
+root     pts/0                         Tue Dec 15 22:45:39 2026 - Wed Dec 16 01:29:59 2026  (02:44)
+root     pts/0                         Tue Dec 15 01:52:24 2026 - Tue Dec 15 22:45:38 2026  (20:53)
+root     pts/0        10.10.10.51      Fri Dec 11 23:24:39 2026 - Sat Dec 12 00:14:08 2026  (00:49)
+root     pts/1        10.10.10.51      Fri Dec 11 12:25:42 2026 - Sat Dec 12 00:14:08 2026  (11:48)
+root     pts/0                         Fri Dec 11 01:58:09 2026 - Fri Dec 11 12:30:41 2026  (10:32)
+root     pts/0                         Fri Dec 11 00:46:10 2026 - Fri Dec 11 01:48:09 2026  (01:01)
+root     pts/0                         Tue Dec  8 21:01:28 2026 - Thu Dec 10 23:31:23 2026 (2+02:29)
+root     pts/0                         Sun Nov 22 23:25:35 2026 - Mon Nov 23 01:35:18 2026  (02:09)
+reboot   system boot  7.0.14-30-pve    Sun Nov 22 23:24:00 2026 - still running
+root     pts/0                         Sun Nov 22 20:03:13 2026 - Sun Nov 22 23:20:51 2026  (03:17)
+reboot   system boot  7.0.14-25-pve    Wed Nov 11 11:46:21 2026 - Sun Nov 22 23:20:51 2026 (11+11:34)
+reboot   system boot  7.0.14-25-pve    Sun Nov  1 10:13:18 2026 - crash
+root     pts/0                         Thu Oct 22 23:33:11 2026 - Fri Oct 23 03:34:43 2026  (04:01)
+root     pts/0                         Thu Oct 22 23:05:28 2026 - Thu Oct 22 23:33:10 2026  (00:27)
+root     pts/0                         Thu Oct 22 20:52:01 2026 - Thu Oct 22 23:05:24 2026  (02:13)
+root     pts/0                         Thu Oct 22 19:49:06 2026 - Thu Oct 22 20:46:19 2026  (00:57)
+reboot   system boot  7.0.0-3-pve      Thu Oct 22 19:27:15 2026 - crash
+reboot   system boot  7.0.0-3-pve      Tue Oct 13 14:58:02 2026 - crash
+reboot   system boot  7.0.0-3-pve      Sun Oct 11 09:55:29 2026 - crash
+reboot   system boot  7.0.0-3-pve      Tue Oct  6 12:14:44 2026 - crash
+root     pts/0        10.10.10.50      Sun Aug 16 02:57:34 2026 - Sun Aug 16 03:49:09 2026  (00:51)
+reboot   system boot  7.0.0-3-pve      Sat Aug  1 22:22:56 2026 - crash
+root     tty1                          Sat Aug  1 00:03:16 2026 - Sat Aug  1 22:19:45 2026  (22:16)
+reboot   system boot  7.0.0-3-pve      Sat Aug  1 00:01:29 2026 - Sat Aug  1 22:19:45 2026  (22:18)
+root     pts/0        10.10.10.50      Sun Jul  5 17:22:09 2026 - Sun Jul  5 20:56:13 2026  (03:34)
+root     pts/0        10.10.10.50      Sat Jul  4 19:00:50 2026 - Sun Jul  5 02:57:36 2026  (07:56)
+root     tty1                          Sat Jul  4 14:11:02 2026 - crash
+reboot   system boot  7.0.0-3-pve      Sat Jul  4 13:12:07 2026 - crash
+
+wtmpdb begins Sat Jul  4 13:12:07 2026
+== auth.log ssh accepted / root sessions ==
+== root bash_history (deletion-relevant) ==
+326:proxmox-backup-manager garbage-collection status pbs-store
+331:hostname; ls -1 /backup-pool/pbs-store/ns/; for n in jol-hv01 jol-llm; do echo -n "$n: "; find /backup-pool/pbs-store/ns/$n -type d -name "20*" | wc -l; done
+333:# Groups remaining: ns/jol-hv01 -> host/pve-prod-hv01, vm/100, vm/101, vm/102
+334:curl -sk -b "PVEAuthCookie=$TICKET" -H "CSRFToken: $CSRF" -X DELETE   "https://127.0.0.1:8007/api2/json/<PATH-FROM-DEVTOOLS>?ns=jol-hv01&repository=vm%2F100"
+341:curl -sk -b "PVEAuthCookie=$TICKET" -H "CSRFToken: $CSRF" -X DELETE   "https://127.0.0.1:8007/api2/json<COPIED_PATH_AND_QUERY>"
+342:# PBS01 console (browser). Read-only discovery — no DELETE here.
+347:for p in "groups" "groups/ns%2Fjol-llm" "snapshots"; do   echo "--- GET /admin/datastore/pbs-store/$p";   curl -sk -b "PVEAuthCookie=$T" -H "CSRFToken: $C"     "https://127.0.0.1:8007/api2/json/admin/datastore/pbs-store/$p" | head -c 260; echo; done
+349:# PBS01 console (browser). Read-only: ticket + namespace inventory. No DELETE here.
+354:curl -sk -b "PVEAuthCookie=$T" "https://127.0.0.1:8007/api2/json/admin/datastore/pbs-store/namespace?max-depth=7" | jq -c .
+356:curl -sk -b "PVEAuthCookie=$T" "https://127.0.0.1:8007/api2/json/admin/datastore/pbs-store/groups" | jq -r '.data[]? | "\(.namespace) \(.["backup-id"])"' | sort | head -12
+357:# PBS01 console. PILOT: jol-llm only. Substitute the exact ns identifier returned by the GET.
+358:curl -sk -b "PVEAuthCookie=$T" -H "CSRFToken: $C" -X DELETE   "https://127.0.0.1:8007/api2/json/admin/datastore/pbs-store/namespace?ns=<EXACT_NS>&delete-groups=true&error-on-protected=false"
+368:curl -sk -b "PVEAuthCookie=$T" "https://127.0.0.1:8007/api2/json/admin/datastore/pbs-store/namespace?max-depth=7" | head -c 300; echo
+373:ssh pbs01 'for n in jol-llm jol-hv01 jolarca-hv03; do printf "%s=%s\n" $n "$(find /backup-pool/pbs-store/ns/$n -type d -name "20*" 2>/dev/null|wc -l)"; done; grep -ac DELETE /var/log/proxmox-backup/api/access.log'
+376:for ns in jol-llm jol-hv01; do   curl -sk -b "PVEAuthCookie=${CK}; CSRFPreventionToken=${CS}" -H "CSRFToken: ${CS}"     -X DELETE "https://127.0.0.1:8007/api2/json/admin/datastore/pbs-store/namespace?ns=${ns}&delete-groups=true&error-on-protected=false"     -w " [%{http_code}]\n"; done
+378:for (const ns of ['jol-llm','jol-hv01']) {
+379:  const r = await fetch(`/api2/json/admin/datastore/pbs-store/namespace?ns=${ns}&delete-groups=true&error-on-protected=false`,
+380:    { method:'DELETE', credentials:'include', headers:{ 'CSRFToken': cs } });
+384:ssh pbs01 'for n in jol-llm jol-hv01 jolarca-hv03; do printf "%s=%s\n" $n "$(find /backup-pool/pbs-store/ns/$n -type d -name "20*" 2>/dev/null|wc -l)"; done; grep -ac DELETE /var/log/proxmox-backup/api/access.log'
+387:const cs=document.cookie.match(/CSRFPreventionToken=([^;]+)/)[1];for(const ns of ['jol-llm','jol-hv01']){const r=await fetch(`/api2/json/admin/datastore/pbs-store/namespace?ns=${ns}&delete-groups=true&error-on-protected=false`,{method:'DELETE',credentials:'include',headers:{CSRFToken:cs}});console.log(ns,r.status,await r.text())}
+390:proxmox-backup-manager datastore list
+391:# Confirm nothing is currently running against these namespaces
+392:proxmox-backup-manager task list --limit 20
+394:proxmox-backup-manager snapshot list <STORE> --ns jol-llm
+395:proxmox-backup-manager snapshot list <STORE> --ns jol-hv01
+397:proxmox-backup-manager snapshot list <STORE> --ns jol-llm   | grep -i protect || true
+398:proxmox-backup-manager snapshot list <STORE> --ns jol-hv01  | grep -i protect || true
+399:# Any scheduled jobs that target these namespaces?
+400:proxmox-backup-manager prune-job  list
+401:proxmox-backup-manager verify-job list
+402:proxmox-backup-manager sync-job   list
+403:proxmox-backup-manager tape-job   list
+404:# Any ACLs scoped to these namespace paths? (look for /datastore/<STORE>/jol-llm and .../jol-hv01)
+405:proxmox-backup-manager acl list
+407:proxmox-backup-manager datastore show <STORE>
+409:proxmox-backup-manager snapshot list "$STORE" --ns jol-llm
+410:proxmox-backup-manager snapshot list "$STORE" --ns jol-hv01
+411:proxmox-backup-manager datastore show "$STORE"
+412:proxmox-backup-manager task list --limit 20
+413:proxmox-backup-manager sync-job list
+414:proxmox-backup-manager remote list
+416:du -sh /backup-pool/pbs-store/jol-llm /backup-pool/pbs-store/jol-hv01 2>/dev/null
+419:find /backup-pool/pbs-store/ns/jol-llm  -maxdepth 2 -type d | head -50
+420:find /backup-pool/pbs-store/ns/jol-hv01 -maxdepth 2 -type d | head -50
+424:find /backup-pool/pbs-store/ns/jol-llm  -maxdepth 2 -type d | head -50
+425:find /backup-pool/pbs-store/ns/jol-hv01 -maxdepth 2 -type d | head -50
+426:proxmox-backup-manager versions
+433:find /backup-pool/pbs-store/ns/jol-llm  -maxdepth 4 -type d | sort
+434:find /backup-pool/pbs-store/ns/jol-hv01 -maxdepth 4 -type d | sort
+437:ls -la /backup-pool/pbs-store/ns/jol-llm/host/llm-prod-lt01/
+439:proxmox-backup-manager task list --limit 50 | grep -Ei 'llm|hv01|hv02|failed|error' || true
+443:mv /backup-pool/pbs-store/ns/jol-hv01 /var/tmp/pbs-removed/
+445:proxmox-backup-manager garbage-collection start pbs-store
+446:proxmox-backup-manager task list --limit 5
+447:proxmox-backup-manager garbage-collection status pbs-store
+449:rm -rf /var/tmp/pbs-removed/jol-hv01 /var/tmp/pbs-removed/jol-hv02
+451:proxmox-backup-manager garbage-collection start pbs-store
+452:proxmox-backup-manager garbage-collection status pbs-store
+454:mv /backup-pool/pbs-store/ns/jol-llm /var/tmp/pbs-removed/jol-llm
+455:# ACLs: none exist on jol-llm, so nothing to clean there
+457:proxmox-backup-manager garbage-collection start pbs-store
+459:proxmox-backup-manager garbage-collection start pbs-store
+461:rm -rf /var/tmp/pbs-removed/jol-llm
+462:proxmox-backup-manager verify pbs-store
+464:ls -la /var/tmp/pbs-removed/ 2>/dev/null    # expect: jol-llm, jol-hv01, jol-hv02
+467:proxmox-backup-manager garbage-collection status pbs-store   # pending should be ~71.6 GiB, removed 0
+469:[ -d /backup-pool/pbs-store/ns/jol-llm ]  && mv /backup-pool/pbs-store/ns/jol-llm  /var/tmp/pbs-removed/
+470:[ -d /backup-pool/pbs-store/ns/jol-hv01 ] && mv /backup-pool/pbs-store/ns/jol-hv01 /var/tmp/pbs-removed/
+473:proxmox-backup-manager task list --limit 10
+478:proxmox-backup-manager garbage-collection start pbs-store
+480:proxmox-backup-manager garbage-collection status pbs-store
+483:rm -rf /var/tmp/pbs-removed/jol-llm /var/tmp/pbs-removed/jol-hv01 /var/tmp/pbs-removed/jol-hv02
+485:# Re-verify the only namespace you're keeping
+486:proxmox-backup-manager verify pbs-store
+487:# expect: found 8 groups, all 8 verified OK
+491:# Confirm the appliance's own truth BEFORE any namespace/user write:
+492:ssh pbs01 'proxmox-backup-manager datastore list'                 # authoritative name + real path
+493:ssh pbs01 'proxmox-backup-manager datastore show pbs-store'       # path field — do not assume /mnt/datastore
+496:proxmox-backup-manager datastore list
+500:aws s3api delete-object --bucket <loki-chunks> --key retention-probe   # expect AccessDenied
+== history mtime + any other home ==
+-rw------- 1 root root 30717 2026-12-21 18:52:24.509307927 +0200 /root/.bash_history
+total 12
+drwxr-xr-x  3 root root 4096 Mar  2  2026 .
+drwxr-xr-x 19 root root 4096 Jul  4 20:58 ..
+drwxr-xr-x  3 root root 4096 Apr 29  2026 tom
