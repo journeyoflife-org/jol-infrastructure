@@ -23,7 +23,8 @@ refers to this host as `terraform.jol.lan`; the bare static hostname is `terrafo
 | Static IP | 10.60.60.33/24 |
 | Gateway / DNS | 10.60.60.1 (MikroTik RB5009); search domain `jol.lan` |
 | OS | Ubuntu 24.04.5 LTS (VERSION_ID 24.04), full-disk LUKS — verified 2026-12-23 via /etc/os-release read-back |
-| Hardware | ASUS X509 laptop |
+| Hardware | ASUS K53SJ laptop |
+| Asset ID | `B6N0AS06949922A` (DMI `system-serial-number`; operator console `sudo dmidecode -s system-serial-number`, measured 2026-12-23) |
 | Owner | jol-admin (sole owner) |
 | SSH policy | key-only, user `jol` |
 | State backend | local — `terraform/environments/prod/backend.tf` (ADR-010) |
@@ -33,7 +34,7 @@ refers to this host as `terraform.jol.lan`; the bare static hostname is `terrafo
 
 | Component | Specification |
 |-----------|---------------|
-| Platform | ASUS X509 laptop |
+| Platform | ASUS K53SJ laptop |
 | Wired NIC | `enp3s0` — Realtek RTL8111/8168, MAC `f4:6d:04:57:51:71` |
 | Wireless | **physically removed** (was Qualcomm Atheros `wlp3s0`); verified no wireless interface, single default route via `enp3s0` |
 | Boot disk | Samsung SSD 850 (`/dev/sda`); `sda2` /boot ext4, `sda3` LUKS then LVM |
@@ -138,3 +139,4 @@ Timezone: `Europe/Vilnius`.
 | 2026-12-19 | NIC erratum `enp4s0` to `enp3s0`; Wi-Fi physical removal recorded (PR #256, commit 87d8866); off-host restic backup serving-proven | port table L195; custody plan §3b L60 |
 | 2026-12-23 | Hostname `terraform` plus DNS resolution verified by console read-back; KEEP-`terraform` decision recorded; this ground-truth doc created (closes missing-doc §0.3 gap) | console read-back (this session); this file |
 | 2026-12-23 | Erratum: closed the two §0.4 UNVERIFIED facts — OS release confirmed Ubuntu 24.04.5 LTS; `hostname -f` confirmed to print the short name `terraform` (hosts-file consequence; FQDN via DNS) | SSH read-back `jol@10.60.60.33` (this session) |
+| 2026-12-23 | Added chassis `Asset ID` row (`B6N0AS06949922A`, DMI system-serial-number) and corrected model X509 → K53SJ (DMI product_name/board_name, operator-confirmed); switch description `TERRAFORM-X509-mgmt-VLAN60` left verbatim as the literal N2048 Gi1/0/9 port string; port table + ADR-010/ADR-011 model mentions flagged as coupled follow-ups | operator console `sudo dmidecode -s system-serial-number`; DMI read-back over SSH; issue #294 |
