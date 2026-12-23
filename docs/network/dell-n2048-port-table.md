@@ -15,6 +15,8 @@
 >
 > **Updated 2026-12-23**: pve-prod-hv02 interface labels corrected **by MAC** (the `nic0`/`nic1` names here were inverted relative to the live host), and VLAN **41** recorded as in use on the Gi1/0/8 guest trunk. Evidence and follow-up: `custos-arcae-control/docs/change-plans/20261223-n2048-vlan40-broadcast-drop.md`; see the §12 rows dated 2026-12-23. Change request: `TODO(network-owners): <issue number>`.
 >
+> **Updated 2026-12-24**: serial-console read of `Gi1/0/8` and `Gi1/0/48` **confirms VLAN 41 on the guest trunk** (`switchport trunk allowed vlan 30,40-41`) and resolves the port identity by interface description. It also exposes a new asymmetry: `Gi1/0/48` carries a `switchport general allowed vlan add … tagged` registration that `Gi1/0/8` does not. See §12 rows dated 2026-12-24 and `custos-arcae-control/docs/change-plans/20261223-n2048-vlan40-broadcast-drop.md`.
+>
 > **Configuration applied**: 2026-07-31 — see `n2048-config-2026-07-31.txt`
 >
 > **⚠️ NO CREDENTIALS in this document. Use the secrets manager (see `docs/architecture/secret-flow.md`).**
@@ -54,7 +56,7 @@ These ports are verified against the repository source of truth.
 | Gi1/0/5 | pve-prod-hv01 | Proxmox VE 9.2 hypervisor (GA-AX370, nic1) | 60 | access | 10.60.60.20 | **Active** (vmbr0 migrated 2026-07-31) |
 | Gi1/0/6 | pve-prod-hv01 (nic0) | Proxmox VM traffic (Killer E2500) → vmbr1 | 40 | access | — | **Active** (2026-08-08: VLAN 50 drift corrected to 40; VMs reachable — see Notes on Gi1/0/6) |
 | Gi1/0/7 | pve-prod-hv02 (live name **`nic0`**; recorded here as `nic1` until 2026-12-23) | Proxmox VE 9.3.1 hypervisor — vmbr0 management (Intel I211-AT, **MAC `24:4b:fe:55:b1:c4`**, driver `igb`) | 60 | access | 10.60.60.21 | **Active** (2026-11-30: converted off installer fallback 192.168.100.2. **2026-12-23**: interface label corrected by MAC — identify this port by `24:4b:fe:55:b1:c4`, never by a `nicN` name) |
-| Gi1/0/8 | pve-prod-hv02 (live name **`nic1`**; recorded here as `nic0` until 2026-12-23) | Proxmox VM traffic (Realtek 2.5 GbE, **MAC `24:4b:fe:55:b1:c5`**, driver `r8169`) → vmbr1 | 30,40,**41** | trunk | — | **Active** (2026-11-30: scoped from UNUSED allow-all to trunk allowed vlan 30,40, port-security removed, saved. **2026-12-23**: VLAN 41 observed in use — host `bridge-vids 30 40 41`, guests 312-314 PVID 41 reaching `10.41.41.1`, RB5009 `vlan41 ;;; JolArca-AI-hv02`; the **switch-side** `allowed vlan` list has NOT been read and must be confirmed on the console. Interface label corrected by MAC) |
+| Gi1/0/8 | pve-prod-hv02 (live name **`nic1`**; recorded here as `nic0` until 2026-12-23) | Proxmox VM traffic (Realtek 2.5 GbE, **MAC `24:4b:fe:55:b1:c5`**, driver `r8169`) → vmbr1 | 30,40,**41** | trunk | — | **Active** (2026-11-30: scoped from UNUSED allow-all to trunk allowed vlan 30,40, port-security removed, saved. **2026-12-23**: VLAN 41 observed in use — host `bridge-vids 30 40 41`, guests 312-314 PVID 41 reaching `10.41.41.1`, RB5009 `vlan41 ;;; JolArca-AI-hv02`; the **switch-side list is now CONFIRMED on the serial console (2026-12-24)**: `switchport trunk allowed vlan 30,40-41` — VLAN 41 is present on the device, so this is fact, not inference. `Gi1/0/8` has **no** `switchport general allowed vlan add … tagged` line while `Gi1/0/48` does (see §12). Interface label corrected by MAC; port identity confirmed by the device description `TRUNK-PVE-PROD-HV02-GUESTS`) |
 | Gi1/0/9 | terraform.jol.lan (`enp3s0`) | Church Terraform/Ansible control host — VLAN 60 mgmt (Realtek RTL8111/8168 `f4:6d:04:57:51:71`) | 60 | access | 10.60.60.33 | **Active** (2026-12-16: promoted from spare — see Notes on Gi1/0/9; #253) |
 | Gi1/0/47 | workstation (`ubuntu`) | Operator workstation — VLAN 10 mgmt NIC `enp9s0` (`04:d9:f5:c8:ba:35`), NM profile `vlan10-mgmt`; was admin01/10.10.10.50 (retired) | 10 | access | 10.10.10.51 | **Active** (2026-12-14: re-homed per Option A — see Notes on Gi1/0/47) |
 | Gi1/0/48 | — | MikroTik RB5009 ether2 — uplink/router (STP root) | 10,20,30,40,50,60,70,85,90 | trunk | — | **Active** |
@@ -159,13 +161,30 @@ These ports are verified against the repository source of truth.
   running-config *display* misleadingly renders `...only 30,40`), `no
   port-security`, `description TRUNK-PVE-PROD-HV02-GUESTS`, `no shutdown`, `copy
   running-config startup-config`.
-- **Verification gates** (authoritative): `show running-config interface
+- **Verification gates** (authoritative, 2026-11-30): `show running-config interface
   gigabitethernet 1/0/8` → description + `switchport mode trunk` + `switchport
   trunk allowed vlan 30,40` + **no port-security lines**; `show interfaces status`
   VLAN column → `(1),30,40` (`(1)` = platform native/untagged, present on every
   fleet trunk, harmless as no guest attaches untagged and VLAN 1 has no SVI).
-  Runtime: VID-40 gateway-originated frames captured inbound on `nic0` prove
-  router→host forwarding; **guest→gateway datapath pending first tagged workload.**
+  Runtime: VID-40 gateway-originated frames captured inbound on the guest trunk
+  NIC (live name **`nic1`**, Realtek `24:4b:fe:55:b1:c5` — the original entry said
+  `nic0`, which is the management NIC) prove router→host forwarding.
+- **2026-12-24 console re-read**: `show running-config interface gigabitethernet
+  1/0/8` now returns `switchport trunk allowed vlan 30,40-41` (41 added since
+  2026-11-30, undocumented until now), still `switchport mode trunk`, still no
+  port-security, and **no `switchport general allowed vlan` line**.
+  `Gi1/0/48` returns both `switchport general allowed vlan add
+  10,20,30,40-41,50,60,70,85,90 tagged` **and** `switchport trunk allowed vlan
+  10,20,30,40-41,50,60,70,85,90`.
+- **⚠ Gate still OPEN, and now known to be a defect**: the "guest→gateway
+  datapath pending first tagged workload" question is answered **negatively**.
+  Guest 316 (VMID 316, `10.40.40.72`) is the first tagged workload; dual `tcpdump`
+  shows its broadcast `who-has 10.40.40.1` egressing `nic1` correctly tagged
+  `vlan 40` with **no ARP reply returning**. All 15 hv02 guests therefore run on a
+  static `nud permanent` gateway entry (`gw-arp.service` on 301-314,
+  `jol-gw-fix.service` on 316), none of which is declared in netplan, cloud-init or
+  any repo. Router audited clean; the drop is inside this switch. Repair tracked in
+  `custos-arcae-control` plan `20261223-n2048-vlan40-broadcast-drop`.
 - **Why port-security was removed**: a trunk carries a dynamic MAC set; sticky
   `maximum 1 / violation shutdown` would err-disable the whole port on the first
   guest MAC, dropping every VM. Compensating controls are VLAN segmentation,
@@ -477,7 +496,8 @@ but have no link (device not yet cabled or powered).
 | Credentials | "Administrator / lexx.lexx." in table | **REMOVED** | SOC 2 CC6.1, GDPR Art. 32 violation |
 | 10.40.10.10 | Proxmox MGMT IP | **Removed** | Matches no VLAN scheme |
 | Gi1/0/7 / Gi1/0/8 interface names (2026-12-23) | Intel `…b1:c4` = `nic1`; Realtek `…b1:c5` = `nic0` | Intel `…b1:c4` = **`nic0`**; Realtek `…b1:c5` = **`nic1`** | Live `ip -br link` + `/sys/class/net/*/address` + `ethtool -i` on pve-prod-hv02. MAC→port binding unchanged, host labels inverted. Acting on the old labels targets the wrong physical NIC |
-| Gi1/0/8 allowed VLANs (2026-12-23) | `30,40` | `30,40,`**`41` (observed; switch-side unconfirmed)** | Host `bridge-vids 30 40 41`; guests 312-314 are PVID 41 and reach `10.41.41.1`; RB5009 defines `vlan41 ;;; JolArca-AI-hv02`. Read the switch to confirm before relying on it |
+| Gi1/0/8 allowed VLANs (2026-12-23, confirmed 2026-12-24) | `30,40` | `30,40-41` **(confirmed on the device)** | Serial console `show running-config interface gigabitethernet 1/0/8`. Corroborated earlier from the host (`bridge-vids 30 40 41`, guests 312-314 PVID 41) and the router (`vlan41 ;;; JolArca-AI-hv02`). VLAN 41 was added to the port after the 2026-11-30 change without updating this table |
+| Trunk registration asymmetry (2026-12-24) | assumed equivalent trunks | `Gi1/0/48` has `switchport general allowed vlan add … tagged`; **`Gi1/0/8` has none** | Serial console. Leading candidate for the broadcast-ARP drop: the guest trunk may not be a registered 802.1Q general member of VLAN 40/41 even though it is in the `trunk allowed vlan` list. **Not yet proven** — `show vlan id 40` / `41` must be read one command per line (this CLI rejects `;` chaining) before any write |
 | hv02 guest gateway reachability (2026-12-23) | assumed working | **broadcast ARP to the gateway fails from this trunk; all 15 guests (VMIDs 301-314, 316) carry a static `nud permanent` gateway entry** | Dual `tcpdump` on `tap316i0` + `nic1`: tagged VLAN 40 requests egress, no reply returns; reverse direction works. RB5009 audited clean (`arp=enabled` on vlan40/41, VID 40/41 tagged on `ether2`, `broadcast-flood=yes`, `/interface bridge filter` empty, `10.40.40.72 status=reachable`). Defect localized to the N2048. Plan: `custos-arcae-control/docs/change-plans/20261223-n2048-vlan40-broadcast-drop.md` |
 
 ---
