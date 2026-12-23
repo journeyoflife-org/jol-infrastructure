@@ -22,7 +22,7 @@ refers to this host as `terraform.jol.lan`; the bare static hostname is `terrafo
 | VLAN | 60 (management) |
 | Static IP | 10.60.60.33/24 |
 | Gateway / DNS | 10.60.60.1 (MikroTik RB5009); search domain `jol.lan` |
-| OS | Ubuntu 24.04 server, full-disk LUKS — ⚠ release string not read-back-verified in repo |
+| OS | Ubuntu 24.04.5 LTS (VERSION_ID 24.04), full-disk LUKS — verified 2026-12-23 via /etc/os-release read-back |
 | Hardware | ASUS X509 laptop |
 | Owner | jol-admin (sole owner) |
 | SSH policy | key-only, user `jol` |
@@ -122,8 +122,8 @@ Timezone: `Europe/Vilnius`.
 | Item | Status |
 |------|--------|
 | `/etc/hosts` short-name only (`127.0.1.1 terraform`, no FQDN) | DEVIATION from hv02/hv03 convention; cosmetic — host serves no TLS and is reached by IP; left as-is (2026-12-23) |
-| OS release string "Ubuntu 24.04" | ⚠ UNVERIFIED — user-asserted plus session-corroborated; no `/etc/os-release` read-back captured in repo |
-| `hostname -f` output | ⚠ UNVERIFIED — may print the short name given the hosts line; harmless |
+| OS release string | VERIFIED 2026-12-23 — `/etc/os-release` read-back over SSH `jol@10.60.60.33`: `PRETTY_NAME="Ubuntu 24.04.5 LTS"`, `VERSION_ID="24.04"` |
+| `hostname -f` output | VERIFIED 2026-12-23 — prints `terraform` (short name) as predicted, because `/etc/hosts` maps `127.0.1.1` to the bare name; the FQDN `terraform.jol.lan` is reached via DNS, not local hosts-file resolution; harmless |
 | `ansible` metapackage | absent — collections require `ansible-galaxy` (known, acceptable) |
 | `docs/servers/` ground-truth entry | WAS MISSING — this file closes that §0.3 gap (2026-12-23) |
 
@@ -137,3 +137,4 @@ Timezone: `Europe/Vilnius`.
 | 2026-12-18 | Full-disk LUKS reinstall; 3 keyslots reduced to single Slot 0; header escrow CLOSED (§3b) | `docs/compliance/sops-age-key-custody-plan.md` §3b L59/L179; ADR-010 L120 |
 | 2026-12-19 | NIC erratum `enp4s0` to `enp3s0`; Wi-Fi physical removal recorded (PR #256, commit 87d8866); off-host restic backup serving-proven | port table L195; custody plan §3b L60 |
 | 2026-12-23 | Hostname `terraform` plus DNS resolution verified by console read-back; KEEP-`terraform` decision recorded; this ground-truth doc created (closes missing-doc §0.3 gap) | console read-back (this session); this file |
+| 2026-12-23 | Erratum: closed the two §0.4 UNVERIFIED facts — OS release confirmed Ubuntu 24.04.5 LTS; `hostname -f` confirmed to print the short name `terraform` (hosts-file consequence; FQDN via DNS) | SSH read-back `jol@10.60.60.33` (this session) |
