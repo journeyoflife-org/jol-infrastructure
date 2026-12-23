@@ -34,38 +34,64 @@ test -f /root/template-breakglass.pub && echo "pubkey-file-present" || echo "GAT
 ```
 **Judgement gate:** every line must read OK/`-free-local`/`not-in-qm-list`. Fleet-wide VMID uniqueness (hv03 `10.60.60.22`, prox01, any surviving hv01 refs) is a **console/human step** — the script's own `#174 P-1` precondition; do not proceed to `--execute` on a local-only check.
 
-## 2. Rebuild the corrected template as VMID 9004
+## 2. Rebuild template 9004 — OPERATIVE METHOD: clone 9003 + offline jol-gw-fix bake
 
-**RUNS ON: workstation → `ssh hv02`** (remote target `pve-prod-hv02`). Take a throwaway copy so `VMID`/`NAME` can be overridden without editing the landed script:
-```bash
-# get the promoted script onto the node (either the repo is checked out there, or scp it):
-cp scripts/provisioning/hv02-template-build.sh /root/tpl-rebuild-9004.sh 2>/dev/null \
-  || scp scripts/provisioning/hv02-template-build.sh hv02:/root/tpl-rebuild-9004.sh
-# on the node (RUNS ON: pve-prod-hv02):
-sed -i -e 's/^VMID=9000.*/VMID=9004/' \
-       -e 's/^NAME=.*/NAME="tpl-ubuntu2404-20261017-9004"/' /root/tpl-rebuild-9004.sh
-chmod +x /root/tpl-rebuild-9004.sh
+**Why the base-image `--execute` path was replaced.** Two builds from the publisher cloud image failed for structural reasons under #273: (a) `BAKE_WAIT` had a <5 s margin against the ~296 s first boot (so `boot-finished` read absent), and fundamentally (b) **cloud-init `bootcmd` runs in the BOOT stage, before the interface has a route**, so it cannot supply the gateway pin the CONFIG-stage `apt install qemu-guest-agent` needs. The build guest itself hits the #273 ARP fault → chicken-and-egg: the base-image bake cannot complete while inbound SVI ARP is broken. Cloning the already-agent-baked template **9003** removes the egress dependency and yields the same final artifact (agent present + gw-fix baked + identity cleared). The base-image script stays at `scripts/provisioning/hv02-template-build.sh` for a clean rebuild **after** #273 is cured at source.
 
-bash -n /root/tpl-rebuild-9004.sh && echo "SYNTAX_OK"
-install -d -m 0755 /var/log/jol-hv02 2>/dev/null || true   # the tee target may not exist in dry mode
-# DRY RUN FIRST — every VMID/storage mutation prints PLAN (nothing created); only the tee'd log is written:
-/root/tpl-rebuild-9004.sh --pubkey /root/template-breakglass.pub 2>&1 | tee /var/log/jol-hv02/rebuild-9004-dry.log
-```
-**Review the dry-run output** — confirm `PLAN ... VMID 9004`, the step 5a `5a-bake gw-arp` PLAN line, and that gates `vmid_9004_absent=yes`, `capacity_gate=PASS`, `pubkey_form_ok=1` would hold. **Only then**, as the authorised executor:
+**RUNS ON: pve-prod-hv02 console (authorised human — `qm template` is irreversible):**
 ```bash
-# RUNS ON: pve-prod-hv02 (human, interactive — a 621MB fetch + ~5min bake boot)
-/root/tpl-rebuild-9004.sh --pubkey /root/template-breakglass.pub --execute 2>&1 | tee /var/log/jol-hv02/rebuild-9004-exec.log
+# 0. clear any stale/partial 9004
+[ -e /etc/pve/qemu-server/9004.conf ] && qm destroy 9004 --purge
+# 1. clone the agent-baked source (no egress needed)
+qm clone 9003 9004 --full --storage vmdata --name tpl-ubuntu2404-20261017-9004
+qm stop 9004; while ! qm status 9004 | grep -q stopped; do sleep 3; done
+# 2. offline-bake the VLAN-agnostic jol-gw-fix unit + re-sysprep identity into the rootfs
+VOL=$(qm config 9004 | sed -n 's/^scsi0: *\([^,]*\).*/\1/p')
+L=$(losetup --find --show -P "$(pvesm path "$VOL")")
+R=$(ls -S ${L}p* | head -1); mkdir -p /mnt/tpl; mount -o rw "$R" /mnt/tpl
+install -d -m0755 /mnt/tpl/usr/local/sbin
+cat > /mnt/tpl/usr/local/sbin/jol-gw-fix.sh <<'SH'
+#!/bin/bash
+ROUTER_MAC=d0:ea:11:4b:67:a0
+for i in 1 2 3 4 5 6; do GW=$(ip -4 route show default|awk '{print $3}'); IF=$(ip -4 route show default|awk '{print $5}'); [ -n "$GW" ] && [ -n "$IF" ] && break; sleep 2; done
+[ -n "$GW" ] || exit 0
+ip neigh replace "$GW" lladdr "$ROUTER_MAC" dev "$IF" nud permanent || true
+resolvectl dns "$IF" "$GW" || true
+SH
+chmod 0755 /mnt/tpl/usr/local/sbin/jol-gw-fix.sh
+cat > /mnt/tpl/etc/systemd/system/jol-gw-fix.service <<'SV'
+[Unit]
+Description=JOL hv02 gateway ARP+DNS workaround (issue #273)
+After=network.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/jol-gw-fix.sh
+[Install]
+WantedBy=multi-user.target
+SV
+install -d -m0755 /mnt/tpl/etc/systemd/system/multi-user.target.wants
+ln -sf /etc/systemd/system/jol-gw-fix.service /mnt/tpl/etc/systemd/system/multi-user.target.wants/jol-gw-fix.service
+# re-sysprep so clones get fresh identity — never assume the clone inherited a clean state
+: > /mnt/tpl/etc/machine-id; rm -f /mnt/tpl/var/lib/dbus/machine-id /mnt/tpl/etc/ssh/ssh_host_*
+# fail-closed asserts BEFORE umount
+grep -q 'ROUTER_MAC=d0:ea:11:4b:67:a0' /mnt/tpl/usr/local/sbin/jol-gw-fix.sh || { umount /mnt/tpl; losetup -d "$L"; echo BAKE-MISMATCH; exit 9; }
+test -L /mnt/tpl/etc/systemd/system/multi-user.target.wants/jol-gw-fix.service || { umount /mnt/tpl; losetup -d "$L"; echo NOT-ENABLED; exit 9; }
+sync; umount /mnt/tpl; rmdir /mnt/tpl; losetup -d "$L"
+# 3. strip any inherited build seed, then finalize
+qm set 9004 --delete ipconfig0 2>/dev/null; qm set 9004 --delete cicustom 2>/dev/null
+qm template 9004
 ```
-The script self-gates: it **aborts before `qm template`** if the offline boot-proof (step 4) finds no `/usr/bin/qemu-ga`, no `boot-finished`, or if the step 5a asserts find `jol-gw-fix.sh`/`jol-gw-fix.service`/enable-symlink missing or `ROUTER_MAC` drift.
 
-**Read-back (RUNS ON: workstation → `ssh hv02`):**
+**Read-back — RUNS ON: workstation → `ssh hv02`:**
 ```bash
-qm config 9004 | grep -qE '^template: 1' && echo "9004-is-template" || echo "GATE FAIL: 9004 not a template"
-qm config 9004 | grep -qE '^ipconfig0:' && echo "GATE FAIL: ipconfig0 leaked to template" || echo "no-ipconfig0-good"
-qm config 9004 | grep -qE '^onboot: 1' && echo "GATE FAIL: onboot" || echo "onboot-off-good"
-test -e /var/lib/vz/snippets/hv02-tpl-9000-user.yaml && echo "WARN: build snippet not stripped" || echo "snippet-stripped"
+qm config 9004 | grep -q '^template: 1' && echo "9004-is-template OK" || echo "GATE FAIL: not a template"
+qm config 9004 | grep -qE '^(ipconfig0|cicustom):' && echo "GATE FAIL: build seed leaked" || echo "clean"
 ```
-**Do NOT yet delete 9003.** It stays the known-good fallback until §4 passes.
+**Do NOT delete 9003** — it stays the known-good fallback until §3 and §4 pass.
+
+**§3 is mandatory, not optional:** proving 9004 reads as a template does NOT prove it is clone-safe. Only the §3 clone-test (a real clone boots with a responsive agent AND `jol-gw-fix` auto-restores egress/DNS with no manual pin) is the acceptance gate. Do **not** rely on an offline `losetup`+`ls -S | head -1` partition probe to confirm `/usr/bin/qemu-ga` — that heuristic picked the wrong GPT partition in practice; boot a clone and check the agent responds instead.
+
 
 ## 3. Clone-test — the real proof (baked ≠ clone-safe)
 
