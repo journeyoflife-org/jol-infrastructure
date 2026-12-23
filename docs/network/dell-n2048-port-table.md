@@ -13,6 +13,8 @@
 >
 > **Updated 2026-12-16**: Gi1/0/9 promoted spare → Active — church Terraform control host `terraform.jol.lan` (10.60.60.33), access VLAN 60 (issue #253).
 >
+> **Updated 2026-12-23**: pve-prod-hv02 interface labels corrected **by MAC** (the `nic0`/`nic1` names here were inverted relative to the live host), and VLAN **41** recorded as in use on the Gi1/0/8 guest trunk. Evidence and follow-up: `custos-arcae-control/docs/change-plans/20261223-n2048-vlan40-broadcast-drop.md`; see the §12 rows dated 2026-12-23. Change request: `TODO(network-owners): <issue number>`.
+>
 > **Configuration applied**: 2026-07-31 — see `n2048-config-2026-07-31.txt`
 >
 > **⚠️ NO CREDENTIALS in this document. Use the secrets manager (see `docs/architecture/secret-flow.md`).**
@@ -51,8 +53,8 @@ These ports are verified against the repository source of truth.
 | Gi1/0/4 | — (was llm-prod-lt01) | Bare-metal LLM **RETIRED 2026-12-06** — 10.30.30.10 unreachable from the workstation ("No route to host") and 100 % packet loss with no ARP entry from pve-prod-hv02, the VLAN 30 neighbour; chassis and RAM repurposed as pve-prod-hv02. ⚠ **The former claim on this row that inference "moved to a VM on pve-prod-hv02" is NOT supported by measurement** — `docs/servers/pve-prod-hv02.md` records 0 VMs/templates and "no production workloads", so **no Ollama inference host exists in the fleet today**. Port received hv03's mgmt cable during the 2026-12-04 mispatch | 30 | access | — | **Free — SHUT + saved** (2026-12-05; former history in Notes on Gi1/0/4) |
 | Gi1/0/5 | pve-prod-hv01 | Proxmox VE 9.2 hypervisor (GA-AX370, nic1) | 60 | access | 10.60.60.20 | **Active** (vmbr0 migrated 2026-07-31) |
 | Gi1/0/6 | pve-prod-hv01 (nic0) | Proxmox VM traffic (Killer E2500) → vmbr1 | 40 | access | — | **Active** (2026-08-08: VLAN 50 drift corrected to 40; VMs reachable — see Notes on Gi1/0/6) |
-| Gi1/0/7 | pve-prod-hv02 (nic1) | Proxmox VE 9.3.1 hypervisor — vmbr0 management (Intel I211-AT `24:4b:fe:55:b1:c4`) | 60 | access | 10.60.60.21 | **Active** (2026-11-30: converted off installer fallback 192.168.100.2 — see Notes on Gi1/0/7 / Gi1/0/8) |
-| Gi1/0/8 | pve-prod-hv02 (nic0) | Proxmox VM traffic (Realtek `24:4b:fe:55:b1:c5`) → vmbr1 | 30,40 | trunk | — | **Active** (2026-11-30: scoped from UNUSED allow-all to trunk allowed vlan 30,40, port-security removed, saved — see Notes) |
+| Gi1/0/7 | pve-prod-hv02 (live name **`nic0`**; recorded here as `nic1` until 2026-12-23) | Proxmox VE 9.3.1 hypervisor — vmbr0 management (Intel I211-AT, **MAC `24:4b:fe:55:b1:c4`**, driver `igb`) | 60 | access | 10.60.60.21 | **Active** (2026-11-30: converted off installer fallback 192.168.100.2. **2026-12-23**: interface label corrected by MAC — identify this port by `24:4b:fe:55:b1:c4`, never by a `nicN` name) |
+| Gi1/0/8 | pve-prod-hv02 (live name **`nic1`**; recorded here as `nic0` until 2026-12-23) | Proxmox VM traffic (Realtek 2.5 GbE, **MAC `24:4b:fe:55:b1:c5`**, driver `r8169`) → vmbr1 | 30,40,**41** | trunk | — | **Active** (2026-11-30: scoped from UNUSED allow-all to trunk allowed vlan 30,40, port-security removed, saved. **2026-12-23**: VLAN 41 observed in use — host `bridge-vids 30 40 41`, guests 312-314 PVID 41 reaching `10.41.41.1`, RB5009 `vlan41 ;;; JolArca-AI-hv02`; the **switch-side** `allowed vlan` list has NOT been read and must be confirmed on the console. Interface label corrected by MAC) |
 | Gi1/0/9 | terraform.jol.lan (`enp3s0`) | Church Terraform/Ansible control host — VLAN 60 mgmt (Realtek RTL8111/8168 `f4:6d:04:57:51:71`) | 60 | access | 10.60.60.33 | **Active** (2026-12-16: promoted from spare — see Notes on Gi1/0/9; #253) |
 | Gi1/0/47 | workstation (`ubuntu`) | Operator workstation — VLAN 10 mgmt NIC `enp9s0` (`04:d9:f5:c8:ba:35`), NM profile `vlan10-mgmt`; was admin01/10.10.10.50 (retired) | 10 | access | 10.10.10.51 | **Active** (2026-12-14: re-homed per Option A — see Notes on Gi1/0/47) |
 | Gi1/0/48 | — | MikroTik RB5009 ether2 — uplink/router (STP root) | 10,20,30,40,50,60,70,85,90 | trunk | — | **Active** |
@@ -143,9 +145,10 @@ These ports are verified against the repository source of truth.
 
 - **Hardware**: ASUS ROG Crosshair VIII Hero, AMD Ryzen 9 3950X, 64 GB DDR4
   (non-ECC), repurposed from the retired bare-metal `llm-prod-lt01`. No IPMI/BMC.
-- **NIC mapping** (verified 2026-11-30 by bridge-MAC comparison):
-  - `nic1` (Intel I211-AT, MAC 24:4b:fe:55:b1:c4) → Gi1/0/7, VLAN 60 — vmbr0 management (10.60.60.21/24)
-  - `nic0` (Realtek 2.5 GbE, MAC 24:4b:fe:55:b1:c5) → Gi1/0/8, trunk 30,40 — vmbr1 VM traffic, no host IP
+- **NIC mapping** (MAC→port verified 2026-11-30 by bridge-MAC comparison; **`nicN` labels corrected 2026-12-23** from live `ip -br link`, `/sys/class/net/*/address` and `ethtool -i`). The MAC→port binding below stands; the interface names in the original entry were **swapped** (predictable-name change after the reinstall). Resolve hv02 interfaces by MAC, never by name.
+  - MAC `24:4b:fe:55:b1:c4` (Intel I211-AT, `igb`) = live **`nic0`** → Gi1/0/7, VLAN 60 — vmbr0 management (10.60.60.21/24)
+  - MAC `24:4b:fe:55:b1:c5` (Realtek 2.5 GbE, `r8169`) = live **`nic1`** → Gi1/0/8, trunk 30,40,(41 unconfirmed) — vmbr1 VM traffic, no host IP
+  - Live proof: `/sys/class/net/vmbr1/brif/` contains `nic1`; `/etc/network/interfaces` has `auto vmbr0 → bridge-ports nic0` and `auto vmbr1 → bridge-ports nic1`; `bridge vlan show` gives `nic1` tagged 30/40/41 and `nic0` PVID 1 only.
 - **Gi1/0/7**: previously "Shutdown — parked pending D4" (§6) and (older draft) a
   phantom "rag01" bare-metal. D4 is now resolved — the device is pve-prod-hv02
   management (VLAN 60 access), `no shutdown`, up 1000 FD.
@@ -473,6 +476,9 @@ but have no link (device not yet cabled or powered).
 | mcp01 IP | 10.40.40.10 | 10.40.40.11 (mcp-prod-lt01) | 10.40.40.10 = rag-prod-lt01 |
 | Credentials | "Administrator / lexx.lexx." in table | **REMOVED** | SOC 2 CC6.1, GDPR Art. 32 violation |
 | 10.40.10.10 | Proxmox MGMT IP | **Removed** | Matches no VLAN scheme |
+| Gi1/0/7 / Gi1/0/8 interface names (2026-12-23) | Intel `…b1:c4` = `nic1`; Realtek `…b1:c5` = `nic0` | Intel `…b1:c4` = **`nic0`**; Realtek `…b1:c5` = **`nic1`** | Live `ip -br link` + `/sys/class/net/*/address` + `ethtool -i` on pve-prod-hv02. MAC→port binding unchanged, host labels inverted. Acting on the old labels targets the wrong physical NIC |
+| Gi1/0/8 allowed VLANs (2026-12-23) | `30,40` | `30,40,`**`41` (observed; switch-side unconfirmed)** | Host `bridge-vids 30 40 41`; guests 312-314 are PVID 41 and reach `10.41.41.1`; RB5009 defines `vlan41 ;;; JolArca-AI-hv02`. Read the switch to confirm before relying on it |
+| hv02 guest gateway reachability (2026-12-23) | assumed working | **broadcast ARP to the gateway fails from this trunk; all 15 guests (VMIDs 301-314, 316) carry a static `nud permanent` gateway entry** | Dual `tcpdump` on `tap316i0` + `nic1`: tagged VLAN 40 requests egress, no reply returns; reverse direction works. RB5009 audited clean (`arp=enabled` on vlan40/41, VID 40/41 tagged on `ether2`, `broadcast-flood=yes`, `/interface bridge filter` empty, `10.40.40.72 status=reachable`). Defect localized to the N2048. Plan: `custos-arcae-control/docs/change-plans/20261223-n2048-vlan40-broadcast-drop.md` |
 
 ---
 
