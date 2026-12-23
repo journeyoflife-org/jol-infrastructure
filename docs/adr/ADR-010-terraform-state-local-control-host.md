@@ -37,7 +37,7 @@ single control host. Measured facts:
 | State DB + runner both powered off | `ssh root@10.60.60.10 'qm status 205; qm status 207'` → `status: stopped` / `status: stopped` (2026-12-16) |
 | State DB cannot boot cleanly | `qm start 205` → `generating cloud-init ISO / storage 'local' does not support content-type 'images'` — the guest aborts before the OS runs, so it likely never held applied state |
 | No backup covers the state VMs | issue #208 residual: "no backup job covering 205/207" |
-| New control host | `terraform.jol.lan` (10.60.60.33, ASUS X509 laptop, VLAN 60, user `jol`), reinstalled with **full-disk LUKS** (`sda3` = `crypto_LUKS` → LVM), root `/` = 100 GB |
+| New control host | `terraform.jol.lan` (10.60.60.33, ASUS K53SJ laptop, VLAN 60, user `jol`), reinstalled with **full-disk LUKS** (`sda3` = `crypto_LUKS` → LVM), root `/` = 100 GB |
 | Control-plane vs data-plane boundary | Four unaffiliated controllers (JOL, JolArca PCI-DSS CDE, ViaVitae, Custos-Arcae) each keep their own state/inventory/secrets/backup surface (AGENTS.md §0.2, ISO 27001 A.8.13) |
 
 The operator's direction: **all** Terraform/Ansible execution runs from the laptop control host;

@@ -14,7 +14,7 @@ repo.
 ## Context
 
 A prior session surfaced a P0 defect: the host `terraform.jol.lan` (10.60.60.33, an
-ASUS X509 laptop) was being stood up as the **single** Terraform/Ansible control plane
+ASUS K53SJ laptop) was being stood up as the **single** Terraform/Ansible control plane
 for **four unaffiliated data controllers** — Journey Of Life (GDPR Art. 9), JolArca
 (PCI-DSS CDE), Via Vitae (unclassified, governance-blocked), Custos-Arcae
 (governance-blocked). One control host holding all four tenants' state, inventory,

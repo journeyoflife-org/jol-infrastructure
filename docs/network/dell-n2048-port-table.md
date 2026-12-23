@@ -200,6 +200,7 @@ These ports are verified against the repository source of truth.
   removed** from the laptop. Measured: `ip -br link` shows only `lo`+`enp3s0`, `NO_WIRELESS_INTERFACE`,
   `rfkill` empty, single default route via `enp3s0`. This is the strongest form of the
   second-default-route segregation control and supersedes the rfkill/blacklist software-disable plan.
+- **2026-12-23 model erratum (issue #296).** The chassis is an **ASUS K53SJ**, not the X509 first recorded here (and in ADR-010/ADR-011): the host's own DMI reports `product_name`/`board_name` = `K53SJ` (read-only read-back 2026-12-23, operator-confirmed; chassis serial `B6N0AS06949922A` recorded in `docs/servers/terraform-jol-lan.md`, issue #294). The port configuration is **unaffected** — the binding is by MAC + access VLAN 60. The applied switch description string `TERRAFORM-X509-mgmt-VLAN60` above is a literal N2048 config value and is quoted verbatim; renaming it is a switch-side operation.
 
 ### Notes on Gi1/0/10 / Gi1/0/11 (prox01 — Dell R640 Node 1)
 
@@ -360,7 +361,7 @@ but have no link (device not yet cabled or powered).
 | sw01-mgmt | 10.10.10.2 | 10 | Dell N2048 switch management | On-site |
 | admin01 | ~~10.10.10.50~~ **RETIRED** | 10 | Ubuntu admin workstation — offline 2026-12-14 (100 % ICMP loss, ARP INCOMPLETE); its Gi1/0/47 port re-homed to the operator workstation at 10.10.10.51 | — |
 | workstation (`ubuntu`) | 10.10.10.51 | 10 | Operator workstation — VLAN 10 mgmt NIC `enp9s0` (`04:d9:f5:c8:ba:35`), NM profile `vlan10-mgmt`; legitimate pbs01 admin-SSH source (ADR-008) | On-site |
-| terraform.jol.lan | 10.60.60.33 | 60 | Church Terraform/Ansible control host (ASUS X509 laptop, `enp3s0`, LUKS, key-only SSH, Wi-Fi card physically removed); N2048 Gi1/0/9; ADR-010/ADR-011 | On-site |
+| terraform.jol.lan | 10.60.60.33 | 60 | Church Terraform/Ansible control host (ASUS K53SJ laptop, `enp3s0`, LUKS, key-only SSH, Wi-Fi card physically removed); N2048 Gi1/0/9; ADR-010/ADR-011 | On-site |
 | stor01-mgmt | 10.10.10.30 | 10 | HP P4500 management NIC | On-site |
 | stor01-iscsi1 | 10.70.70.10 | 70 | HP P4500 iSCSI target #1 | On-site |
 | stor01-iscsi2 | 10.70.70.11 | 70 | HP P4500 iSCSI target #2 | On-site |
