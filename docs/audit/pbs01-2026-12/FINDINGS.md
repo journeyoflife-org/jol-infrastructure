@@ -50,6 +50,8 @@
    > (`2026-12-09T00:30:05Z OK`) is **PRE-CHANGE** and cannot close the post-narrow gate; only
    > the `2026-12-10T00:30Z` scheduled run proves the post-change push path end-to-end.
    > N-3 stays **OPEN (mitigated, not closed)** until both halves are applied+verified.
+>
+> **Reviewer note (2026-12-23)**: the llm second half is now **moot by retirement** — `jol-llm-backup@pbs` (+ `!llm-token`) and its whole-store `DatastorePowerUser` no longer exist on pbs01 (re-measured: no `llm` line in `acl.cfg`; `user list` shows no llm identity; host `llm-prod-lt01` retired 2026-12-06). The write (Backup+Prune) commingling half is therefore eliminated **without an ACL change**. **N-3 residual = read/list only** (three-tenant datastore-root `DatastoreAudit` union, widened by Custos #290), which the push-token primitive prevents narrowing; the close stays the **datastore/appliance split** (P0.4 / **#301**).
 
 ## Load-bearing caveat governing the fix (read before scripting ACL changes)
 

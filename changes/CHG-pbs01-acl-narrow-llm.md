@@ -1,4 +1,4 @@
-# CHG-pbs01-acl-narrow-llm   *** DRAFTED — NOT applied; needs its own `GO llm-narrow` ***
+# CHG-pbs01-acl-narrow-llm   *** CLOSED 2026-12-23 — MOOT: the `jol-llm-backup@pbs` user + its whole-store `DatastorePowerUser` grant are GONE (identity removed on `llm-prod-lt01` retirement 2026-12-06; re-measured — no `llm` line in acl.cfg, no `llm` user). DO NOT run the narrow against a non-existent principal. See #301. ***
 
 - **Title**: pbs01 — scope down `jol-llm-backup@pbs` whole-store `DatastorePowerUser`
 - **Severity**: HIGH (cross-tree commingling, SECOND half of N-3; church→marketplace direction)

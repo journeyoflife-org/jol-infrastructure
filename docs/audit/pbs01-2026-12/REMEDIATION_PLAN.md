@@ -12,7 +12,7 @@
 | P0-rail1 | post-narrow **scheduled** nightly OK | **OWED** — awaiting 2026-12-10T00:30Z | [[TBD]]; `evidence/CAPTURE_RUN2.md` |
 | P0-rail2 | ACL narrow applied correctly | **DONE** 2026-12-09T14:27:57Z | `p0-01-diff.txt` (one line, token preserved); DO NOT re-touch |
 | P0-rail3 | `06` protect applied | **BLOCKED** — needs human `proxmox-backup-client login` on pbs01 | owner: human; `runbooks/06-PROTECT-PREREQ.md` |
-| P0-rail4 | llm half narrowed + verified | **OWED** — `changes/CHG-pbs01-acl-narrow-llm.md` drafted, NOT applied | needs `GO llm-narrow`, sequenced after rail1 |
+| P0-rail4 | llm half narrowed + verified | **CLOSED (moot) 2026-12-23** — `jol-llm-backup@pbs` + its whole-store `DatastorePowerUser` removed on llm host retirement; no `llm` line in acl.cfg, no `llm` user (re-measured). Narrow must NOT be run | evidence #301; live `/etc/proxmox-backup/acl.cfg` |
 
 ## Interim token-path proof (NOT rail1)
 Listing `jolarca-pbs01` content **as the token** returned both archives after the narrow
