@@ -5,7 +5,7 @@
 >
 > **Compliance**: SOC 2 Type II / GDPR (EU 2016/679) / ISO 27001:2022
 >
-> **Last verified**: 2026-07-31 (post-configuration audit)
+> **Last verified**: 2026-07-31 (post-configuration audit); Gi1/0/9 stanza re-read 2026-12-24 after the description rename (issue #298)
 >
 > **Updated 2026-11-30**: Gi1/0/7 + Gi1/0/8 commissioned for pve-prod-hv02 (issue #170); D4 resolved.
 >
@@ -201,6 +201,7 @@ These ports are verified against the repository source of truth.
   `rfkill` empty, single default route via `enp3s0`. This is the strongest form of the
   second-default-route segregation control and supersedes the rfkill/blacklist software-disable plan.
 - **2026-12-23 model erratum (issue #296).** The chassis is an **ASUS K53SJ**, not the X509 first recorded here (and in ADR-010/ADR-011): the host's own DMI reports `product_name`/`board_name` = `K53SJ` (read-only read-back 2026-12-23, operator-confirmed; chassis serial `B6N0AS06949922A` recorded in `docs/servers/terraform-jol-lan.md`, issue #294). The port configuration is **unaffected** — the binding is by MAC + access VLAN 60. The applied switch description string `TERRAFORM-X509-mgmt-VLAN60` above is a literal N2048 config value and is quoted verbatim; renaming it is a switch-side operation.
+- **2026-12-24 description rename (issue #298).** The Gi1/0/9 switch description was renamed at the console from `TERRAFORM-X509-mgmt-VLAN60` to `TERRAFORM-K53SJ-mgmt-VLAN60` for chassis-model parity (the host's DMI reports K53SJ — issues #294/#296). Description-only change: the binding is by MAC `f4:6d:04:57:51:71` + access VLAN 60, and the post-save read-back showed `description "TERRAFORM-K53SJ-mgmt-VLAN60"`, `switchport access vlan 60` unchanged, link Up / access / VLAN 60 (evidence `.staging/n2048-rename-readback-20261224.txt`). The 2026-12-16 applied-commands bullet above is kept verbatim as the historical provisioning record.
 
 ### Notes on Gi1/0/10 / Gi1/0/11 (prox01 — Dell R640 Node 1)
 

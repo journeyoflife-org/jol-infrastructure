@@ -50,7 +50,7 @@ live `ip -br link` plus netplan (PR #256, commit 87d8866). Do not "fix" other ho
 |-----|-------------|----|------|---------|--------|
 | wired | `enp3s0` | 10.60.60.33/24 | 60 (Mgmt) | 10.60.60.1 | Active |
 
-- Switch port: N2048 **Gi1/0/9**, access VLAN 60, description `TERRAFORM-X509-mgmt-VLAN60`,
+- Switch port: N2048 **Gi1/0/9**, access VLAN 60, description `TERRAFORM-K53SJ-mgmt-VLAN60` (renamed 2026-12-24 from `TERRAFORM-X509-mgmt-VLAN60` — description-only, issue #298; post-save read-back evidence `.staging/n2048-rename-readback-20261224.txt`),
   promoted spare to Active 2026-12-16 (issue #253), no port-security. Binding is by MAC
   `…57:51:71` plus access VLAN 60.
 - DNS: `terraform.jol.lan` resolves to `10.60.60.33` (MikroTik static A record) — verified
@@ -140,3 +140,4 @@ Timezone: `Europe/Vilnius`.
 | 2026-12-23 | Hostname `terraform` plus DNS resolution verified by console read-back; KEEP-`terraform` decision recorded; this ground-truth doc created (closes missing-doc §0.3 gap) | console read-back (this session); this file |
 | 2026-12-23 | Erratum: closed the two §0.4 UNVERIFIED facts — OS release confirmed Ubuntu 24.04.5 LTS; `hostname -f` confirmed to print the short name `terraform` (hosts-file consequence; FQDN via DNS) | SSH read-back `jol@10.60.60.33` (this session) |
 | 2026-12-23 | Added chassis `Asset ID` row (`B6N0AS06949922A`, DMI system-serial-number) and corrected model X509 → K53SJ (DMI product_name/board_name, operator-confirmed); switch description `TERRAFORM-X509-mgmt-VLAN60` left verbatim as the literal N2048 Gi1/0/9 port string; port table + ADR-010/ADR-011 model mentions flagged as coupled follow-ups | operator console `sudo dmidecode -s system-serial-number`; DMI read-back over SSH; issue #294 |
+| 2026-12-24 | N2048 Gi1/0/9 switch description renamed `TERRAFORM-X509-mgmt-VLAN60` → `TERRAFORM-K53SJ-mgmt-VLAN60` at the console (description-only; MAC + access VLAN 60 binding, link Up, access mode unchanged per post-save read-back); Network-section description updated to the live value | operator console/SSH read-back post-save; evidence `.staging/n2048-rename-readback-20261224.txt`; issue #298 |
