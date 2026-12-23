@@ -84,7 +84,7 @@ control plane while the rest are design targets.
 
 ## Supersedes / relates
 
-- Scopes **ADR-010** (church-only re-scope is the next step).
+- Scopes **ADR-010** (church-only re-scope — completed 2026-12-17; ADR-010 Accepted 2026-12-17).
 - Relates **ADR-001** (state backend), **ADR-003** (secrets), **ADR-009** (frozen AWS tree).
 - Relates issues #185 (JolArca placement), ViaVitae governance artifacts, Custos-Arcae ADRs.
 - Ground-truth host record for the church control plane: `docs/servers/terraform-jol-lan.md`.
