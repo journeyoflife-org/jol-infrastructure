@@ -11,6 +11,13 @@
 # maintenance scripts, so an accidental invocation cannot change an org setting.
 #
 # Ref: changes/CHG-org-protect-main-drop-codeql.md, ADR-012 (PR !314), issue #200.
+#
+# Measured API behaviour (2026-12-12 ruleset, tested 2026-12-24):
+#   * updates require PUT; PATCH on the ruleset path returns 404 Not Found, not 405,
+#     so an unsupported verb looks identical to a missing ruleset.
+#   * the write body must be the COMPLETE object; omitting rules deletes all protection.
+#   * removing the CodeQL entry did NOT clear mergeable_state=blocked; the record in
+#     changes/ documents the falsified hypothesis and the rollback.
 set -uo pipefail
 
 REPO="${REPO:-journeyoflife-org/jol-infrastructure}"
@@ -33,9 +40,15 @@ echo "ruleset: $RULESET_NAME id=$RS_ID repo=$REPO"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 gh api "repos/$REPO/rulesets/$RS_ID" > "$TMP/current.json" || { echo "ABORT: cannot read ruleset" >&2; exit 2; }
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-SNAP="$TMP/protect-main-$STAMP.json"
+# The snapshot must OUTLIVE $TMP, which the EXIT trap deletes. Printing "keep this snapshot for
+# rollback" for a path that no longer exists minutes later is worse than having no artefact at all
+# (measured 2026-12-24: both rollback and apply printed paths under /tmp/tmp.* that the trap removed).
+SNAP_DIR="${SNAP_DIR:-$HOME/.local/share/jol-ruleset-snapshots}"
+mkdir -p "$SNAP_DIR" || { echo "ABORT: cannot create $SNAP_DIR" >&2; exit 2; }
+SNAP="$SNAP_DIR/protect-main-$STAMP.json"
 cp "$TMP/current.json" "$SNAP"
-echo "snapshot saved: $SNAP"
+chmod 600 "$SNAP"
+echo "snapshot saved (persistent, mode 600): $SNAP"
 
 if [[ -n "$ROLLBACK_FILE" ]]; then
     [[ -r "$ROLLBACK_FILE" ]] || { echo "ABORT: rollback file unreadable" >&2; exit 2; }
@@ -137,8 +150,15 @@ if [[ "$APPLY" != "1" ]]; then
 fi
 
 echo "applying..."
-gh api -X PATCH "repos/$REPO/rulesets/$RS_ID" --input "$TMP/body.json" \
-    > "$TMP/resp.json" 2>"$TMP/err.txt" || { echo "ABORT: PATCH failed:"; cat "$TMP/err.txt"; exit 1; }
+# PUT, not PATCH: the ruleset update endpoint accepts PUT only, and GitHub answers an
+# unsupported method on a valid path with 404 (measured 2026-12-24), which reads like a
+# missing ruleset rather than a wrong verb. PUT also requires the COMPLETE object - a
+# partial body 422s, and omitting `rules` would delete every rule.
+if ! gh api -X PUT "repos/$REPO/rulesets/$RS_ID" --input "$TMP/body.json" \
+        > "$TMP/resp.json" 2>"$TMP/err.txt"; then
+    echo "ABORT: PUT failed:"; cat "$TMP/err.txt"
+    exit 1
+fi
 echo "  written; reading back"
 gh api "repos/$REPO/rulesets/$RS_ID" --jq '[.rules[] | select(.type=="code_scanning") | .parameters.code_scanning_tools[].tool] | "  tools now: \(.)"'
 gh api "repos/$REPO/rulesets/$RS_ID" --jq '"  enforcement=\(.enforcement) rules=\([.rules[].type]|length)"'
