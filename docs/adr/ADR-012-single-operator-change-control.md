@@ -46,10 +46,12 @@ Two conclusions follow, and they are different from what the repository's own do
 
 1. **Four-eyes is not enforced.** A ruleset requiring zero approvals and no code-owner review cannot
    be defeated by a missing approval. Requesting `@IterVitae` is a courtesy, not a gate.
-2. **The normal merge path is structurally unusable.** GitHub evaluates a `code_scanning` rule against
-   the named tool's push-protection status. With CodeQL configured as required and never uploading an
-   analysis, the requirement is permanently unsatisfied, so **every** PR reads `blocked` regardless of
-   its quality. The only functional route to `main` is the admin bypass.
+2. **The normal merge path is unusable -- but the cause below was WRONG and has been retracted.**
+   This section originally attributed the permanent `blocked` state to the `code_scanning` rule
+   requiring CodeQL, which had never reported. On 2026-12-24 the CodeQL entry was removed live and
+   **all four open PRs stayed `blocked`**, so CodeQL was not the cause. The change was rolled back;
+   the ruleset is in its documented original state. The observation that `blocked` occurs with green
+   checks and zero required approvals stands; its explanation does not. See the amendment below. The only functional route to `main` is the admin bypass.
 
 The org therefore has been operating as **single-operator with admin bypass** all along, while its
 compliance evidence states the opposite — that a dual-account control was activated and "replac[ed]
@@ -130,3 +132,52 @@ Record single-operator reality and fix the gate as a follow-up | **Chosen.** Acc
 - TODO(owner): confirm whether `@IterVitae` is monitored; if not, name who is.
 - TODO(owner): whether `required_linear_history` + squash-only should be stated in CONTRIBUTING.md,
   which currently says "Squash merge to keep history clean" but not that other methods are blocked.
+
+---
+
+## Amendment (2026-12-24): the CodeQL causation in Context section 2 was falsified and is retracted
+
+After this ADR was opened, the proposed repair was actually executed to test it.
+
+| Step | Measured |
+| --- | --- |
+CodeQL entry removed from `code_scanning` via `PUT` | read-back `tools = ["Security alerts"]`, 9 rules, enforcement active |
+`mergeable_state` of #293, #313, #314, #315 | **`blocked` in all four**, polled 5 x 20 s after the change |
+Rollback from the committed snapshot | read-back `tools = ["CodeQL","Security alerts"]` |
+Result | **CodeQL was not the cause of `blocked`** |
+
+### What this ADR still asserts, and why it survives
+
+The governance conclusion never depended on identifying the blocker. It rests on two independent reads
+that both agree:
+
+1. ruleset `protect-main`: `required_approving_review_count = 0`, `require_code_owner_review = false`,
+   `required_reviewers = []`;
+2. classic branch protection on `main`: **no `required_pull_request_reviews` object exists at all** --
+   the response contains only `required_signatures`, `enforce_admins`, `required_linear_history`,
+   `allow_force_pushes`, `allow_deletions`, `block_creations`,
+   `required_conversation_resolution`, `lock_branch`, `allow_fork_syncing`.
+
+**No approval is required to merge into this repository.** The four-eyes control was never enforced, and
+PR #312 still reached `main` through the ruleset's admin `bypass_actors` entry. Decision sections 1-3 and
+5 are unchanged by the falsification.
+
+### What changed in Decision section 4
+
+The named repair there ("remove the CodeQL entry from `code_scanning`") is **not a fix for the block** and
+must not be presented as one. It would still remove a control that has never gated anything, in exchange
+for removing CodeQL push protection. Repairs now reduce to: identify the actual blocking rule, then either
+make it satisfiable or remove it deliberately.
+
+### Method lesson recorded for the org, and for issue #200
+
+The error was committing to a cause derived by elimination ("rule present, tool never reports, all other
+candidates measured out") and writing it into governance documents **before running the one experiment
+that could refute it**. The experiment was cheap and reversible. Agents and humans here should treat an
+elimination-based cause as a hypothesis, and note that `mergeable_state = blocked` carries no information
+about *which* rule blocks -- the GitHub API does not name it, and the UI does.
+
+Open candidates for the real cause, explicitly unresolved: `code_quality` (its analyses endpoint returns
+404 on every repo sampled, so it shares the shape that made CodeQL look guilty), the
+`require_extra_approval_for_unattributed_changes` rule, or an org-level policy not readable through the
+endpoints used here.
