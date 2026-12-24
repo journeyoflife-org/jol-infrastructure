@@ -24,6 +24,12 @@ REPO="${REPO:-journeyoflife-org/jol-infrastructure}"
 RULESET_NAME="${RULESET_NAME:-protect-main}"
 APPLY="${APPLY:-0}"
 ROLLBACK_FILE="${ROLLBACK_FILE:-}"
+# Space-separated RULE TYPES to delete outright (e.g. "code_scanning code_quality").
+# Empty means the default forward action: strip only the CodeQL entry from code_scanning.
+# The distinction matters experimentally: removing one tool from a rule does not test whether
+# the RULE blocks, which is exactly the mistake made on 2026-12-24 and recorded in
+# changes/CHG-org-protect-main-drop-codeql.md section 9.
+DROP_RULES="${DROP_RULES:-}"
 
 gh api user --jq .login >/dev/null 2>&1 || { echo "ABORT: gh not authenticated" >&2; exit 2; }
 
@@ -56,16 +62,21 @@ if [[ -n "$ROLLBACK_FILE" ]]; then
     MODE="ROLLBACK (restore supplied snapshot verbatim)"
 else
     SRC="$TMP/current.json"
-    MODE="FORWARD (drop CodeQL from code_scanning)"
+    if [[ -n "${DROP_RULES// /}" ]]; then
+        MODE="FORWARD (drop whole rules: ${DROP_RULES})"
+    else
+        MODE="FORWARD (drop CodeQL entry from code_scanning)"
+    fi
 fi
 
 # --- build the desired body ---------------------------------------------------
 # PUT/PATCH on a ruleset requires the WHOLE object: a partial body 422s, and
 # omitting `rules` would delete every rule. So we read, mutate minimally, and
 # write back only the fields the write endpoint accepts.
-if ! python3 - "$SRC" "$TMP/body.json" "$MODE" <<'PY'
+if ! python3 - "$SRC" "$TMP/body.json" "$MODE" "$DROP_RULES" <<'PY'
 import json, sys, pathlib
 src, dst, mode = sys.argv[1], sys.argv[2], sys.argv[3]
+drop = set((sys.argv[4] if len(sys.argv) > 4 else "").split())
 d = json.loads(pathlib.Path(src).read_text())
 
 body = {
@@ -83,6 +94,9 @@ removed = 0
 for r in d.get("rules") or []:
     if mode.startswith("ROLLBACK"):
         body["rules"].append(r)
+        continue
+    if r.get("type") in drop:
+        print("  DROP whole rule:", r.get("type"))
         continue
     if r.get("type") == "code_scanning":
         tools = (r.get("parameters") or {}).get("code_scanning_tools") or []
@@ -108,6 +122,7 @@ pathlib.Path(dst).write_text(json.dumps(body))
 print("mode          :", mode)
 print("rules written :", [x.get("type") for x in body["rules"]])
 print("CodeQL entries removed:", removed)
+print("whole rules dropped  :", sorted(drop) or "none")
 for x in body["rules"]:
     if x.get("type") == "code_scanning":
         for t in x["parameters"]["code_scanning_tools"]:
@@ -161,5 +176,6 @@ if ! gh api -X PUT "repos/$REPO/rulesets/$RS_ID" --input "$TMP/body.json" \
 fi
 echo "  written; reading back"
 gh api "repos/$REPO/rulesets/$RS_ID" --jq '[.rules[] | select(.type=="code_scanning") | .parameters.code_scanning_tools[].tool] | "  tools now: \(.)"'
+gh api "repos/$REPO/rulesets/$RS_ID" --jq '"  rule types now: \([.rules[].type])"'
 gh api "repos/$REPO/rulesets/$RS_ID" --jq '"  enforcement=\(.enforcement) rules=\([.rules[].type]|length)"'
 printf 'keep this snapshot for rollback: %s\n' "$SNAP"
