@@ -72,7 +72,15 @@ BACKUP_ROOT="${BACKUP_ROOT:-/backup-pool/${DATASTORE}}"
 # The destroyed ns/jol-hv01 / ns/jol-llm groups are deliberately ABSENT (erasure-log D-4). A
 # missing or stale entry for a LIVE producer here is a genuine RPO finding, not noise. Re-derive
 # the list from `ls /backup-pool/pbs-store/ns/<ns>/vm/` when a plane gains/loses guests.
-FRESH_GROUPS="${FRESH_GROUPS:-ns/jol-hv02/vm/301 ns/jol-hv02/vm/302 ns/jol-hv02/vm/303 ns/jolarca-hv03/vm/210 ns/jolarca-hv03/vm/211 ns/jolarca-hv03/vm/212 ns/jolarca-hv03/vm/213 ns/jolarca-hv03/vm/214 ns/jolarca-hv03/vm/215 ns/jolarca-hv03/vm/216 ns/jolarca-hv03/vm/217}"
+# JolArca hv02 trio (312-314) added 2026-12-24: gate 5c flagged these three groups as
+# present-but-unlisted, and triage confirmed they are LIVE PRODUCERS, not orphans —
+# newest snapshots dated 2026-12-24T02:10Z (owner backup-jolarcahv02@pbs!hv02-push), and
+# VMIDs 312-314 are running on pve-prod-hv02 with the nightly jolarca-hv02-nightly job.
+# The omission was a monitoring-list gap when the trio was placed, NOT a retention defect:
+# the backups were landing all along, nobody was watching whether they continued to.
+# Retirement via the erasure log was considered and rejected on that evidence; see
+# changes/CHG-pbs01-fresh-groups-jolarca-hv02.md.
+FRESH_GROUPS="${FRESH_GROUPS:-ns/jol-hv02/vm/301 ns/jol-hv02/vm/302 ns/jol-hv02/vm/303 ns/jolarca-hv02/vm/312 ns/jolarca-hv02/vm/313 ns/jolarca-hv02/vm/314 ns/jolarca-hv03/vm/210 ns/jolarca-hv03/vm/211 ns/jolarca-hv03/vm/212 ns/jolarca-hv03/vm/213 ns/jolarca-hv03/vm/214 ns/jolarca-hv03/vm/215 ns/jolarca-hv03/vm/216 ns/jolarca-hv03/vm/217}"
 
 # Groups whose producer no longer exists BUT whose archive is retained as evidence: the
 # assertion is EXISTENCE + NON-SHRINK, never age.
