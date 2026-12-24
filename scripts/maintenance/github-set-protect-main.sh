@@ -30,6 +30,11 @@ ROLLBACK_FILE="${ROLLBACK_FILE:-}"
 # the RULE blocks, which is exactly the mistake made on 2026-12-24 and recorded in
 # changes/CHG-org-protect-main-drop-codeql.md section 9.
 DROP_RULES="${DROP_RULES:-}"
+# Space-separated pull_request PARAMETERS to switch off, leaving the rule itself in place so the
+# "require a pull request before merging" requirement survives. Deleting the whole pull_request rule
+# would additionally permit direct pushes to main, which is a far larger change than the one being
+# tested and is deliberately not offered here.
+PR_FLAGS_OFF="${PR_FLAGS_OFF:-}"
 
 gh api user --jq .login >/dev/null 2>&1 || { echo "ABORT: gh not authenticated" >&2; exit 2; }
 
@@ -62,7 +67,9 @@ if [[ -n "$ROLLBACK_FILE" ]]; then
     MODE="ROLLBACK (restore supplied snapshot verbatim)"
 else
     SRC="$TMP/current.json"
-    if [[ -n "${DROP_RULES// /}" ]]; then
+    if [[ -n "${PR_FLAGS_OFF// /}" ]]; then
+        MODE="FORWARD (switch off pull_request flags: ${PR_FLAGS_OFF})"
+    elif [[ -n "${DROP_RULES// /}" ]]; then
         MODE="FORWARD (drop whole rules: ${DROP_RULES})"
     else
         MODE="FORWARD (drop CodeQL entry from code_scanning)"
@@ -73,10 +80,11 @@ fi
 # PUT/PATCH on a ruleset requires the WHOLE object: a partial body 422s, and
 # omitting `rules` would delete every rule. So we read, mutate minimally, and
 # write back only the fields the write endpoint accepts.
-if ! python3 - "$SRC" "$TMP/body.json" "$MODE" "$DROP_RULES" <<'PY'
+if ! python3 - "$SRC" "$TMP/body.json" "$MODE" "$DROP_RULES" "$PR_FLAGS_OFF" <<'PY'
 import json, sys, pathlib
 src, dst, mode = sys.argv[1], sys.argv[2], sys.argv[3]
 drop = set((sys.argv[4] if len(sys.argv) > 4 else "").split())
+flags_off = set((sys.argv[5] if len(sys.argv) > 5 else "").split())
 d = json.loads(pathlib.Path(src).read_text())
 
 body = {
@@ -95,10 +103,27 @@ for r in d.get("rules") or []:
     if mode.startswith("ROLLBACK"):
         body["rules"].append(r)
         continue
+    if r.get("type") == "pull_request" and flags_off:
+        p = r.get("parameters") or {}
+        unknown = flags_off - set(p)
+        if unknown:
+            # Writing a flag name that does not exist would silently no-op and the experiment
+            # would read as a negative result while having changed nothing.
+            print("ABORT: unknown pull_request parameter(s):", sorted(unknown))
+            print("        available:", sorted(p))
+            sys.exit(5)
+        r = dict(r)
+        r["parameters"] = dict(p, **{k: False for k in flags_off})
+        print("  pull_request flags forced off:", sorted(flags_off))
+        body["rules"].append(r)
+        continue
     if r.get("type") in drop:
         print("  DROP whole rule:", r.get("type"))
         continue
-    if r.get("type") == "code_scanning":
+    if r.get("type") == "code_scanning" and not flags_off and not drop:
+        # Guarded so modes stay exclusive. Without this, a PR_FLAGS_OFF run also stripped the
+        # CodeQL entry (measured in the 2026-12-25 dry run), which would have changed two things
+        # at once and made any result unattributable.
         tools = (r.get("parameters") or {}).get("code_scanning_tools") or []
         keep = [t for t in tools if t.get("tool") != "CodeQL"]
         removed = len(tools) - len(keep)
@@ -123,6 +148,7 @@ print("mode          :", mode)
 print("rules written :", [x.get("type") for x in body["rules"]])
 print("CodeQL entries removed:", removed)
 print("whole rules dropped  :", sorted(drop) or "none")
+print("pr flags forced off  :", sorted(flags_off) or "none")
 for x in body["rules"]:
     if x.get("type") == "code_scanning":
         for t in x["parameters"]["code_scanning_tools"]:
@@ -178,4 +204,5 @@ echo "  written; reading back"
 gh api "repos/$REPO/rulesets/$RS_ID" --jq '[.rules[] | select(.type=="code_scanning") | .parameters.code_scanning_tools[].tool] | "  tools now: \(.)"'
 gh api "repos/$REPO/rulesets/$RS_ID" --jq '"  rule types now: \([.rules[].type])"'
 gh api "repos/$REPO/rulesets/$RS_ID" --jq '"  enforcement=\(.enforcement) rules=\([.rules[].type]|length)"'
+gh api "repos/$REPO/rulesets/$RS_ID" --jq '"  pull_request now: \([.rules[] | select(.type=="pull_request") | {approvals: .parameters.required_approving_review_count, threads: .parameters.required_review_thread_resolution, extra_unattributed: .parameters.require_extra_approval_for_unattributed_changes, last_push: .parameters.require_last_push_approval}])"'
 printf 'keep this snapshot for rollback: %s\n' "$SNAP"
