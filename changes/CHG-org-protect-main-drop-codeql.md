@@ -288,3 +288,54 @@ cache is not a negative result.
 **Zero.** Both experiments were reverted from committed snapshots and the restoration was verified
 against the pre-change artefact. No control is net removed, no branch protection is changed, and the
 four PRs remain blocked exactly as before — which is the finding, not a regression from this work.
+
+## 11. Third experiment (2026-12-25): both `pull_request` sub-flags switched off — still blocked
+
+The two remaining non-approval parameters of the `pull_request` rule were set to false, leaving the rule
+itself (and therefore the "require a pull request" requirement) in force:
+
+| Step | Measured |
+| --- | --- |
+Before | `pull_request = {approvals: 0, threads: true, extra_unattributed: true, last_push: false}` |
+Apply `PR_FLAGS_OFF` | read back `{approvals: 0, extra_unattributed: false, last_push: false, threads: false}` |
+Scope check | `CodeQL entries removed: 0`, `tools = [CodeQL, Security alerts]`, `rules = 9` — nothing else changed |
+Force recomputation | **all four heads advanced**: #293 `ac712de->b2860fb`, #313 `0831e0f->a786aae`, #314 `56454d2->692b7e6`, #315 `d5a8829->e3186ad` |
+Poll 9 x 20 s | **all four `blocked`, unchanged** |
+Revert | `{approvals: 0, threads: true, extra: true}` — both flags **restored to true**, verified by re-read |
+
+**Conclusion: neither `required_review_thread_resolution` nor `require_extra_approval_for_unattributed_changes`
+blocks merging.** With `required_approving_review_count` already 0 and `require_last_push_approval` already
+false, **every parameter of the `pull_request` rule has now been tested or was already permissive.**
+
+### Cumulative result of the three experiments
+
+| Candidate | Tested | Outcome |
+| --- | --- | --- |
+`code_scanning` / CodeQL entry | entry removed, then whole rule removed | eliminated |
+`code_quality` | whole rule removed | eliminated |
+`pull_request` sub-flags | both switched off | eliminated |
+Classic `required_status_checks` | read: **null** (no contexts configured) | eliminated |
+Classic `required_pull_request_reviews` | read: **object absent entirely** | eliminated |
+Org-level rulesets | `GET /orgs/.../rulesets` -> **403 "Upgrade to GitHub Team"** | not available on this plan |
+Required workflows | repo / org / enterprise endpoints all **404** | not available on this plan |
+Check-suite state on the head | `github-actions: completed/success`, no pending suite | eliminated |
+Repo merge methods | `allow_merge_commit=false`, `allow_squash_merge=true` | consistent, not a blocker |
+
+**Nothing reachable through the API accounts for `blocked`.** The ruleset is fully restored (9 rules, both
+`code_scanning` tools, both flags true) and the estate is unchanged. The remaining explanation is a
+surface the REST API does not expose, which makes the authenticated merge box the only path left.
+
+## 12. Separate finding: the second reviewer cannot act even if a review were required
+
+While checking org-level gates:
+
+```
+GET /orgs/journeyoflife-org                 -> two_factor_requirement_enabled = true, plan = free
+GET /orgs/journeyoflife-org/members?filter=2fa_disabled -> ["IterVitae"]
+GET /user                                   -> JourneyOfLife is NOT listed as 2FA-disabled
+```
+
+So the org **requires 2FA**, and the account designated as the four-eyes reviewer is **not enrolled**.
+Combined with §"no approval is required by any surface", the dual-account control is non-functional in
+**two independent ways**: it is not demanded by configuration, and the reviewer it depends on is not
+permitted to act. That is a stronger statement than "dormant" and belongs in ADR-012.
