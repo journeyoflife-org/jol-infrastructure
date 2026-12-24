@@ -235,3 +235,56 @@ document originally wrote.
 
 A properly scoped experiment would remove **both** `code_scanning` and `code_quality` rules, not one
 entry within one of them, and revert from the committed snapshot if the state does not change.
+
+## 10. Second experiment, correctly scoped (2026-12-25): BOTH rules removed, still blocked
+
+§9's scope limit was acted on. This time the **whole `code_scanning` rule and the whole `code_quality`
+rule** were deleted, and — critically — recomputation was *forced*, because GitHub computes
+`mergeable_state` lazily and a ruleset edit is not documented to invalidate the cached value. Without a
+`synchronize` event, a poll can simply re-read a stale verdict.
+
+| Step | Measured |
+| --- | --- |
+Apply `DROP_RULES="code_scanning code_quality"` | read-back `rules=7`, both rule types absent, enforcement active |
+Independent re-read | `code_scanning present: 0`, `code_quality present: 0` |
+Force recomputation via real pushes | **#314 head `f0ad558` -> `cde0ea8`**, **#315 head `4b7eb15` -> `5a98462`** |
+Poll 9 x 20 s (180 s) | **#293 #313 #314 #315 all `blocked`, unchanged** |
+Revert from committed snapshot | `rules=9`, rule-type set **identical to the committed snapshot**, `tools = [CodeQL, Security alerts]`, `code_quality = {severity: errors}` |
+
+**Conclusion: neither `code_scanning` nor `code_quality` blocks merging.** This is a sound negative
+result, not a caching artifact — the PR heads changed *while* the rules were absent, so the new ruleset
+state was genuinely evaluated.
+
+### What that does to the §9 hypothesis
+
+The feature-availability signals added above (org rulesets `403 Upgrade to GitHub Team`,
+`code-quality/analyses` `404`, `code-scanning/default-settings` `404`) remain **measurements**, but they
+are **not the explanation**: deleting the rules that depend on those features changed nothing. Any
+further cause must come from elsewhere.
+
+### Remaining candidates, in the order they should be tested
+
+1. Sub-flags of the `pull_request` rule that are not approval counts:
+   `required_review_thread_resolution = true` and
+   `require_extra_approval_for_unattributed_changes = true`.
+2. The `required_status_checks` binding: the four contexts match reported check-runs by name, but the
+   rule stores an `integration_id` — a mismatch between the stored integration and the app actually
+   reporting could read as "expected, never reported".
+3. `update` / `required_linear_history` interacting with the branch topology.
+4. A mechanism outside both readable surfaces (org policy, app-level gate).
+
+**None of these can be distinguished through the API, which never names the blocking rule.** The merge
+box on the PR page does. Two experiments have now each falsified a confident claim of mine; the next
+step should be an authenticated UI read, not a third live change.
+
+### Methodology recorded for future agents
+
+`mergeable_state` is **lazily computed**. After any ruleset or protection edit, force a `synchronize`
+event (push) on the PR before polling, or you are reading a cache. An unchanged `blocked` under a stale
+cache is not a negative result.
+
+### Net effect on the estate
+
+**Zero.** Both experiments were reverted from committed snapshots and the restoration was verified
+against the pre-change artefact. No control is net removed, no branch protection is changed, and the
+four PRs remain blocked exactly as before — which is the finding, not a regression from this work.
