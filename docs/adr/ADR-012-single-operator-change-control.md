@@ -237,3 +237,30 @@ proceed only through the admin bypass entry.
 
 **Method rule added:** after any protection or ruleset edit, push to the PR before polling
 `mergeable_state` — otherwise the value read is a cache, and a "no change" result is meaningless.
+
+### Third correction (2026-12-24): the block is not explained by anything the API exposes
+
+A third experiment switched off both remaining `pull_request` sub-flags
+(`required_review_thread_resolution`, `require_extra_approval_for_unattributed_changes`) while keeping the
+rule itself, forced recomputation by pushing to all four PR branches (heads advanced: #293 `ac712de->b2860fb`,
+#313 `0831e0f->a786aae`, #314 `56454d2->692b7e6`, #315 `d5a8829->e3186ad`), and polled 9 x 20 s. All four
+stayed `blocked`. The ruleset was reverted and the restoration verified field by field.
+
+Cumulative eliminations: `code_scanning` (entry and whole rule), `code_quality`, every `pull_request`
+parameter, classic `required_status_checks` (null), classic `required_pull_request_reviews` (absent),
+org-level rulesets (403 upgrade-required), required workflows (404 at every level), and check-suite state
+(`github-actions: completed/success`). **No surface readable through the API accounts for the block**, and
+three of my four asserted causes have now been falsified by my own experiments. The authenticated merge
+box remains the only known way to name it, and an anonymous session does not render it.
+
+### New finding: the second reviewer is barred by the org's own 2FA requirement
+
+```
+GET /orgs/journeyoflife-org                              -> two_factor_requirement_enabled = true, plan = free
+GET /orgs/journeyoflife-org/members?filter=2fa_disabled  -> ["IterVitae"]
+```
+
+The account named as the four-eyes reviewer is **not enrolled in 2FA in an org that requires it**. So the
+control is non-functional twice over: no surface demands an approval, **and** the reviewer who would give
+one is not permitted to act. This strengthens Decision 1 rather than weakening it, and it means restoring
+four-eyes requires enrolling `@IterVitae` in 2FA first — not merely flipping a ruleset number.
