@@ -13,3 +13,4 @@
 | [ADR-009](ADR-009-descope-frozen-aws-tree.md) | De-scope the Frozen AWS Terraform Tree | Proposed (owner decision) | 2026-11-04 |
 | [ADR-010](ADR-010-terraform-state-local-control-host.md) | Terraform State — Local Backend on the Control Host | Accepted | 2026-12-16 |
 | [ADR-011](ADR-011-per-controller-control-planes.md) | Per-Controller Control Planes (Four Control Planes) | Accepted | 2026-12-17 |
+| [ADR-012](ADR-012-single-operator-change-control.md) | Single-Operator Change Control (Supersedes the Enforced-Four-Eyes Claim) | Proposed | 2026-12-24 |

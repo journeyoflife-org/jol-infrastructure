@@ -1,5 +1,16 @@
 # Change Record — Dual-Account Four-Eyes Control Activation
 
+> **⚠ STATUS 2026-12-24 — SUPERSEDED IN PART by [ADR-012](../adr/ADR-012-single-operator-change-control.md).**
+> The control designed here was **never enforced**: ruleset `protect-main` measures
+> `required_approving_review_count = 0` with `require_code_owner_review = false`, and its
+> `code_scanning` rule requires CodeQL, which has never uploaded an analysis to this repo
+> (only Trivy and Checkov have). Every PR therefore reads `mergeable_state = blocked`
+> irrespective of review, and PR #312 reached `main` via the ruleset's admin `bypass_actors`
+> entry — the very pattern this record claims to have replaced. The design rationale below is
+> retained verbatim as history; the activation claim is not operative. Do not cite this record
+> as evidence of an enforced four-eyes control.
+
+
 **Change ID**: JOL-FOUREYES-20260916-01
 **Status**: EXECUTED — infrastructure in place; substantive gate activates upon IterVitae invitation acceptance
 **Effective date**: 2026-09-16
