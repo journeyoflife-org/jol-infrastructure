@@ -66,21 +66,44 @@ BACKUP_ROOT="${BACKUP_ROOT:-/backup-pool/${DATASTORE}}"
 # (gate 3's dead branch, gate 13's decay-to-zero, "an absence of measurement rendered as
 # a number"). Gate 5 therefore WARNs when the list is empty, so the gap is visible until a
 # new host's group is added here.
-# ⚠ SUPERSEDED 2026-12-21 — live producers now EXIST again. The church trio (ns/jol-hv02) and
-# the marketplace estate (ns/jolarca-hv03) write nightly; all eleven groups were read back
-# present and < 26 h old on 2026-12-21, so FRESH_GROUPS is populated (RPO IS assertable again).
-# The destroyed ns/jol-hv01 / ns/jol-llm groups are deliberately ABSENT (erasure-log D-4). A
-# missing or stale entry for a LIVE producer here is a genuine RPO finding, not noise. Re-derive
-# the list from `ls /backup-pool/pbs-store/ns/<ns>/vm/` when a plane gains/loses guests.
-# JolArca hv02 trio (312-314) added 2026-12-24: gate 5c flagged these three groups as
-# present-but-unlisted, and triage confirmed they are LIVE PRODUCERS, not orphans —
-# newest snapshots dated 2026-12-24T02:10Z (owner backup-jolarcahv02@pbs!hv02-push), and
-# VMIDs 312-314 are running on pve-prod-hv02 with the nightly jolarca-hv02-nightly job.
-# The omission was a monitoring-list gap when the trio was placed, NOT a retention defect:
-# the backups were landing all along, nobody was watching whether they continued to.
-# Retirement via the erasure log was considered and rejected on that evidence; see
-# changes/CHG-pbs01-fresh-groups-jolarca-hv02.md.
-FRESH_GROUPS="${FRESH_GROUPS:-ns/jol-hv02/vm/301 ns/jol-hv02/vm/302 ns/jol-hv02/vm/303 ns/jolarca-hv02/vm/312 ns/jolarca-hv02/vm/313 ns/jolarca-hv02/vm/314 ns/jolarca-hv03/vm/210 ns/jolarca-hv03/vm/211 ns/jolarca-hv03/vm/212 ns/jolarca-hv03/vm/213 ns/jolarca-hv03/vm/214 ns/jolarca-hv03/vm/215 ns/jolarca-hv03/vm/216 ns/jolarca-hv03/vm/217}"
+# ⚠ SUPERSEDED 2026-12-21 — live producers now EXIST again, and SUPERSEDED AGAIN 2026-12-24
+# (this change). The hand-maintained 11-group list that replaced the empty default is the
+# DIRECT CAUSE of the ~68 h unanswered alert of 2026-12-24: ns/jolarca-hv02/{312,313,314}
+# were receiving nightly snapshots the whole time and appeared in NEITHER list, so nothing
+# watched them. The list was maintained by a human remembering to edit a script, and it was
+# wrong within weeks of being written. See changes/CHG-pbs01-fresh-groups-jolarca-hv02.md.
+#
+# DERIVATION, NOT ENUMERATION (2026-12-24). FRESH_GROUPS is now derived from the datastore
+# below, scoped to the namespaces that are declared to have live producers. Adding a guest to
+# a vzdump job creates its group on pbs-store, and it is now under an RPO assertion from the
+# first snapshot onward — no edit to this file required. The hand-maintained surface shrinks
+# from one entry PER GUEST (14 and growing) to one entry PER PRODUCER PLANE (3, stable).
+#
+# WHY NOT DERIVE FROM SNAPSHOT RECENCY. Gate 5 below asserts "the newest snapshot is younger
+# than RPO_MAX_HOURS". If membership were derived from that same age test, a producer that
+# stopped writing would simply LEAVE FRESH_GROUPS and gate 5 would go quiet — the assertion
+# would be circular and the exact failure it exists to catch would be unobservable. Presence
+# of the group is therefore the trigger; arrival time stays the verdict.
+#
+# WHY NOT DERIVE FROM THE VZDUMP JOB SET ITSELF. That is the authoritative source of intent,
+# and it is UNREACHABLE from here: pbs01 has no SSH path to the nodes (measured rc=255 on
+# hv02 / 10.60.60.21), no /etc/proxmox-backup/remote.cfg and no sync_job — the dataflow is
+# push-only, node -> pbs01. Deriving from jobs.cfg would need a new credential and a node-side
+# publisher, which is a different change class. Presence under a declared producer namespace is
+# the strongest intent signal obtainable on this host without inventing access.
+PRODUCER_NAMESPACES="${PRODUCER_NAMESPACES:-jol-hv02 jolarca-hv02 jolarca-hv03}"
+# Groups present on the store that are deliberately NOT under an RPO assertion because they were
+# authorized for erasure (docs/compliance/erasure-log.md). Excluded from the derivation; if one
+# of these still holds data it is reported by gate 5c as retired-but-present, not as fresh.
+ERASURE_LOGGED_GROUPS="${ERASURE_LOGGED_GROUPS:-}"
+# Declared-but-not-yet-landed groups. The derivation can only see what HAS arrived, so it loses
+# gate 5's "group is absent — that entity has NO off-host copy" verdict for a producer whose
+# FIRST backup has not happened yet. Add such a group here at job-creation time and remove it
+# once it lands; unlike the old list this is a temporary, self-clearing entry, not steady state.
+FRESH_EXTRA_GROUPS="${FRESH_EXTRA_GROUPS:-}"
+# Set to 0 to fall back to a hand-supplied FRESH_GROUPS (fixtures and incident triage do this).
+FRESH_DERIVE="${FRESH_DERIVE:-1}"
+FRESH_GROUPS="${FRESH_GROUPS-}"
 
 # Groups whose producer no longer exists BUT whose archive is retained as evidence: the
 # assertion is EXISTENCE + NON-SHRINK, never age.
@@ -134,6 +157,36 @@ have() { command -v "$1" >/dev/null 2>&1; }
 probe_missing() { alert "probe unavailable: $1 not found (PATH=$PATH) — gate $2 not evaluated"; }
 
 info "=== PBS01 HEALTH CHECK START ==="
+
+# --- Derivation of FRESH_GROUPS from archived presence ---------------------
+# Scoped to PRODUCER_NAMESPACES, never the datastore root (walking the root descends into
+# .chunks/). Depth is expressed by path construction, not by -mindepth/-maxdepth: those are
+# relative to the find START path and silently yield empty sets when the start changes.
+derive_fresh_groups() {
+    local ns t g grp skip out=""
+    for ns in $PRODUCER_NAMESPACES; do
+        for t in vm host; do
+            [[ -d "${BACKUP_ROOT}/ns/${ns}/${t}" ]] || continue
+            for g in "${BACKUP_ROOT}/ns/${ns}/${t}"/*/; do
+                [[ -d "$g" ]] || continue
+                grp="ns/${ns}/${t}/$(basename "${g%/}")"
+                skip=0
+                for e in $ERASURE_LOGGED_GROUPS; do
+                    [[ "$grp" == "$e" ]] && skip=1
+                done
+                (( skip )) || out="${out} ${grp}"
+            done
+        done
+    done
+    printf '%s' "${out# }"
+}
+
+if [[ "$FRESH_DERIVE" == "1" && -z "${FRESH_GROUPS// /}" ]]; then
+    FRESH_GROUPS="$(derive_fresh_groups)"
+    [[ -n "${FRESH_EXTRA_GROUPS// /}" ]] && FRESH_GROUPS="${FRESH_GROUPS} ${FRESH_EXTRA_GROUPS}"
+    info "gate 5: FRESH_GROUPS derived from ${BACKUP_ROOT} over namespaces [${PRODUCER_NAMESPACES}]" \
+         "-> $(printf '%s' "$FRESH_GROUPS" | wc -w) group(s)"
+fi
 
 # --- 1. Time source --------------------------------------------------------
 # Audit timestamps on the custodian are only as good as this; it was found
@@ -336,6 +389,42 @@ for grp in $PRESENT; do
     esac
 done
 [[ -n "${PRESENT// /}" ]] && info "gate 5c: ${PRESENT## } — cross-checked against FRESH+FROZEN"
+
+# --- 5d. A declared producer plane must still be represented ----------------
+# The derivation fixes "born unprotected", but it introduces the opposite failure: a group
+# that is DELETED from the store (job removed, then retention prunes it) silently leaves
+# FRESH_GROUPS and no gate fires. This gate asserts the only durable claim this host can
+# make about intent — that each declared producer namespace still has data here. It is scoped
+# per namespace, not per guest, so it costs no maintenance as guests come and go.
+# Tolerates PRODUCER_NAMESPACES being unset so the extracted gate region stays runnable in
+# fixtures that supply only the gate inputs.
+for ns in ${PRODUCER_NAMESPACES:-}; do
+    ns_n=0
+    for t in vm host; do
+        for g in "${BACKUP_ROOT}/ns/${ns}/${t}"/*/; do
+            [[ -d "$g" ]] && ns_n=$((ns_n + 1))
+        done
+    done
+    if (( ns_n == 0 )); then
+        alert "declared producer namespace ${ns} has ZERO archived groups on ${DATASTORE} — its vzdump jobs are gone or retention pruned everything; no backup from that plane is under an RPO assertion any more"
+    else
+        info "gate 5d: namespace ${ns} -> ${ns_n} archived group(s) under assertion"
+    fi
+done
+
+# Cross-check each derived group's recorded owner against a live token. Snapshot arrival is
+# evidence a credential WORKS; this asks the converse — whether the principal the data
+# attributes itself to still exists. A group written by a principal that has since been
+# removed is orphaned data with no owner to triage it. WARN, not CRITICAL: revocation is
+# routinely a deliberate act while archived data legitimately outlives it.
+if [[ -r /etc/proxmox-backup/token.shadow ]]; then
+    for grp in $FRESH_GROUPS; do
+        own="$(cat "${BACKUP_ROOT}/${grp}/owner" 2>/dev/null || echo '')"
+        [[ -n "$own" ]] || { warn "group ${grp} has no owner file — attribution UNVERIFIED"; continue; }
+        grep -qF "\"${own}\"" /etc/proxmox-backup/token.shadow || \
+            warn "group ${grp} is attributed to ${own}, which holds no entry in token.shadow — an archived producer with no live credential; confirm it is intended or move it to FROZEN_GROUPS/erasure log"
+    done
+fi
 
 # --- 6. ACL drift on the hv01 namespace ------------------------------------
 if [[ -r /etc/proxmox-backup/acl.cfg ]]; then
