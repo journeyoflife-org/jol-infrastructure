@@ -6,6 +6,10 @@
 `custos-lab-hv02` namespace; **reuse the pre-existing `custos-hv02` namespace**
 for 307–311 instead of minting `ca-hv02`; fingerprint corrected to the live
 value. Owner decisions D1/D2/D3 in §11.
+**Amended (r3):** Appendix B gained the `username` and `nodes` fields that the live
+`jol-pbs01` stanza proves are required (plus a note on the `--password` token
+secret), and §6 S3 was corrected to the `acl:1`-at-namespace grant form actually
+in use on pbs01.
 
 ## 0. Measured baseline (read live 2026-12-25, not inferred)
 
@@ -85,12 +89,18 @@ them off peak.
   - **Token secrets go to the secret store and are referenced by name only;
     never pasted into Git, this record, or a PR.**
 - **S3** pbs01 ACL:
-  - `custos-hv02`: grant already present (`DatastorePowerUser`, namespace path) —
-    verify with `proxmox-backup-manager acl list`, add nothing.
-  - grant the backup role to the vv and custos-lab tokens scoped to
-    `/datastore/pbs-store/ns/vv-hv02` and `/datastore/pbs-store/ns/custos-lab-hv02`,
-    each **propagate=0**. A row with propagate=1 at the datastore root is
-    cross-tenant → **abort**.
+  - `custos-hv02`: grant already present —
+    `acl:1:/datastore/pbs-store/custos-hv02:backup-custoshv02@pbs:DatastorePowerUser`
+    — verify with `proxmox-backup-manager acl list`, add nothing.
+  - grant `DatastorePowerUser` to the vv and custos-lab push tokens at the
+    **namespace path** `/datastore/pbs-store/vv-hv02` and
+    `/datastore/pbs-store/custos-lab-hv02` (note: acl.cfg paths carry **no `ns/`
+    segment**), mirroring the existing custos row:
+    `proxmox-backup-manager acl update <path> DatastorePowerUser --auth-id <token>`.
+    A `propagate=1` row at a **namespace** path scopes to that namespace's
+    children and is the form already in use; the only danger is a `propagate=1`
+    row at the **datastore root** `/datastore/pbs-store`, which is cross-tenant
+    → **abort** on that.
 - **S4** hv02 storage stanzas: append the three `pbs:` blocks of Appendix B.
   `encryption-key` is **generated on-node at apply time** (never committed); the
   placeholder must not survive application.
@@ -195,7 +205,7 @@ Owner (`oncall-platform` executor). Rollback within 24 h of any failed §7 check
 ```diff
 --- a/etc/pve/storage.cfg
 +++ b/etc/pve/storage.cfg
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,30 @@
 +pbs: vv-pbs01
 +	datastore pbs-store
 +	server 10.10.10.30
@@ -203,6 +213,8 @@ Owner (`oncall-platform` executor). Rollback within 24 h of any failed §7 check
 +	encryption-key <GENERATED ON NODE AT APPLY — NEVER COMMIT>
 +	fingerprint 4B:93:A9:7E:0B:9A:89:EE:1A:9F:64:2C:40:E1:8F:3A:4A:91:92:D4:29:ED:F5:A6:1B:1D:B3:26:E6:4C:54:92
 +	namespace vv-hv02
++	nodes pve-prod-hv02
++	username backup-vvhv02@pbs!hv02-push
 +
 +pbs: custos-pbs01
 +	datastore pbs-store
@@ -211,6 +223,8 @@ Owner (`oncall-platform` executor). Rollback within 24 h of any failed §7 check
 +	encryption-key <GENERATED ON NODE AT APPLY — NEVER COMMIT>
 +	fingerprint 4B:93:A9:7E:0B:9A:89:EE:1A:9F:64:2C:40:E1:8F:3A:4A:91:92:D4:29:ED:F5:A6:1B:1D:B3:26:E6:4C:54:92
 +	namespace custos-hv02
++	nodes pve-prod-hv02
++	username backup-custoshv02@pbs!hv02-push
 +
 +pbs: custos-lab-pbs01
 +	datastore pbs-store
@@ -219,6 +233,8 @@ Owner (`oncall-platform` executor). Rollback within 24 h of any failed §7 check
 +	encryption-key <GENERATED ON NODE AT APPLY — NEVER COMMIT>
 +	fingerprint 4B:93:A9:7E:0B:9A:89:EE:1A:9F:64:2C:40:E1:8F:3A:4A:91:92:D4:29:ED:F5:A6:1B:1D:B3:26:E6:4C:54:92
 +	namespace custos-lab-hv02
++	nodes pve-prod-hv02
++	username backup-custoslabhv02@pbs!hv02-push
 ```
 
 ## Appendix C — secrets handling
