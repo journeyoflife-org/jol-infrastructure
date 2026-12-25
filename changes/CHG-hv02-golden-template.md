@@ -98,3 +98,30 @@ Owner (`oncall-platform`). S0 immediate; per-guest rebuild rolled back individua
 This record plans the remediation; it builds no template and changes no guest.
 The **S0 key-strip is a security action** and should be prioritised ahead of the
 full rebuild; it is still a host mutation and stays a human-executed, verified step.
+
+## S0 execution record — applied 2026-12-25 (interim de-leak, DONE)
+
+- **When:** 2026-12-25T21:27:52Z.
+- **What:** stripped the inherited `jol-workstation-hv02` root key from the
+  **cross-tenant** 9004-derived guests **304,305,306,307,308,309,310,311,312,313,314**
+  (ViaVitae 304–306, Custos 307–311, JolArca 312–314).
+- **How:** per-guest `qm guest exec`, single-purpose calls — verify
+  (`grep -c` = 1) → in-guest backup → `sed -i '/jol-workstation-hv02/d'` →
+  confirm (`remaining=0`).
+- **Result:** all **11** show `remaining=0`; in-guest backups
+  `authorized_keys.bak-20261225T212752Z` retained on each.
+- **Independent re-verification:** re-run from the workstation
+  (`ssh hv02 '… grep -c jol-workstation-hv02 …'`) returned `out-data:"0\n"` for
+  every one of 304–314 (grep exit 1 = no match = key gone) — confirmed on a second
+  surface, not just the executing shell.
+- **Not touched (deliberate):** 301–303 and 316 are now **JoL-owned** (ADR-0013),
+  so that key is same-tenant for them; they move to per-purpose keys at the
+  S1–S5 rebuild, not in S0.
+- **Interpretation note:** the strip-loop `exitcode:0` (grep found the key) vs the
+  re-scan `exitcode:1` (grep found none) is grep's normal no-match semantics — the
+  0→1 flip is the present→gone transition, not a failure. `"exited":1` is qm's
+  "exited normally" flag, not an error.
+- **Rollback:** restore per guest from its in-guest
+  `authorized_keys.bak-20261225T212752Z`.
+- **Change-class status:** **S0 = DONE.** S1–S5 (clean per-tenant golden templates,
+  per-purpose keys by reference, rebuild, retire 9004) remain **open**.
