@@ -341,20 +341,22 @@ machine-unverifiable); its **key-custody register row landed in `jolarca-infrast
 
 ## Virtual Machines
 
-**14 guests + 2 templates placed** (measured `qm list` 2026-12-21T22:24Z; VMIDs 310–314 added 2026-12-22 as **stopped synthetic clones** — this corrects the earlier "**None**" line, stale since the 2026-12-08/12-09 #212/#214 wave). Ownership follows the org→prefix map; **Custos-Arcae = `ca-prod-*`, JolArca = `ja-prod-*`**:
+**15 guests + 3 templates placed — ALL 15 GUESTS RUNNING** (re-measured `qm list` 2026-12-25; supersedes the 2026-12-21 "14 guests + 2 templates, 304–311 stopped" table, which predated the start-up wave and omitted guest 316 and template 9004). Ownership follows the org→prefix map; **Custos-Arcae = `ca-prod-*`, JolArca = `ja-prod-*`**. Cross-node index: `docs/servers/guest-register.md`.
 
 | VMID | Name | Controller | VLAN | State |
 |------|------|------------|------|-------|
 | 301 | `lt-vilnius-01-jol-prod-mcp01` | JOL (church) | 40 | running |
 | 302 | `lt-vilnius-01-jol-prod-rag01` | JOL (church) | 40 | running |
 | 303 | `lt-vilnius-01-jol-prod-hermes01` | JOL (church) | 40 | running |
-| 304–306 | `lt-vilnius-01-vv-prod-{rag,mcp,hermes}01` | ViaVitae | 40 | stopped (right-sized 2 GiB) |
-| **307–309** | `lt-vilnius-01-ca-prod-{rag,mcp,hermes}01` | **Custos-Arcae** (`github.com/custos-arcae`) | 40 | stopped (right-sized 2 GiB) |
-| **310** | `lt-vilnius-01-ca-prod-vault01` | **Custos-Arcae** | 40 (43 pending) | stopped (2 GiB, right-sized) |
-| **311** | `lt-vilnius-01-ca-prod-tools01` | **Custos-Arcae** | 40 (43 pending) | stopped (2 GiB, renamed tools01) |
+| 304–306 | `lt-vilnius-01-vv-prod-{rag,mcp,hermes}01` | ViaVitae | 40 | running (recorded stopped 2026-12-22; measured running 2026-12-25) |
+| **307–309** | `lt-vilnius-01-ca-prod-{rag,mcp,hermes}01` | **Custos-Arcae** (`github.com/custos-arcae`) | 40 | running (recorded stopped; measured running 2026-12-25) |
+| **310** | `lt-vilnius-01-ca-prod-vault01` | **Custos-Arcae** | 40 (43 pending) | running (recorded stopped; measured running 2026-12-25) |
+| **311** | `lt-vilnius-01-ca-prod-tools01` | **Custos-Arcae** | 40 (43 pending) | running (recorded stopped; measured running 2026-12-25) |
 | **312–314** | `lt-vilnius-01-ja-prod-{mcp,rag,hermes}01` | **JolArca** (marketplace, `github.com/jolarca-dev`) | **41** | running (synthetic, 2026-12-22) |
+| **316** | `lt-vilnius-01-ca-lab-yougile01` | **Journey of Life** (lab) | 40 | running (created 2026-12-23, issue #290; VMID outside ratified 300–313 — amendment owed) |
 | 9000 | `tpl-ubuntu2404-20261017` | church template | 40 | template |
 | 9003 | `tpl-ubuntu2404-20261017-agent` | church template | 40 | template |
+| 9004 | `tpl-ubuntu2404-20261017-9004` | church template (agent + jol-gw-fix baked) | 40 | template |
 
 > **VMIDs 307–309 belong to Custos-Arcae** (`ca-` matches `custos-arcae-control`, per the 2026-12-09 rename row below); an earlier mis-attribution to `jolarca-dev` is **void**. **JolArca (PCI) guests 312–314 now exist on this node as stopped synthetic clones on the segregated VLAN 41** (operator override of the hv03-only marketplace placement, 2026-12-22); **no marketplace/real data may load** until the signed `jol-compliance` acceptance + a `jolarca-hv02` backup plane close. Custos 310–311 are on VLAN 40 pending the VLAN-43 carve. Full gate list in `changes/CHG-hv02-tenant-wave-5vm-20261221.md`.
 
