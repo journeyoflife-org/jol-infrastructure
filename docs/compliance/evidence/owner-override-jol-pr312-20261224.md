@@ -89,3 +89,72 @@ Treated as a **one-off exception**, not a new normal. Any future need to bypass 
 should create its own dated record beside this one; a pattern of such records is itself a finding that
 the four-eyes control is not operable (single-owner org, reviewer invitation outstanding) and should be
 escalated rather than repeated.
+
+---
+
+## 8. Erratum (2026-12-25): two statements in this record are not supported by current measurement
+
+Recorded as an appended, dated correction. **Sections 1-7 are left verbatim**, per the append-only
+erratum precedent used elsewhere in this repository.
+
+### 8.1 §1 "an admin merge was technically available" is contradicted by live measurement
+
+§1's table lists the ruleset `bypass_actors` entry (`actor_type=RepositoryRole`, `bypass_mode=always`)
+and concludes: *"That last row is why an admin merge was technically available."* Read back on
+2026-12-25 through GraphQL, the same viewer is told it **cannot** bypass branch protection:
+
+```
+token identity: JourneyOfLife        repo permissions: admin=true push=true
+
+PR #293  viewerCanMergeAsAdmin=false  mergeStateStatus=BLOCKED  mergeable=MERGEABLE  reviewDecision=None
+PR #313  viewerCanMergeAsAdmin=false  mergeStateStatus=BLOCKED  mergeable=MERGEABLE  reviewDecision=None
+PR #314  viewerCanMergeAsAdmin=false  mergeStateStatus=BLOCKED  mergeable=MERGEABLE  reviewDecision=None
+PR #315  viewerCanMergeAsAdmin=false  mergeStateStatus=BLOCKED  mergeable=MERGEABLE  reviewDecision=None
+```
+
+So the *predictive* claim in §1 is withdrawn: the presence of a `bypass_actors` entry is **not** reliable
+evidence that `--admin` will succeed, and it should not be relied on again as such. Two things are
+deliberately **not** being repudiated:
+
+1. **The historical fact stands.** PR #312 did merge with `merged_by=@JourneyOfLife` on 2026-12-24, so an
+   admin merge demonstrably succeeded then. What changed since, or whether the two fields disagree for
+   another reason, is unresolved.
+2. **The record's central argument is untouched, and is the reason the override was acceptable:**
+   *"Technical availability was not treated as authorisation."* That reasoning did not depend on the
+   availability being real, and §1's sentence was already the weakest-supported line in the document.
+
+**Unexplained tension, recorded rather than resolved:** the ruleset advertises an unconditional admin
+bypass actor, yet GitHub reports the admin viewer cannot bypass. Three experiments (see
+`changes/CHG-org-protect-main-drop-codeql.md` §9-§11) removed `code_scanning`, `code_quality` and both
+`pull_request` sub-flags without changing `mergeStateStatus`, so the mechanism behind neither the block nor
+this `false` is identified. **Do not attempt `gh pr merge --admin` as a way to find out** — that answers
+the question by performing the merge.
+
+### 8.2 §7 "reviewer invitation outstanding" is factually wrong
+
+§7 characterises the escalation trigger as *"a pattern of such records is itself a finding that the
+four-eyes control is not operable (single-owner org, reviewer invitation outstanding)"*. The parenthetical
+is incorrect on the first half and understated on the second:
+
+```
+GET /orgs/journeyoflife-org/members/IterVitae                    -> HTTP 204 No Content (active member)
+GET /orgs/journeyoflife-org/memberships/IterVitae                -> state=active role=member
+GET /orgs/journeyoflife-org/invitations                          -> 0 pending
+GET /orgs/journeyoflife-org                                      -> two_factor_requirement_enabled = true (plan: free)
+GET /orgs/journeyoflife-org/members?filter=2fa_disabled          -> ["IterVitae"]
+```
+
+There is **no outstanding invitation**. `@IterVitae` is an active organisation member. What actually bars
+that account from acting is that the org **requires two-factor authentication and `IterVitae` is not
+enrolled**. The conclusion of §7 therefore holds — the control is not operable — but for a different and
+more fixable reason, and the remedy changes accordingly: **enrol `@IterVitae` in 2FA first**; only then
+does any ruleset change to require approvals have a reviewer capable of satisfying it.
+
+### 8.3 What a reader should take from this record now
+
+- The override was authorised by an explicit owner decision recorded in-org, and that remains valid.
+- Do **not** cite §1 as evidence that an admin bypass will work here.
+- Do **not** cite this file as evidence that four-eyes was ever enforced: no surface required an approval
+  (ruleset `required_approving_review_count = 0`, and classic protection has no
+  `required_pull_request_reviews` object at all).
+- The blocker for restoring a real second reviewer is 2FA enrolment, not an invitation.
