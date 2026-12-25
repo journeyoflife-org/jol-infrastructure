@@ -91,7 +91,7 @@ BACKUP_ROOT="${BACKUP_ROOT:-/backup-pool/${DATASTORE}}"
 # push-only, node -> pbs01. Deriving from jobs.cfg would need a new credential and a node-side
 # publisher, which is a different change class. Presence under a declared producer namespace is
 # the strongest intent signal obtainable on this host without inventing access.
-PRODUCER_NAMESPACES="${PRODUCER_NAMESPACES:-jol-hv02 jolarca-hv02 jolarca-hv03}"
+PRODUCER_NAMESPACES="${PRODUCER_NAMESPACES:-jol-hv02 jolarca-hv02 jolarca-hv03 custos-hv02}"
 # Groups present on the store that are deliberately NOT under an RPO assertion because they were
 # authorized for erasure (docs/compliance/erasure-log.md). Excluded from the derivation; if one
 # of these still holds data it is reported by gate 5c as retired-but-present, not as fresh.
