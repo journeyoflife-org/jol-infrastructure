@@ -22,7 +22,7 @@
 | **Purpose**        | **JolArca Marketplace dedicated hypervisor** (single data controller — `github.com/jolarca-dev`, tree `/opt/jolarca`). Guests on VLAN 50 (10.50.50.0/24). Part of the Start-up Lithuania initiative |
 | **Cluster**        | **Standalone — MUST NEVER join a cluster with pve-prod-hv02** (different data controllers; AGENTS.md §0.2 / ISO 27001 A.8.13) |
 | **SSH Policy**     | ✅ **key-only — VERIFIED 2026-12-05T20:50Z** (`sshd -T`: prohibit-password/without-password + `passwordauthentication no`; BatchMode login proven; workstation key `SHA256:Km0lvT4n…` extended from hv02, recorded on #182). Web UI (PAM/8006) unaffected — break-glass. See §Secrets / SSH policy |
-| **Backup Enabled** | ⚠ **NO** — no PBS datastore, no vzdump job, no VMs yet. Plan in §Backup |
+| **Backup Enabled** | ✅ **YES** — PBS namespace `jolarca-hv03` registered 2026-12-08; nightly `jolarca-hv03-nightly` live with vmid `210,…,217` (read live 2026-12-25); restore + paper-key drills PASSED (§Backup) |
 | **Monitoring**     | ⚠ **NO** — node_exporter/chrony/smartd/rasdaemon queue not run; mail-based alerting is void fleet-wide (dead transport), detection must be pull-based |
 | **Filesystem**     | ZFS RAID1 `rpool` on two 124 GB SSDs (`/dev/sdb`+`/dev/sdc`, installer summary ✅). M.2 VM pool and HDD cold tier NOT yet created |
 
@@ -206,6 +206,26 @@ single-controller host keeps the church tree (hv02) and the commercial tree
 - ⚠ **3-2-1 / capacity caveat (preserved from the pre-landing plan)**: pbs01-only means one appliance/site is a **shared recovery-failure domain** across BOTH controllers; the off-site leg remains a fleet-level open item. `pbs-store-prune` has **no namespace scope** — namespace growth is a manual-capacity watch item.
 
 ## Virtual Machines
+
+**8 workload guests running (210–217) + 2 templates** (measured `qm list`
+2026-12-25). ⚠ **Naming deviation:** the live guest hostnames are SHORT
+(`market01`, `arka-edge01`, …) and do NOT follow ADR-0003 §1's VM grammar
+`<site-id>-<owner>-<env>-<service><NN>`; the conforming target names are listed
+in `docs/servers/guest-register.md`. Renaming live guests is a change-plan
+event, not a documentation edit.
+
+| VMID | Live name | Controller | VLAN | State |
+|------|-----------|------------|------|-------|
+| 210 | `market01` | JolArca | 50 | running |
+| 211 | `arka-edge01` | JolArca | 50 | running |
+| 212 | `arka-app01` | JolArca | 50 | running |
+| 213 | `arka-db01` | JolArca | 50 | running |
+| 214 | `arka-worker01` | JolArca | 50 | running |
+| 215 | `arka-ops01` | JolArca | 50 | running |
+| 216 | `arka-audit01` | JolArca | 50 | running |
+| 217 | `arka-admin01` | JolArca | 50 | running |
+| 9001 | `tpl-ubuntu2404-20261017` | template | — | template |
+| 9002 | `tpl-ubuntu2404-v2` | template | — | template |
 
 **Template `9001 tpl-ubuntu2404-20261017` — BUILT + VERIFIED 2026-12-08T21:10Z
 (#209 closed)**; **workload `210 market01` — CLONED 2026-12-08T21:19Z (#210, issue
