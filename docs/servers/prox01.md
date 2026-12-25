@@ -125,6 +125,38 @@ runbook: `docs/runbooks/proxmox-r640-provisioning.md`.
 | ZFS mirror boot = single-node resilience only | PBS nightly backups; prox02/prox03 cluster planned |
 | iDRAC on management VLAN | VLAN 10 segmented; key/strong-auth; TLS 1.2+ only |
 
+## Virtual Machines — PLANNED, NOT PROVISIONED
+
+Measured `qm list` 2026-12-25: **zero workload guests**; the node holds only
+template **9010 `tpl-ubuntu2404`**. The 18-guest fleet below (VMIDs 1001–1018)
+is **planned** and must NOT be recorded as live anywhere until `qm list` shows
+each guest. Two naming defects in the plan, to correct at provisioning time:
+`…-jol-prod-api0` lacks the two-digit `<NN>` instance suffix required by
+ADR-0003 §1, and `…-jol-stg-app01` uses env token `stg`, which is not in the
+closed list {`prod`,`stage`,`lab`} — it must be `stage`. The 1001–1018 block is
+unratified and needs a #174-style ratification before first use.
+
+| VMID | Planned name | Note |
+|------|--------------|------|
+| 1001 | `lt-vilnius-01-jol-prod-edge01` | planned |
+| 1002 | `lt-vilnius-01-jol-prod-app01` | planned |
+| 1003 | `lt-vilnius-01-jol-prod-api01` | plan said `api0` — `<NN>` suffix defect |
+| 1004 | `lt-vilnius-01-jol-prod-worker01` | planned |
+| 1005 | `lt-vilnius-01-jol-prod-db-pg01` | planned |
+| 1006 | `lt-vilnius-01-jol-prod-cache01` | planned |
+| 1007 | `lt-vilnius-01-jol-prod-bitrix2401` | planned |
+| 1008 | `lt-vilnius-01-jol-prod-bitrixdb01` | planned |
+| 1009 | `lt-vilnius-01-jol-prod-files01` | planned |
+| 1010 | `lt-vilnius-01-jol-prod-identity01` | planned |
+| 1011 | `lt-vilnius-01-jol-prod-ops01` | planned |
+| 1012 | `lt-vilnius-01-jol-prod-logs01` | planned |
+| 1013 | `lt-vilnius-01-jol-prod-audit01` | planned |
+| 1014 | `lt-vilnius-01-jol-prod-admin01` | planned |
+| 1015 | `lt-vilnius-01-jol-prod-runner01` | planned |
+| 1016 | `lt-vilnius-01-jol-stage-app01` | plan said `stg` — invalid env token |
+| 1017 | `lt-vilnius-01-jol-prod-search01` | planned |
+| 1018 | `lt-vilnius-01-jol-prod-backup01` | planned |
+
 ## Provisioning Log
 
 - **2026-08-06**: provisioning started. iDRAC9 reachable at 10.10.10.11;
