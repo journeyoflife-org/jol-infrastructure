@@ -273,3 +273,27 @@ nginx rule if the owner prefers to close it.
 
 Score unchanged at **2 of 6 met** (lines 1 and 2). Line 5's wording needs the owner's decision on recovery
 before it can be marked done; no agent-side work closes it.
+
+
+---
+
+## 13. Status update 2026-12-26 22:36Z — line 4 met; score is **3 of 6**
+
+`ns/jol-hv02/vm/316/` now holds two snapshots — `2026-12-26T20:06:25Z` (protected, the one proven
+restorable by the drill) and `2026-12-26T22:35:16Z` — both reporting `crypt-mode = encrypt` under key
+`73:2e:82:38…`. The second was taken with `vzdump 316 --storage jol-pbs01 --mode snapshot` and **no**
+retention clause, because the 04:50 Vilnius nightly was still four hours off and a single copy of live
+board data was not worth keeping for that long. Drift re-checked in the same pass: `ok=31`, **0 diff
+blocks**, the single `changed` verdict being the known `Update apt cache` artefact.
+
+| # | Line | Status |
+|---|---|---|
+| 1 | No drift from `main` | ✅ met |
+| 2 | Restore performed and verified | ✅ met |
+| 3 | CA key + backup key in custody, rehearsal | ❌ open — **owner hands, C4 Gate 0**; now the highest-priority item, since one key decrypts the entire backup set |
+| 4 | ≥2 backups, one protected | ✅ **met** (with the caveats in runbook §14: same-day, chunk-shared, no off-site copy) |
+| 5 | `/admin` restricted or accepted | 🔁 re-scoped by §12 — no exposure exists; the open item is **admin-account recovery** (SMTP empty) |
+| 6 | Daily board is the estate's | ❌ open — AppImage still on `yougile.com` |
+
+Remaining work is therefore **one owner decision (5), one owner action (6), and one physical ceremony
+chain (3)**. Nothing left on this list is agent-side engineering.
