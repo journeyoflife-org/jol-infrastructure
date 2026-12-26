@@ -211,3 +211,27 @@ scratch VMID **317**, booted **with no virtual NIC**, verified, destroyed.
 - This proves restore via **PVE's stored key**, not via a custody copy; the custody-copy variant is
   scheduled after C4 Gate 0.
 - Whole-archive only: these backups have no `catalog.pcat1.didx`, so file-level restore cannot be tested.
+
+### 12.1 Follow-through 22:14Z — the proven backup was marked protected, and the channel is scripted
+
+`proxmox-backup-client snapshot protected update vm/316/2026-12-26T20:06:25Z true` (run on hv02, key
+referenced by the existing storage config, token secret read from `priv/storage/jol-pbs01.pw` into the
+environment rather than `argv`) returned rc=0, and protection was read back **twice** from independent
+surfaces: client `snapshot protected show` → `true`, PVE
+`/nodes/…/storage/jol-pbs01/content` → `protected = 1`.
+
+**Correction to §11 line 4's classification.** Marking a PBS snapshot protected does **not** require the
+GUI — `proxmox-backup-client snapshot protected show|update` works with the tenant push token
+(`DatastorePowerUser`). This is the second PBS capability this estate had recorded as GUI/API-only and
+found to be scripted after all (the first was `namespace create`, §R of
+`CHG-hv02-pbs-backup-encryption-keys.md`). Both cases came from testing the *client* binary rather than
+only `proxmox-backup-manager`, and both earlier conclusions had been carried forward as fact.
+
+⚠ The same command set includes `snapshot forget` and `group forget` — **destructive** verbs that may now
+also be reachable with a push token. They were **not** tested, and any deletion of backup data stays a
+separately approved action under `docs/compliance/erasure-log.md`, per the existing
+`CHG-pbs01-protect-snapshots` change class.
+
+Line 4 remains open only on the count: one backup exists, now protected; the 04:50 nightly should produce
+the second without intervention, which must be verified from the landing directory name rather than from
+the job's completion log.
