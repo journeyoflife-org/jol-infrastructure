@@ -152,3 +152,33 @@ including four self-detected probe defects during this audit:
 
 Until those three are done, "YouGile is configured" should be read as "YouGile is *installed, TLS-fronted
 and codified*", which is what the 52 % measures.
+
+
+---
+
+## 9. Dated correction 2026-12-26 (21:08Z) — finding §7.1 is wrong; the estate instance **is** in use
+
+§7 item 1 stated the desktop client's cloud socket meant the estate deployment was "functionally unused".
+Attributing the traffic on the guest disproves that:
+
+| Evidence | Measurement |
+|---|---|
+| User agents today in `/var/log/nginx/access.log` | `Mozilla/5.0 … rv:162.0) Gecko/20100101 **Firefox/162.0**` ×~1 295, plus `curl` ×34 (probe traffic) and a `HeadlessChrome/159.0.0.0` entry attributable to my own verification probe |
+| Requests to the app's own API paths | **418** hits under `/data/…` |
+| Live sessions | two established TLS sessions on `10.40.40.72:443` from `192.168.88.249`, owned by nginx workers |
+| Cadence and recency | `GET /data/time-v2` + `POST /data/endpoint` at 23:02:18, 23:05:18 and 23:06:48 local, i.e. **within two minutes of this read** (21:08Z) |
+
+**Corrected conclusion:** the estate instance is **actively used through a browser session**. The accurate
+finding is narrower but still real: the **AppImage desktop client** was never cut over — its own config
+stores `https://yougile.com` (with `user-data.yougile.com`, `analytics.yougile.com`) and its single
+established socket is `168.113.248.67:8443` (pid 31430). The risk is therefore **two clients pointing at
+two different tenants**, so work can silently land in the cloud rather than here — not an unused system.
+
+Consequences for the audit's numbers: §7.1's premise was the loudest argument in domain 6, and it was
+wrong. Domain 6's "2/6" is unchanged (the client is still mis-pointed, the demo content and `Profile`
+company are still undecided, and Portfolio timing is still unmeasured), but §8's ranking of "point the
+client" as finding #1 should be read as **eliminate the duplicate-tenant risk**, not "adopt the estate".
+
+Method note: this was caught by attributing the inbound side rather than only reading the client's socket
+table. An earlier pass of the same check asked the wrong host — the desktop client's sockets live on the
+workstation, not inside VM 316 — which is why both ends were read this time.
