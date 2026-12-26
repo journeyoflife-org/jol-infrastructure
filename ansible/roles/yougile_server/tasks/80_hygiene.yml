@@ -1,7 +1,17 @@
 # =============================================================================
 # 80_hygiene.yml — the app writes licence-bound key material world-readable
 # (measured 0644 on license.key, machine.key, webplatform.key). Tighten to 0640
-# root:<service group> so the service can read it and other users cannot.
+# while KEEPING the service account as owner.
+#
+# 🔴 Owner must NOT become root. Measured on the live host before this task was
+# ever applied: license.key and machine.key carry mtime 2026-12-26T15:03:07Z —
+# the licence-activation moment — and are owned yougile:yougile, i.e. the RUNNING
+# SERVER wrote them. webplatform.key (14:25Z) and .tmp-manage-key (14:29:33Z, two
+# seconds after the app restart) are written the same way. Root ownership with
+# mode 0640 would leave the service only group-read, so a licence renewal or any
+# startup rewrite of those files fails with EACCES — a self-inflicted outage
+# dressed up as hardening. Removing world-readability is the actual goal and it
+# does not require changing the owner.
 # =============================================================================
 ---
 - name: Stat credential files
@@ -17,7 +27,7 @@
 - name: Tighten credential file modes where present
   ansible.builtin.file:
     path: "{{ item.stat.path }}"
-    owner: root
+    owner: "{{ yougile_server_user }}"
     group: "{{ yougile_server_group }}"
     mode: '0640'
   loop: "{{ yougile_server_key_stats.results }}"
