@@ -10,6 +10,9 @@
     state: restarted
     daemon_reload: true
 
+# Definition order is load-bearing: handlers flush in the order listed here, so this
+# test runs before the reload. A failing `nginx -t` aborts the play and nginx
+# continues serving the previous configuration; the new site file stays inert.
 - name: Test nginx config
   ansible.builtin.command: nginx -t
   changed_when: false

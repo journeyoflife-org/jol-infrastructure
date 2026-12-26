@@ -155,3 +155,63 @@ converges*, and it did **not** prove the change is *safe to run*. `--check` repo
 owner change as an ordinary diff; only asking "who writes this file, and what happens
 after I take it away?" surfaced it. Ownership and permission tasks need a functional
 justification per file, not a mode-only rule.
+
+---
+
+## 13. Dated erratum 3 — D7: the apply failed where every `--check` had passed
+
+The first real apply of this role to `yougile-lab-01` (2026-12-26 19:24:48Z–19:24:58Z,
+`ok=19 changed=2 failed=1`) aborted at **`Install the yougile nginx site`**:
+
+```
+fatal: ... "msg": "validate must contain %s: nginx -t -c /etc/nginx/nginx.conf"
+```
+
+**D7:** `50_nginx.yml` used `validate: nginx -t -c /etc/nginx/nginx.conf`. Ansible rejects
+any `validate` string without `%s`. Two faults in one line, both worth recording:
+
+1. syntactically invalid for Ansible (no `%s`);
+2. even with `%s` it would have been **semantically wrong**, because `%s` is the path of the
+   file being written — an nginx **site fragment** (`server { … }`), which `nginx -t` cannot
+   load as a complete configuration. And validating the *live* `nginx.conf` instead would
+   have tested the **old** config: always green, proving nothing.
+
+**Why §11 missed it:** `--check` does not execute `validate`. Every check-mode verdict this
+role has produced therefore said nothing whatsoever about this task. §11's `failed=0` was
+evidence about parsing and convergence prediction, **not** about runnability — and this is
+the concrete proof. The corrected claim is: *this role was first genuinely runnable only
+after D7 was fixed.*
+
+**Fix:** drop `validate` from the template task and notify the handler chain
+`Test nginx config` → `Reload nginx`. Handlers flush in definition order, so `nginx -t` runs
+against the **assembled** configuration first; on failure the play aborts and nginx keeps
+serving the previous config, leaving the new file inert rather than live.
+
+**Host effect of the failed run, measured:** none beyond an `apt` cache refresh and a
+`get_url` "changed" verdict on a 305 MB archive already present. No nginx file was written
+(sha256 prefix `0a2b6ca63af0fd39` unchanged after the run), no handler executed, the app
+never restarted, `https://yougile.jol.lan/team/` returned 200 throughout and still does.
+`conf.json` remained 0666 and the keys 0644 — the hygiene task sits after the failure point
+and never ran.
+
+### D8 — the same defect class, hiding in a task the apply never reached
+
+While fixing D7, `30_systemd.yml` was found to carry `validate: /usr/bin/systemd-analyze verify %s`.
+Ansible passes `validate` a **temp path without the `.service` suffix**, so the check cannot
+succeed. Measured on the live host:
+
+```
+systemd-analyze verify /etc/systemd/system/yougile.service   -> rc=0
+systemd-analyze verify /tmp/k7x2f9q1.tmp                     -> rc=1
+      "Failed to prepare filename /tmp/k7x2f9q1.tmp: Invalid argument"
+```
+
+It has never fired because the deployed unit already matches the template, so the task
+reports `ok` and **skips validation entirely**. That means a *converged* host — and every
+`--check` run — is blind to it, while a **fresh rebuild** (the role's whole purpose, and the
+scenario ADR-0013 exists for) would abort on the first unit write. Removed; the following
+`Enable and start yougile` task still fails loudly on an invalid unit, which is the
+enforcement that actually works.
+
+D7 and D8 are one lesson stated twice: **a `validate` string is not a check unless it can
+run**, and neither check mode nor an already-converged host will tell you.

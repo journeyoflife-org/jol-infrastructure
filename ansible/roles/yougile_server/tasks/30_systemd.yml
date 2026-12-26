@@ -9,7 +9,16 @@
     owner: root
     group: root
     mode: '0644'
-    validate: /usr/bin/systemd-analyze verify %s
+    # 🔴 No validate: here either — same class as D7, and this one would have broken
+    # every REBUILD while passing on the converged host. Measured on VM 316:
+    #   systemd-analyze verify /etc/systemd/system/yougile.service      -> rc=0
+    #   systemd-analyze verify /tmp/k7x2f9q1.tmp                        -> rc=1
+    #     "Failed to prepare filename /tmp/k7x2f9q1.tmp: Invalid argument"
+    # Ansible hands validate a TEMP PATH with no .service suffix, so the check can
+    # never pass. It stayed hidden because the live unit already matches, making the
+    # task `ok` and skipping validation entirely — i.e. both --check and a run
+    # against a converged host are blind to it. Invalidity is still caught: the next
+    # task enables and starts the unit, and systemd refuses a broken one loudly.
   notify:
     - Restart yougile
 
