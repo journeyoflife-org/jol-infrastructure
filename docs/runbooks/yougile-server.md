@@ -155,3 +155,23 @@ stray `Profile` company, `#323` rename, and onboarding to `roles/common`/`base_f
 Stop if: `--check --diff` proposes rewriting `database/` or the licence keys; the CA exists but a task
 would regenerate it; firewall rules would be applied after `ufw` is enabled; or any step would print key
 material.
+
+## 11. Definition of done (adopted by the owner on 2026-12-26)
+
+These six lines **replace** the six-domain weighted rubric in `docs/audit/yougile-config-audit-20261226.md`
+§1 as the measure of this deployment. That rubric is retired as a planning instrument — not deleted, it is
+valid history — because a percentage without an agreed acceptance target cannot show progress, and it was
+invented by the same agent reporting it.
+
+| # | Done when | Test (read-only unless noted) | Owner of the action |
+|---|---|---|---|
+| 1 | `main` describes the host | `ansible-playbook … --check --diff` reports **zero diff blocks**. The `Update apt cache` verdict is excluded: it reads `changed` whenever `cache_valid_time` (3600 s) has aged, under check mode, with no diff | agent |
+| 2 | A restore has actually been performed and verified | Whole-archive restore of VMID 316 to a **new** VMID, boot it, confirm the app serves and the board data is present. File-level restore is impossible on these backups (no `catalog.pcat1.didx`) | **owner** (agent prepares and verifies) |
+| 3 | Both crown jewels are in custody with a passing rehearsal | `CA key` and `jol-pbs01 backup key` wrapped to age, sha anchors match, and each has a **serving proof** — the CA signs a throwaway CSR; the backup key completes a restore | **owner** (physical shares) |
+| 4 | VMID 316 has ≥2 backups and one is `protected` | `pvesh get /nodes/…/storage/jol-pbs01/content` shows ≥2 rows for `/vm/316/`, one with `protected: true` | **owner** (protect is GUI/API) |
+| 5 | `/admin` is restricted **or** the exposure is recorded as accepted | Either `standaloneAdminConsole` off / nginx allowlist in place, or a dated decision naming the risk and its compensating controls | **owner decision** |
+| 6 | The board worked in daily is this estate's | AppImage server URL = `https://yougile.jol.lan`, or the AppImage is removed/disabled so no work can land in the cloud tenant | **owner** (in-app GUI step) |
+
+Rule attached to this list: **no further YouGile records, audits or percentages are opened unless one of
+these six lines fails or needs correcting.** Verification precedes claims; `--check` is not runnability;
+never invoke the nightly job to test anything, because its `prune-backups` clause executes immediately.

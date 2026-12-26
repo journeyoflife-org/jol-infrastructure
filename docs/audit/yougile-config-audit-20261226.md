@@ -182,3 +182,45 @@ client" as finding #1 should be read as **eliminate the duplicate-tenant risk**,
 Method note: this was caught by attributing the inbound side rather than only reading the client's socket
 table. An earlier pass of the same check asked the wrong host — the desktop client's sockets live on the
 workstation, not inside VM 316 — which is why both ends were read this time.
+
+
+---
+
+## 10. Re-audit against the adopted definition of done — 2026-12-26 21:25Z
+
+The owner adopted the six acceptance lines in `docs/runbooks/yougile-server.md` §11 and asked for a
+re-audit **only** against them. Every line was re-measured at 21:20–21:25Z, not inherited from §1–§9.
+
+**Status: 1 of 6 met.**
+
+| # | Line | Verdict | Evidence (fresh) | Whose hands |
+|---|---|---|---|---|
+| 1 | No drift from `main` | ✅ **met** | `--check --diff` → `ok=31 failed=0`, **0 diff blocks**; the single `changed` is `Update apt cache` (apt lists aged 19:24:55Z vs `cache_valid_time: 3600`) — a documented check-mode artefact | agent |
+| 2 | A restore performed and verified | ❌ **not met** | No whole-archive restore has ever run. Strongest evidence to date: a 797-byte artefact restored correctly **with** the key, and a keyless attempt failed with `missing key`. Drive images need `map`/`nbd`; never exercised | **owner** |
+| 3 | Both keys in custody, rehearsal passing | ❌ **not met** | `ca.key` still **one copy** on 316 (`/etc/ssl/yougile-ca`, 0600); no custody blob observable — DR media **not mounted**, `~/.config/sops/age/keys.txt` **absent**, no `~/custody` entries for either key | **owner** (physical shares) |
+| 4 | ≥2 backups, one protected | ❌ **not met** | `count: 1` (`2026-12-26T20:06:25Z`), `protected = None`, `encrypted = 73:2e:82:38…`. The 04:50 job will create a second tomorrow **without any action** | **owner** (protect = GUI/API) |
+| 5 | `/admin` restricted or accepted | ❌ **not met** | `standaloneAdminConsole: true`, `/admin` → **200**, `No SMTP` ×3 in the log; no dated acceptance record exists either | **owner decision** |
+| 6 | Daily board is the estate's | ❌ **partly false** | `firefox` holds an **established** TLS session to `10.40.40.72:443` (guest confirms the same peer) — so the estate **is** used; but `yougile` pid 31430 remains on `168.113.248.67:8443`, so the desktop client still writes to the cloud tenant | **owner** (in-app URL) |
+
+### Corrections to my own instrument, recorded rather than hidden
+
+- **§1's weighted rubric is retired as a planning tool.** It measured control coverage, its weights were my
+  judgement, and it was invented by the party reporting the score. Read against it, four days looked like
+  52 % of a task; read against the adopted six lines, the picture is different in kind, not just in number.
+- **Line 1's wording was too strict.** "zero `changed`" is unachievable while an apt-refresh task exists,
+  because `cache_valid_time` expires between runs and check mode cannot evaluate it. The correct test is
+  *zero diff blocks*, which the host meets.
+- **Lines 2, 3, 4 and 6 are blocked on a human being present, not on engineering.** Two of them (3, 4)
+  additionally depend on **C4 Gate 0**, which has been open all day and which nothing I can do will close.
+
+### What the four days actually produced, in one view
+
+Before: no server existed — only a desktop client pointed at `yougile.com`.
+Now: a running, TLS-fronted, DNS-resolved, licensed instance with an idempotent board hierarchy, an
+applied Ansible role with verified zero drift, a nightly backup **proven encrypted**, a runbook, an audit,
+and 12 merged change records — plus eight defects in my own code that measurement caught and that were
+each corrected in the open.
+
+**The remaining distance is not days of work. It is roughly one hour of owner presence plus two
+decisions**, and until those happen the honest framing is: *the system is built and documented; it is not
+yet demonstrably recoverable.*
