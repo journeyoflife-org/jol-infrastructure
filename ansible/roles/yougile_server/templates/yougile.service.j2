@@ -1,0 +1,24 @@
+[Unit]
+Description=YouGile boxed server ({{ yougile_server_version }})
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ yougile_server_user }}
+Group={{ yougile_server_group }}
+WorkingDirectory={{ yougile_server_app_dir }}
+ExecStart={{ yougile_server_app_dir }}/server
+Environment=HOME={{ yougile_server_data_home }}
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=read-only
+PrivateTmp=yes
+StandardOutput=append:{{ yougile_server_log_dir }}/server.log
+StandardError=append:{{ yougile_server_log_dir }}/server.log
+
+[Install]
+WantedBy=multi-user.target

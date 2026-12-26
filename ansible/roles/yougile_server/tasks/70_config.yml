@@ -1,0 +1,33 @@
+# =============================================================================
+# 70_config.yml — conf.json is JSONC (block comments + CRLF), so it cannot be
+# templated as JSON or parsed with from_json; a single guarded line edit with a
+# timestamped backup is the safe operation. The replaced line loses its CR,
+# which the app tolerates.
+# =============================================================================
+---
+- name: Assert the application configuration exists
+  ansible.builtin.stat:
+    path: "{{ yougile_server_app_dir }}/conf.json"
+  register: yougile_server_conf
+  changed_when: false
+
+- name: Fail when conf.json is missing
+  ansible.builtin.assert:
+    that: yougile_server_conf.stat.exists
+    fail_msg: "{{ yougile_server_app_dir }}/conf.json missing — the archive did not unpack"
+
+- name: Set mainPageUrl to the deployed hostname
+  ansible.builtin.lineinfile:
+    path: "{{ yougile_server_app_dir }}/conf.json"
+    regexp: '^\s*"mainPageUrl":'
+    line: '  "mainPageUrl": "{{ yougile_server_main_page_url }}",'
+    backrefs: false
+    firstmatch: true
+  notify: Restart yougile
+
+- name: Keep the configuration owned by the service account
+  ansible.builtin.file:
+    path: "{{ yougile_server_app_dir }}/conf.json"
+    owner: "{{ yougile_server_user }}"
+    group: "{{ yougile_server_group }}"
+    mode: '0644'

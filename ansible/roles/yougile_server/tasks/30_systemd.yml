@@ -1,0 +1,21 @@
+# =============================================================================
+# 30_systemd.yml — supervised service
+# =============================================================================
+---
+- name: Install the yougile unit
+  ansible.builtin.template:
+    src: yougile.service.j2
+    dest: /etc/systemd/system/yougile.service
+    owner: root
+    group: root
+    mode: '0644'
+    validate: /usr/bin/systemd-analyze verify %s
+  notify:
+    - Restart yougile
+
+- name: Enable and start yougile
+  ansible.builtin.systemd_service:
+    name: yougile
+    enabled: true
+    state: started
+    daemon_reload: true

@@ -1,0 +1,39 @@
+# =============================================================================
+# role: yougile_server_server — task index (executed in order)
+# =============================================================================
+---
+- name: Install required packages
+  ansible.builtin.import_tasks: 00_packages.yml
+  tags: [yougile, packages]
+
+- name: Service account and directories
+  ansible.builtin.import_tasks: 10_user_dirs.yml
+  tags: [yougile, user]
+
+- name: Fetch and unpack the pinned boxed archive
+  ansible.builtin.import_tasks: 20_install.yml
+  tags: [yougile, install]
+
+- name: Systemd unit
+  ansible.builtin.import_tasks: 30_systemd.yml
+  tags: [yougile, systemd]
+
+- name: Internal CA and leaf certificate
+  ansible.builtin.import_tasks: 40_pki.yml
+  tags: [yougile, pki]
+
+- name: Nginx reverse proxy
+  ansible.builtin.import_tasks: 50_nginx.yml
+  tags: [yougile, nginx]
+
+- name: Restrict the application port
+  ansible.builtin.import_tasks: 60_firewall.yml
+  tags: [yougile, firewall]
+
+- name: Application configuration
+  ansible.builtin.import_tasks: 70_config.yml
+  tags: [yougile, config]
+
+- name: Credential-file hygiene
+  ansible.builtin.import_tasks: 80_hygiene.yml
+  tags: [yougile, hygiene]

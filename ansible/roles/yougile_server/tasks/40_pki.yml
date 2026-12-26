@@ -1,0 +1,79 @@
+# =============================================================================
+# 40_pki.yml — internal CA and leaf.
+# The CA is created ONLY when absent: regenerating it invalidates every leaf and
+# every client trust anchor. Its private key lives on this host alone until the
+# owner escrows it (open item in CHG-hv02-yougile-install.md).
+# command + creates is used because this repo pins no community.crypto
+# requirement; the operations are file-idempotent.
+# =============================================================================
+---
+- name: Ensure the CA directory exists
+  ansible.builtin.file:
+    path: "{{ yougile_server_ca_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Ensure the TLS directory exists
+  ansible.builtin.file:
+    path: "{{ yougile_server_tls_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Generate the internal CA
+  ansible.builtin.command:
+    cmd: >-
+      openssl req -x509 -newkey rsa:3072 -sha256 -days {{ yougile_server_ca_days }} -nodes
+      -keyout {{ yougile_server_ca_dir }}/ca.key
+      -out {{ yougile_server_ca_dir }}/ca.crt
+      -subj "{{ yougile_server_ca_subject }}"
+    creates: "{{ yougile_server_ca_dir }}/ca.crt"
+  changed_when: true
+
+- name: Set CA key mode
+  ansible.builtin.file:
+    path: "{{ yougile_server_ca_dir }}/ca.key"
+    owner: root
+    group: root
+    mode: '0600'
+
+- name: Create the leaf CSR
+  ansible.builtin.command:
+    cmd: >-
+      openssl req -new -newkey rsa:2048 -sha256 -nodes
+      -keyout {{ yougile_server_tls_dir }}/tls.key
+      -out {{ yougile_server_tls_dir }}/tls.csr
+      -subj "/C=LT/O=Journey of Life/CN={{ yougile_server_fqdn }}"
+      -addext "subjectAltName=DNS:{{ yougile_server_fqdn }},IP:{{ yougile_server_ip }}"
+    creates: "{{ yougile_server_tls_dir }}/tls.csr"
+  changed_when: true
+
+- name: Sign the leaf with the internal CA
+  ansible.builtin.command:
+    cmd: >-
+      openssl x509 -req -in {{ yougile_server_tls_dir }}/tls.csr
+      -CA {{ yougile_server_ca_dir }}/ca.crt -CAkey {{ yougile_server_ca_dir }}/ca.key -CAcreateserial
+      -days {{ yougile_server_leaf_days }} -sha256 -copy_extensions copy
+      -out {{ yougile_server_tls_dir }}/tls.crt
+    creates: "{{ yougile_server_tls_dir }}/tls.crt"
+  changed_when: true
+
+- name: Set leaf key mode
+  ansible.builtin.file:
+    path: "{{ yougile_server_tls_dir }}/tls.key"
+    owner: root
+    group: root
+    mode: '0640'
+
+- name: Assemble the fullchain served to clients
+  ansible.builtin.copy:
+    dest: "{{ yougile_server_tls_dir }}/fullchain.crt"
+    content: >-
+      {{ lookup('file', yougile_server_tls_dir + '/tls.crt') }}
+      {{ lookup('file', yougile_server_ca_dir + '/ca.crt') }}
+    owner: root
+    group: root
+    mode: '0644'

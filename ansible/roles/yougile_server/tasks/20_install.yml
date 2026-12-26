@@ -1,0 +1,23 @@
+# =============================================================================
+# 20_install.yml — pinned boxed archive
+# The server is a single bundled ELF and writes webplatform.key, .tmp-manage-key
+# and its whole database/ INSIDE its own tree, so the tree must be owned by the
+# service account (measured: first start fails EACCES otherwise).
+# =============================================================================
+---
+- name: Download the pinned boxed archive
+  ansible.builtin.get_url:
+    url: "{{ yougile_server_archive_url }}"
+    dest: "{{ yougile_server_download_dir }}/yougile.tar.gz"
+    checksum: "{{ yougile_server_archive_sha256 }}"
+    mode: '0640'
+    force: false
+
+- name: Unpack the archive
+  ansible.builtin.unarchive:
+    src: "{{ yougile_server_download_dir }}/yougile.tar.gz"
+    dest: "{{ yougile_server_install_dir }}"
+    remote_src: true
+    creates: "{{ yougile_server_app_dir }}/server"
+  register: yougile_server_unpack
+  notify: Own the application tree
