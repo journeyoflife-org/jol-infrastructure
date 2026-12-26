@@ -117,3 +117,41 @@ firewall converges rather than rewrites, and nothing touches `database/`.
 per-host `environment:` field collides with Ansible's reserved keyword, but it is the
 repo-wide record schema (`prox01`, `pbs01` use it too), so it was **not** renamed
 unilaterally here — that is a repository-level decision, not a YouGile one.
+
+---
+
+## 12. Dated erratum 2 — the hygiene task would have broken the licence (pre-apply find)
+
+Authorised apply of this role to `yougile-lab-01` was being prepared when a pre-flight
+question stopped it: *does the service account still need write access to the key files
+that `80_hygiene.yml` re-owns?* Measured on the live host, read-only:
+
+| File | Owner | Mode | mtime | Meaning |
+|---|---|---|---|---|
+| `license.key` | `yougile:yougile` | 0644 | 2026-12-26 17:03:07 +0200 (**15:03:07Z**) | written **by the running server** at licence activation |
+| `machine.key` | `yougile:yougile` | 0644 | 17:03:07 +0200 | same write |
+| `webplatform.key` | `yougile:yougile` | 0644 | 16:25:04 +0200 | written at first start |
+| `.tmp-manage-key` | `yougile:yougile` | 0644 | 16:29:33 +0200 | rewritten **2 s after** the 14:29:31Z `conf.json` edit, i.e. on restart |
+| `conf.json` | `yougile:yougile` | **0666** | 16:29:31 +0200 | mtime equals my edit time; the 0666 comes from the **vendor tarball** (`tar tzvf` shows `-rw-rw-rw-`) |
+
+`lsof` shows the server holds no key file open persistently, so it opens and writes them
+on demand; the log contains **zero** `EACCES`/`permission denied` lines, meaning nothing
+has yet needed a file this task was about to take away.
+
+**Defect D6:** `80_hygiene.yml` set `owner: root` with mode `0640`. That leaves the
+`yougile` service only **group read**, so a licence renewal, reactivation, or any startup
+rewrite of `webplatform.key` / `.tmp-manage-key` fails — **a self-inflicted outage dressed
+as hardening**, introduced by a task whose entire purpose was to reduce risk. §5 of this
+record lists the licence as "not reproducible by Ansible" for exactly this reason, and the
+task still contradicted it.
+
+**Fix:** the task now sets mode `0640` and keeps `owner: {{ yougile_server_user }}`. The
+security goal — these files were **world-readable** — is met without moving them out of
+the service account's reach. `conf.json` was already correct on this point (0644 owned by
+the service account) because `70_config.yml` names the user rather than root.
+
+**Process lesson recorded:** the check-mode run in §11 proved the role *parses and
+converges*, and it did **not** prove the change is *safe to run*. `--check` reports an
+owner change as an ordinary diff; only asking "who writes this file, and what happens
+after I take it away?" surfaced it. Ownership and permission tasks need a functional
+justification per file, not a mode-only rule.

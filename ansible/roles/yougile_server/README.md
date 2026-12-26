@@ -39,7 +39,7 @@ host so an unconfigured run reproduces it.
 1. **The licence is not reproducible by Ansible.** `license.key` + `machine.key`
    are host-bound and were obtained interactively (plan `platform`, 2 seats,
    valid to 2031-12-25). A rebuilt guest requires the owner to re-activate.
-   `80_hygiene.yml` only fixes modes on files that already exist.
+   `80_hygiene.yml` only fixes modes on files that already exist, and deliberately keeps the **service account as owner** (mode 0640): the live host proves the server writes `license.key`, `machine.key`, `webplatform.key` and `.tmp-manage-key` itself, so root ownership would break a future renewal.
 2. **The first admin account is not created here** — it is a web-UI signup and
    the agent must not set passwords.
 3. **The internal CA private key lives only on this guest** (`/etc/ssl/yougile-ca/ca.key`,
