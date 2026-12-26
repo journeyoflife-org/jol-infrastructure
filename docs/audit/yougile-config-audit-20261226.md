@@ -248,3 +248,28 @@ a decision (5), one is an in-app setting (6). No agent-side work closes any of t
 Method note carried forward: line 2 passed only after I corrected **my own** probe — a 404 from
 `/login` (not a route even on the live host) and a `000` from curling before the port bound. Both were
 recorded as defects in the procedure rather than written off as a failed restore.
+
+
+---
+
+## 12. Dated correction 2026-12-27 — line 5's finding was a false positive; withdrawn
+
+While implementing the requested `/admin` restriction, measurement showed the finding behind §7 item 1 was
+wrong. `GET /admin`, `GET /team/` and `GET /` return **byte-identical** bodies (sha256 `b8b72174f1befa98…`,
+1700 bytes), so `/admin` is the SPA shell, not an admin surface; an unknown path returns a *different*
+83-byte response, proving the app distinguishes routes. Unauthenticated backend probes all refuse:
+`POST /data/endpoint` → `{"result":"error","error":"userId not defined"}`, and `/api-v2/projects|users|
+companies|webhooks` → **401**.
+
+**Withdrawn:** "an unauthenticated admin console is reachable." **Not implemented:** an nginx `/admin` rule,
+because it would deny bytes that are equally reachable at `/`, while breaking legitimate admin deep-links —
+protection with a cost and no gain. Evidence and the correct test (compare the body to the app root, then
+probe the backing endpoints) are in `docs/runbooks/yougile-server.md` §13.
+
+**What is genuinely open on this line, restated:** admin-account **recovery**, not exposure. SMTP is empty
+and the licence has one account of two seats, so a lost password currently means restore-from-backup or
+reinstall. Also `/api-json` is public (73 operations) — a defensible thing to leave open, and a real, cheap
+nginx rule if the owner prefers to close it.
+
+Score unchanged at **2 of 6 met** (lines 1 and 2). Line 5's wording needs the owner's decision on recovery
+before it can be marked done; no agent-side work closes it.
