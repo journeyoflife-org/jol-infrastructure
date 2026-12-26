@@ -1,0 +1,157 @@
+# Runbook: YouGile boxed server (VMID 316 · yougile.jol.lan)
+
+**Authoritative playbook:** `ansible/playbooks/deploy-yougile.yml` → role
+`ansible/roles/yougile_server`. This is the single runbook for that playbook.
+**Owner of record:** Journey of Life spoke (ADR-0013 §3). **Inventory host:** `yougile-lab-01`.
+**Records:** install `CHG-hv02-yougile-install.md` · hierarchy `CHG-hv02-yougile-hierarchy.md` ·
+codification `CHG-hv02-yougile-codify.md` (§11–§15 corrections) · audit
+`docs/audit/yougile-config-audit-20261226.md`.
+
+## 0. Preconditions (verify, do not assume)
+
+```bash
+# workstation — run from the ansible/ directory so roles_path and inventory resolve
+cd /opt/projects/journeyoflife/repos/jol-infrastructure/ansible
+ansible-galaxy collection list | grep -E "community.general|ansible.posix"
+```
+
+Both are required: `60_firewall.yml` uses `community.general.ufw`, and `roles/common` (if applied)
+needs `ansible.posix.sysctl`. If absent and `galaxy.ansible.com` is unreachable, install from the hub's
+vendored copy:
+`ansible-galaxy collection install <custos-arcae-control>/ansible/collections/ansible_collections/<ns>/<col> -p ~/.ansible/collections`.
+`community.general 9.5.0` and `ansible.posix 1.6.2` were installed that way on 2026-12-26.
+
+Connection: `ansible_user: ca-lab-admin` is in the inventory; the guest **refuses root login** (Ubuntu
+cloud image banner) and `ca-lab-admin` has passwordless sudo. ICMP is filtered — test with TCP, not ping.
+
+## 1. Converge the host
+
+```bash
+ansible-playbook -i ../inventory/prod/hosts.yml playbooks/deploy-yougile.yml --syntax-check
+ansible-playbook -i ../inventory/prod/hosts.yml playbooks/deploy-yougile.yml --check --diff   # read the drift
+ansible-playbook -i ../inventory/prod/hosts.yml playbooks/deploy-yougile.yml                  # apply
+```
+
+Expected steady state (measured after the 19:29Z apply): `ok=31 changed=0 failed=0`, zero diff blocks.
+
+**Three defects this role had after it "passed" `--check`, so never skip the dry-run *and* never trust
+it as runnability:** `validate` directives do not execute in check mode (D7 nginx site, D8 systemd unit);
+a `--check` verdict on an already-converged host skips validation entirely; and ownership changes look
+innocuous in a diff while breaking the service (§2).
+
+## 2. What the role deliberately does **not** touch
+
+| Object | Rule | Reason (measured) |
+|---|---|---|
+| `license.key`, `machine.key`, `webplatform.key`, `.tmp-manage-key` | mode only (`0640`), **owner stays `yougile:yougile`** | the running server writes these itself — `license.key` mtime equals licence-activation time. Root ownership = group-read for the service = broken renewal |
+| `/etc/ssl/yougile-ca/*` | created **only if absent** | regenerating the CA invalidates every leaf and every client trust anchor |
+| `database/` | never | the whole product state lives inside `/opt/yougile/yougile` |
+| `conf.json` | JSONC edited in place with a backup, never templated | it is JSONC + CRLF; `from_json` fails on it |
+
+## 3. Verification set (all read-only, run after any change)
+
+```bash
+# guest
+systemctl is-active yougile nginx ufw
+sudo stat -c '%a %U:%G %n' /opt/yougile/yougile/{conf.json,license.key,machine.key,webplatform.key}
+sudo grep -ciE "EACCES|permission denied" /var/log/yougile/server.log   # expect 0
+# workstation
+curl -s -o /dev/null -w '%{http_code}\n' https://yougile.jol.lan/team/  # expect 200, system trust, no -k
+timeout 5 bash -c 'cat < /dev/null > /dev/tcp/10.40.40.72/8001' && echo "OPEN — DEFECT" || echo "refused (correct)"
+```
+
+Known probe traps: a missing `--cacert` against the internal CA yields `000`, and reading the CA from a
+non-root shell under its `0700` directory also yields `000`. Both look identical to an outage — re-run
+with the anchor pinned before believing a failure.
+
+## 4. Accounts, licence, API keys
+
+- **Licence activation** is an owner web-UI action. `license.key`/`machine.key` are host-bound; a rebuilt
+  guest must re-activate. Verify by **mtime**, not by log line order.
+- **First admin account** is a web signup. Agents must not set passwords.
+- **There is no API-key screen.** Mint with `scripts/yougile/mint-api-key.sh` on the guest (prompts, stdin
+  bodies, shreds raw responses, stores `0600`, verifies with `GET /api-v2/users/me`).
+- **Revocation proof is a live `401`**, not the file — this app flushes memory to disk with lag.
+- ⚠ `database/db.api-key.data` is keyed **by the secret itself**: any structure dump must mask *keys*, not
+  only values. Truncating to N characters still leaks a high-entropy prefix.
+- API surface is authoritative from the instance: `GET http://127.0.0.1:8001/api-json` (OpenAPI 3.0,
+  73 operations). List envelopes are `{paging, content}`; `idempotencyKey` works on
+  projects/boards/columns but **not** string-stickers; **no `DELETE` exists** for
+  projects/boards/columns/stickers — undo means UI deletion or guest restore.
+
+## 5. Board content
+
+`scripts/yougile/bootstrap-hierarchy.py` is idempotent (proven: second run created 0 objects). Rate limit
+50 req/min/company; the script paces at 1.5 s and retries on 429. Company id comes from
+`GET /api-v2/companies`, not `users/me` (which has no company field).
+
+## 6. Backup and restore
+
+Nightly job `jol-lab-hv02-nightly`: `schedule 04:50`, `mode snapshot`, `storage jol-pbs01`,
+`prune-backups keep-daily=7,keep-weekly=4,keep-monthly=6`, `repeat-missed 1`. Server-side
+`pbs-store-prune` is `disable true` — **retention lives only in the job**.
+
+**Encryption status is verifiable without a key:**
+`proxmox-backup-client snapshot files <snapshot>` prints a per-artefact `crypt-mode`
+(`encrypt` / `sign-only` / `none`). Measured on 2026-12-26: this tenant's backup reports `encrypt` with
+key fingerprint `73:2e:82:38:…`, and a keyless restore fails with
+`missing key - manifest was created with key 73:2e:82:38…`. Do **not** use `encryption.enc` counts or
+artefact magic bytes — both are invalid on PBS 4.x.
+
+### Restore procedure
+
+```bash
+# whole-archive/whole-guest restore to a NEW vmid (never overwrite the running guest)
+qm restore remote:jol-pbs01:backup/vm/316/<snapshot> --vmid <free-vmid> --storage vmdata
+```
+
+Hard constraints learned the expensive way:
+
+1. **File-level restore is unavailable on these backups** — the manifest has no `catalog.pcat1.didx`.
+   Recovery is whole-archive only. Do not promise per-file restore in an incident.
+2. **Never invoke the nightly job to "test" something.** Running a job executes its `prune-backups`
+   clause immediately; on 2026-12-26 that deleted the pre-CA anchor snapshot
+   (`ns/jol-hv02/vm/316/2026-12-26T02:50:03Z`), which has no undo channel.
+3. **The backup encryption key is the single point of failure.** It lives in
+   `pve-prod-hv02:/etc/pve/priv/storage/jol-pbs01.enc` (256 B, `0600`; read verbatim by
+   `pbs_get_encryption_key`). Losing it makes every backup of 301–303 and 316 permanently unreadable.
+   Custody is **outstanding** — see `CHG-pbs01-backup-key-custody.md`.
+4. Rotation is **not** revocation: old snapshots keep needing old keys, and pmxcfs
+   `config.db`/`-wal` retain every historical value.
+
+## 7. TLS and the internal CA
+
+Leaf is re-issued by re-running the role only if files are absent; to re-issue deliberately, generate a
+CSR with `-keyout` (existing key) + `-addext subjectAltName=DNS:…,IP:…` and sign with
+`-copy_extensions copy` — without that flag the SAN is dropped. Trust distribution is **per machine**:
+export `ca.crt` to `/usr/local/share/ca-certificates/` then `update-ca-certificates`, and prove it with a
+`curl` that needs neither `-k` nor `--cacert`. CA private-key escrow is **outstanding**
+(`CHG-hv02-yougile-ca-escrow.md`, `docs/runbooks/internal-ca-key-escrow.md`).
+
+## 8. MCP and AI clients
+
+The gate is **per company** and stored as `useMcp` in
+`database/companies/db.company-<uuid>.latest.data`. Read **all** companies — a glob with `head -1` can
+return a different tenant. As measured: `Journey Of Life` = `admins`, the stray `Profile` company =
+`all`. Connections are created per user from Profile → *AI assistants (MCP)*, with a Read or Read/Write
+level and OAuth browser sign-in; preference writes commit over the websocket, so **no HTTP request
+appears in the access log when a save succeeds** — verify by reading the stored value, never by
+"nothing was logged".
+
+## 9. Client usage note (corrected 2026-12-26)
+
+The estate instance is **in active use from a browser** (`Firefox 162` polling `/data/endpoint` and
+`/data/time-v2` on a three-minute cadence; 418 `/data/*` requests recorded today). The **AppImage desktop
+client remains configured to `yougile.com`** — its stored config references
+`https://yougile.com`/`user-data.yougile.com` and its only established socket is `168.113.248.67:8443`.
+Treat the desktop app as **not yet cut over**: work entered there lands in the cloud tenant, not here.
+
+## 10. Open items and stop conditions
+
+Open (see the audit for evidence): client cutover, CA-key escrow, backup-key custody, C4 **Gate 0**,
+`/admin` returning 200 with SMTP empty, a single unprotected never-restored backup, demo content and the
+stray `Profile` company, `#323` rename, and onboarding to `roles/common`/`base_firewall`/`monitoring`.
+
+Stop if: `--check --diff` proposes rewriting `database/` or the licence keys; the CA exists but a task
+would regenerate it; firewall rules would be applied after `ufw` is enabled; or any step would print key
+material.
