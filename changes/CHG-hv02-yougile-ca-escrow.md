@@ -98,9 +98,21 @@ path (nginx loads the leaf at start, not the CA key).
   `datastore show pbs-store` exposes no encryption field, `/etc/proxmox-backup/datastore.cfg` has
   **0** lines matching `encrypt`, and **0 of 119** snapshot directories contain `encryption.enc`. The
   single existing snapshot (`2026-12-26T02:50:03Z`) **predates the CA by ~11½ hours**, so it holds
-  nothing useful; **tonight's run is the first plaintext replica of this key on a second machine**,
-  retained up to 6 months. That replica also contains every YouGile credential, so the backup
+  nothing useful; **tonight's run would have been the first replica of this key on a second
+  machine — but it is NOT plaintext (corrected below).** That replica also contains every YouGile credential, so the backup
   encryption question is its own change class (see §9), not a footnote to this one.
+
+> **Second correction, 2026-12-26 (S0 run).** The "plaintext replica" claim above is
+> **falsified**: `vzdump 316 --storage jol-pbs01` logs `INFO: enabling encryption`, so the
+> `encryption-key` in the PVE stanza is live and the backup payloads on pbs01 are ciphertext.
+> `pbs-store` has no *server-side* key, so confidentiality depends entirely on that client key.
+> Two consequences for this record: (1) the backup does **not** widen exposure to anyone who reads
+> pbs01's disks; (2) it **does** make `/etc/pve/storage.cfg` (mode `0640 root:www-data`, one
+> standalone node) a crown jewel that guards the backups of 301, 302, 303 **and** 316 and is
+> **absent from the C4 register** — a larger custody gap than the CA key itself. See
+> `changes/CHG-pbs01-encrypted-datastore-jol-hv02.md` §11. Also note this run **pruned the
+> pre-CA anchor snapshot** `ns/jol-hv02/vm/316/2026-12-26T02:50:03Z` through the job's own retention
+> policy, so the rollback anchor that §8 relied on no longer exists.
 
 > **Correction 2026-12-26, same session.** An earlier draft of this bullet asserted
 > "`encryption_key` appears **0** times in hv02 `storage.cfg`" and cited a path that does not exist
