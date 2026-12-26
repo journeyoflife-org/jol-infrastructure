@@ -233,3 +233,67 @@ key at all. Full reasoning in `changes/CHG-hv02-pbs-backup-encryption-keys.md` �
 
 §1–§11 are otherwise preserved verbatim, including the record of the anchor snapshot lost to the job's own
 retention clause.
+
+---
+
+## 13. S1 executed 2026-12-26 (20:40–20:47Z) — encryption is **proven**, and §12's downgrade is resolved
+
+Run on pve-prod-hv02 against `vm/316/2026-12-26T20:06:25Z`, read-only, with `proxmox-backup-client`
+supplied the key by path (`--keyfile`) so no secret ever entered `argv`, output, or this transcript.
+Five independent results, mutually corroborating:
+
+| # | Test | Result |
+|---|---|---|
+| 1 | `catalog dump` **with** the key | manifest decrypted; failed only on `manifest does not contain file 'catalog.pcat1.didx'` — a missing catalog, **not** a key problem |
+| 2 | `catalog dump` / `restore` **without** any key | 🔴 `Error: missing key - manifest was created with key 73:2e:82:38:a3:63:51:87` (rc=255) |
+| 3 | same with the **wrong** key (`jolarca-pbs01.enc`) | `Error: wrong key - … manifest's key 73:2e:82:38… does not match provided key d7:df:87:af:43:1f:99:79` (rc=255) |
+| 4 | with the correct key, client reports | `Using encryption key from '/etc/pve/priv/storage/jol-pbs01.enc'` / `Fingerprint: 73:2e:82:38:a3:63:51:87` |
+| 5 | server-side `snapshot files` (read **without** a key) | `drive-scsi0.img.fidx = encrypt`, `qemu-server.conf.blob = encrypt`, `index.json.blob = sign-only` |
+
+The fingerprint `73:2e:82:38…` is **the same value** PVE reports in the `encrypted` column of
+`/nodes/{node}/storage/{storage}/content`, the same value the manifest declares, and the same value the
+client derives from `priv/*.enc`. Three sources agree, so §11's "already ciphertext" was **right** and
+§12's downgrade to "configured, not proven" is now **lifted** — but §11 reached it by invalid evidence,
+which is why §12 was correct to file it.
+
+### 13.1 The authoritative marker I had been looking for
+
+`proxmox-backup-client snapshot files <snapshot>` prints a **`crypt-mode` column per artefact**
+(`encrypt` / `sign-only` / `none`), served by the backup server and readable **without holding any key**.
+This replaces both invalid markers: the `encryption.enc` file test (§11.2) and the magic-byte comparison
+(§12.1) — the latter failed because PBS records the cipher mode *outside* the payload, so headers look
+identical either way. Same datastore, same server, same moment:
+
+| Backup | `drive-scsi0.img.fidx` | `index.json.blob` | `qemu-server.conf.blob` |
+|---|---|---|---|
+| `ns/jol-hv02/vm/316/2026-12-26T20:06:25Z` | **encrypt** | sign-only | **encrypt** |
+| `ns/custos-hv02/vm/307/2026-12-26T02:30:02Z` | **none** | none | **none** |
+
+So `CHG-hv02-pbs-backup-encryption-keys.md` §0's plaintext exposure is **confirmed at artefact level**,
+not inferred from an absent `.enc` file.
+
+### 13.2 The byte-match half: done, with a correction to what the reference should be
+
+`restore <snapshot> qemu-server.conf.blob <target-file>` with the key produced a readable 797-byte PVE
+config. It is **not** byte-identical to `/etc/pve/qemu-server/316.conf`, and that is correct behaviour,
+not a failure — the diff is structural:
+
+```
+< #qmdump#map:scsi0:drive-scsi0:vmdata:raw:      (present only in the backup's dump form)
+> [special:cloudinit]                             (present only in the live config)
+> added: nameserver
+```
+
+The stored artefact is the **qmdump form taken at backup time**; the live file is the managed config.
+A strict byte-equality reference must therefore be captured from **inside the guest filesystem**, which
+requires mapping the drive image (`proxmox-backup-client map` → NBD) or restoring the whole 50 GB
+archive. I did not load the `nbd` module on a production hypervisor for a verification step; the claim
+is limited accordingly: **decryption demonstrably yields correct, coherent, key-bound plaintext** — not
+"a file hash matched".
+
+### 13.3 New operational finding: these backups support no file-level restore
+
+The manifest lacks `catalog.pcat1.didx` (test 1), which is what the file-restore/catalog path needs. So
+**per-file recovery from VM 316's backups is unavailable today**; recovery is whole-archive. This affects
+`docs/runbooks/hv02-backup-restore-drill.md` expectations and should be verified on the other tenants
+before anyone relies on file-level restore in an incident.

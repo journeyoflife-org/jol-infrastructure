@@ -199,3 +199,33 @@ not proven.** What changed since:
 So §11's conclusion stands only as "encryption is configured on two of four paths", and the operative
 question moves to S1's restore pair. The custody plan itself is unaffected: whatever the answer, the
 `priv/*.enc` material is uncustodied and guards the only copies of those tenants' backups.
+
+---
+
+## R. S1 results (2026-12-26) — the plan's two open questions are answered
+
+1. **`custos-pbs01` is confirmed plaintext at artefact level**, not merely "no key configured": server
+   `snapshot files` reports `crypt-mode = none` for all three artefacts of
+   `vm/307/2026-12-26T02:30:02Z`, while the jol backup reports `encrypt`. S2 is therefore a live
+   exposure fix, not a hardening nicety. The five snapshots (307–311, 02:30Z) hold guest data with no
+   key at rest.
+2. **The jol path really is encrypted and key-bound**, proven by the missing-key and wrong-key failures
+   plus a triple-agreeing fingerprint — full evidence in
+   `changes/CHG-pbs01-backup-key-custody.md` §13. Consequence for §S5/§7: rotating or deleting the
+   `priv/*.enc` material without a custody copy makes those backups **permanently unreadable**, which is
+   now demonstrated rather than assumed.
+3. **Correction to §0's "inline key anomaly" framing.** `pbs_get_encryption_key()` in
+   `/usr/share/perl5/PVE/Storage/PBSPlugin.pm` reads `/etc/pve/priv/storage/<id>.enc` verbatim
+   (`file_get_contents`, no unwrapping), so the **`.enc` file is the effective key**; the 95-char
+   colon-hex value inline in `storage.cfg` is a different, shorter string whose shape matches a
+   **key fingerprint** (`73:2e:82:38:…` is exactly that form), not a key. It is inert metadata — but it
+   is still wrong to have a digest where a key field is expected, so §10's cleanup item stands.
+4. **Correction to §S3's premise about namespaces.** `proxmox-backup-client` *does* expose
+   `namespace create|delete|list|move` — the "no namespace verb anywhere" finding applies only to
+   `proxmox-backup-manager`. With the tenant push token the call returned `authentication failed`
+   (insufficient privilege, not missing capability), so scripted namespace creation is likely available
+   to a suitably privileged principal. That should be re-tested before anyone assumes the GUI is the
+   only route — it is the exact blocker that stalled the ViaVitae namespace.
+5. **Verification method to reuse:** `proxmox-backup-client snapshot files <snapshot>` without any key
+   is the cheapest authoritative encryption check available on this build. Prefer it over directory
+   markers or magic bytes, both of which failed here.
