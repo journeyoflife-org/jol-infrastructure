@@ -175,3 +175,39 @@ invented by the same agent reporting it.
 Rule attached to this list: **no further YouGile records, audits or percentages are opened unless one of
 these six lines fails or needs correcting.** Verification precedes claims; `--check` is not runnability;
 never invoke the nightly job to test anything, because its `prune-backups` clause executes immediately.
+
+## 12. Restore drill — executed and passing, 2026-12-26 22:07Z (closes DoD line 2)
+
+Ran on `pve-prod-hv02` as root against `jol-pbs01:backup/vm/316/2026-12-26T20:06:25Z`, restored to
+scratch VMID **317**, booted **with no virtual NIC**, verified, destroyed.
+
+| Step | Result |
+|---|---|
+| `qmrestore` of the encrypted snapshot | **rc=0**, 53 687 091 200 bytes in **16.2 s** (3155 MB/s); client used `Fingerprint: 73:2e:82:38:a3:63:51:87` from `priv/storage/jol-pbs01.enc` |
+| Guest-identity collision handled by PVE | `backup uid … is in use by guest 316, keeping uid …` — the clone got a fresh UID automatically |
+| Isolation | `qm set 317 --delete net0 --onboot 0` → **0** `net0` lines; `ipconfig0` remains in the config but is inert with no NIC |
+| Boot / agent | agent answered ≈60 s (no network involved); `:8001` bound **8 s** into the wait loop |
+| Services and app | `yougile=active nginx=active`; `http://127.0.0.1:8001/team/` → **200** with a **1700-byte** body; `/ws/info` → 200; `/api-v2/projects` → **401** (listener alive, auth enforced) |
+| Data fidelity | **54** files in `database/`, **1344 KB**; `ca.crt` and leaf present |
+| Errors | **0** `EACCES`/`permission denied` in the app log |
+| Teardown | `destroy rc=0`; no residual config; **0** `vm-317` volumes in `pvesm list` and `zfs list`; source backup still present; VMID 316 `running`; estate `/team/` → 200 |
+
+**Verdict: the encrypted nightly backup is restorable and the restored instance serves real content.**
+
+### Two probe defects that produced a false FAIL on the first attempt (21:58Z)
+
+1. **Wrong path.** I probed `/login`, which returns **404 on the live guest too** — `/login` is not a
+   server route (the SPA is served under `/team/`). Correct probes: **`/team/` → 200**, `/ws/info` → 200,
+   `/api-v2/projects` → 401, `/` → 302. A 404 here says nothing about restoration.
+2. **No port wait.** The first run curled immediately after the agent answered; the app had not yet bound
+   `:8001`, so `curl` reported **`000`** — indistinguishable from a dead service. Poll `ss -lnt | grep
+   :8001` before the HTTP check. `000` is a transport failure; `404` is a wrong path; **`401` is a healthy
+   API** — the three must not be conflated.
+
+### Standing constraints for repeating this drill
+
+- Never invoke the nightly job as a test: `prune-backups` executes immediately (§6).
+- Never assign the clone a NIC on VLAN 40 while VMID 316 runs — `ipconfig0` still says `10.40.40.72`.
+- This proves restore via **PVE's stored key**, not via a custody copy; the custody-copy variant is
+  scheduled after C4 Gate 0.
+- Whole-archive only: these backups have no `catalog.pcat1.didx`, so file-level restore cannot be tested.
