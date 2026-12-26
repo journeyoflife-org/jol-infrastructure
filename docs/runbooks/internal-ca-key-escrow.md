@@ -94,6 +94,20 @@ Quarterly (C4 D5), on a scratch VM or a container, never on the live CA host:
 5. confirm `ca.srl` advanced without collision;
 6. shred the tmpfs copies (`shred -u`) and record the rehearsal row: date, operator role,
    outcome, anchors compared — no material.
+7. **Prove the identity *serves*, not that it exists.** A decrypted file on disk is not a usable
+   identity: the age key must be accepted by `sops` from the standard location. Copy the **public**
+   recipient stanza only (never the private block) into
+   `docs/compliance/evidence/c4-rehearsal-recipient-age-jol.txt`, then on a clean machine run
+   `sops --decrypt` against a scratch file wrapped for that recipient and confirm it succeeds. The
+   evidence is the successful decrypt **plus** the recorded public key; possession of a decrypted blob
+   attests nothing about recoverability.
+
+> **Dated correction 2026-12-26 — this step 7 was missing when the plan was first drafted, and the
+> PR body claimed a "receipt mechanism" that the file did not contain.** Steps 1-6 prove the key
+> *bytes* survived; they never prove the identity is installable and accepted by `sops`. That is the
+> same distinction this estate keeps re-learning — *declared is not enforced*, *exists is not serves* —
+> applied to the escrow itself. Until step 7 has been executed once, no register row may be marked
+> "proven"; this is why C4 §3b still reads `rehearsal: —` for `age-jol`.
 
 ## 6. Stop conditions
 
