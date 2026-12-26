@@ -1,0 +1,224 @@
+# CHG-pbs01-encrypted-datastore-jol-hv02 — encrypted PBS datastore, VM 316 repointed
+
+**Status: DRAFT — nothing executed.** No datastore, namespace, storage, job or key was created
+or modified while authoring this. **Date:** 2026-12-26
+**Change class:** backup / key custody · **Risk:** MEDIUM (a key ceremony whose loss is
+irreversible) · **Depends on:** C4 Gate 0 (`changes/CHG-hv02-yougile-ca-escrow.md` §7)
+
+## 0. Measured pre-state (read-only, this session)
+
+**pbs01 — the datastore is genuinely unencrypted**
+
+| Probe | Result |
+|---|---|
+| `proxmox-backup-manager datastore list` | exactly one: `pbs-store` → `/backup-pool/pbs-store` |
+| `datastore show pbs-store` | only `name`, `path`, `gc-schedule sat 04:30` — **no encryption field** |
+| `/etc/proxmox-backup/datastore.cfg` | **0** lines matching `encrypt` |
+| `find … -name encryption.enc` | **0 files across 119 snapshot dirs** |
+| ZFS `backup-pool` | used **17.3 G**, avail **2.09 T** |
+| namespaces | `custos-hv02`, `jolarca-hv02`, `jolarca-hv03`, `jol-hv02` |
+| server-side prune | `pbs-store-prune` exists with `disable true` → **retention is job-side only** |
+
+**hv02 — the blast radius that dictates the design**
+
+| Job | Schedule | Storage | VMIDs |
+|---|---|---|---|
+| `jol-hv02-nightly` | 04:00 | **`jol-pbs01`** | 301,302,303 |
+| `jolarca-hv02-nightly` | 04:10 | `jolarca-pbs01` | 312,313,314 |
+| `custos-hv02-nightly` | 04:30 | `custos-pbs01` | 307–311 (dead-on-arrival, see CHG-hv02-vzdump-coverage) |
+| **`jol-lab-hv02-nightly`** | **04:50** | **`jol-pbs01`** | **316** |
+
+🔴 **`jol-pbs01` is shared by two jobs.** Repointing *that storage object* would silently move
+301–303 as well. "Repoint VM 316" therefore **requires a new storage object**, not an edit.
+
+**hv02 storage stanza for `jol-pbs01`** (raw, values redacted):
+`datastore pbs-store`, `server 10.10.10.30`, `content backup`, `namespace jol-hv02`,
+`nodes pve-prod-hv02`, `username backup-jolhv02@pbs!hv02-push`, `fingerprint <present>`,
+**`encryption-key <present, 95 chars>`**. `custos-pbs01` has no such field. hv02 is
+**standalone** (no `cluster.cfg`) → `/etc/pve` is not replicated anywhere.
+
+**Unresolved contradiction, to be settled at S0 — not assumed either way.** Two PVE stanzas
+carry a client-side `encryption-key`, yet the server shows no encryption of any kind and **no
+snapshot in 119 carries `encryption.enc`**. PVE declares that field optional, so the likely
+reading is *inert configuration added at storage-creation time that the unencrypted repository
+ignores* — which is precisely the "looks encrypted, is not" failure this plan exists to remove.
+Until S0 resolves it, no claim about "backups are encrypted" may be recorded anywhere.
+
+**Capability boundary (measured, and it constrains every step below)**
+
+- `datastore create` options contain **no** encryption/passphrase flag; `datastore update`
+  likewise; `proxmox-backup-manager` exposes **no** encryption-key verb and **no** `namespace`
+  verb.
+- The API does: `POST /config/encryption-keys` — *"Create new encryption key instance or use the
+  provided one"*, params `id` (minLength 3) and optional `key`; and the datastore object accepts
+  an `encryption-keys` property. (Read from the version-matched route map on the box,
+  `/usr/share/doc/proxmox-backup/html/api-viewer/apidoc.js`.)
+- PBS 4.2 therefore models keys as **named global objects referenced by a datastore**, not a
+  create-time secret.
+- Scripted auth is constrained on this build: `root@pam` API tokens authenticate **401** (measured
+  previously), and ticket `POST` returns 401 for non-browser clients. **Execution channel is the
+  GUI, or a token minted for a non-pam administrator.** Any step below marked *(GUI/API)* cannot be
+  done from the CLI.
+
+## 1. Executor and approver
+
+**Executor: the owner.** This creates a master key whose loss makes every backup in the new
+datastore permanently unreadable, and the custody regime's recovery path is currently unproven
+(Gate 0). The agent must not be in the key path. **Approver:** platform owner (ADR-012).
+
+## 2. Target environment and device list
+
+| Host | Object | Action |
+|---|---|---|
+| pbs01 | key instance `jol-hv02-key` *(GUI/API)* | create |
+| pbs01 | datastore `jol-enc` at `/backup-pool/jol-enc` | create, bound to the key, with `--gc-schedule` |
+| pbs01 | namespace `jol-hv02` inside `jol-enc` *(GUI/API)* | create |
+| pbs01 | ACL for `backup-jolhv02@pbs!hv02-push` | grant on `/datastore/jol-enc/jol-hv02` |
+| pbs01 | verify job `jol-enc-verify` | create (`verify-job create` verb confirmed to exist) |
+| hv02 | storage `jol-pbs01-enc` | add (`pvesm add pbs`) |
+| hv02 | job `jol-lab-hv02-nightly` | **only** its `storage` value changes |
+
+**Explicitly untouched:** `pbs-store` and all 119 existing snapshots, `jol-pbs01` (still used by
+301–303), `jolarca-*`, `custos-*`, namespaces of other tenants, and every other job.
+
+## 3. Maintenance window
+
+45 minutes, not 04:50 and not during the 03:00–05:00 backup/verify band. `mode snapshot` does not
+stop the guest, and VM 316 runs YouGile, so no downtime is expected; a file-level restore drill is
+a separate window.
+
+## 4. Pre-flight checks (with pass criteria)
+
+1. `[ "$(hostname)" = pbs01 ] || exit 1` then `proxmox-backup-manager datastore list` → expect
+   exactly `pbs-store`; if anything else appears, stop and re-read this plan (premise changed).
+2. `find /backup-pool/pbs-store -name encryption.enc | wc -l` → record the number (**0 today**);
+   it is the before-value for the S7 proof.
+3. hv02: `grep -c "storage jol-pbs01" /etc/pve/jobs.cfg` → **2**; confirms the shared-storage
+   constraint is still true before creating a parallel object.
+4. ZFS avail ≥ 200 G (`zfs list -o name,avail`). Cheap today; the pool is 2.09 T free.
+5. Gate 0 evidence exists: the owner has demonstrated reconstructing the custody identity from 2
+   shares and decrypting a fixture. **If not, do not proceed** (§7.1).
+6. Snapshot rollback point for 316 recorded (`ns/jol-hv02/vm/316/…`) before any job edit.
+
+## 5. Apply steps — in order, each with a read-back
+
+**S0 — resolve the contradiction.** On hv02, ask PBS what the configured key actually does: run a
+`vzdump 316 --storage jol-pbs01 --mode snapshot --stop`-free manual backup, then on pbs01 check the
+new snapshot dir for `encryption.enc`. Absent ⇒ the existing `encryption-key` field is inert and
+this plan's premise stands; present ⇒ the repo *is* encrypting and the whole plan must be
+rewritten before any creation. Record the observation either way.
+
+**S1 — create the key instance** *(GUI/API)* `POST /config/encryption-keys {"id":"jol-hv02-key"}`,
+let PBS generate it, and **export it once** into custody immediately (runbook
+`docs/runbooks/internal-ca-key-escrow.md` §2 streaming pattern applies verbatim: wrap, never land
+plaintext). Do not type the key into any shell prompt that is logged, and do not put it in this
+repo, a ticket, or an agent session.
+
+**S2 — create the datastore** `proxmox-backup-manager datastore create jol-enc /backup-pool/jol-enc
+--gc-schedule "sat 05:30" --comment "Encrypted, ns/jol-hv02 only (CHG-pbs01-encrypted-datastore-jol-hv02)"`
+then bind the key *(GUI/API — no CLI option exists)*. Read back with
+`datastore show jol-enc`: expect `name`, `path`, `gc-schedule`, **and an encryption reference** —
+its absence is a hard stop.
+
+**S3 — namespace** *(GUI/API)* create `jol-hv02` on `jol-enc`. **Never `mkdir`** it: a directory
+under `ns/` is not registration, and hand-creating one desynchronises the control plane (documented
+prior incident).
+
+**S4 — grant** `proxmox-backup-manager acl update /datastore/jol-enc/jol-hv02 DatastorePowerUser
+--auth-id backup-jolhv02@pbs!hv02-push`. Path form has **no** `ns/` segment. Reuse of the existing
+token is deliberate: minting a second token doubles the secret surface for no control gain.
+Note the trap already recorded on this estate: removing a principal does **not** cascade its ACL
+rows.
+
+**S5 — verify job** `proxmox-backup-manager verify-job create jol-enc-verify --store jol-enc
+--schedule "sun 06:00"`. Without it the new datastore is never cryptically checked — the existing
+`pbs-store-verify` is bound to `pbs-store` and does **not** cover a second datastore.
+
+**S6 — PVE storage** on hv02, mirroring the measured field set:
+`pvesm add pbs jol-pbs01-enc --server 10.10.10.30 --datastore jol-enc --namespace jol-hv02
+--username 'backup-jolhv02@pbs!hv02-push' --password <token> --content backup --nodes
+pve-prod-hv02 --fingerprint <fp> --encryption-key <key>` (confirm the CLI spellings from the live
+stanza at execution; `pvesm add pbs --help` prints nothing on this build). Then
+`pvesm status -storage jol-pbs01-enc` must succeed — that call performs an authenticated datastore
+open and is the real proof the key and token are right.
+
+**S7 — prove encryption engaged, before repointing.** `vzdump 316 --storage jol-pbs01-enc --mode
+snapshot --prune-backups keep-daily=7,keep-weekly=4,keep-monthly=6`. On pbs01 the new snapshot dir
+**must contain `encryption.enc`** and `find /backup-pool/jol-enc -name encryption.enc | wc -l` must
+be ≥ 1. Zero ⇒ stop (§7.3).
+
+**S8 — repoint the single job.** `pvesh set /cluster/backup/jol-lab-hv02-nightly --storage
+jol-pbs01-enc`; read back `pvesh get /cluster/backup/jol-lab-hv02-nightly --output-format yaml` and
+confirm `storage: jol-pbs01-enc`, `vmid: 316`, `schedule: 04:50`, `enabled: 1`,
+`prune-backups keep-daily=7,keep-monthly=6,keep-weekly=4`, `repeat-missed: 1` — **all other fields
+must be byte-equal to the pre-state.** Confirm the other three jobs are unmodified.
+
+**S9 — drill and register.** File-level restore of one small path from the S7 snapshot (proves the
+key opens real data, not just that a file exists), then add the master key to
+`docs/compliance/sops-age-key-custody-plan.md` §3b with a **serving proof**, and diarise the
+quarterly rehearsal per C4 D5.
+
+## 6. Verification and success criteria
+
+1. `datastore show jol-enc` lists an encryption binding.
+2. Test snapshot exists in `ns/jol-hv02/vm/316/` **with `encryption.enc` beside it**.
+3. `pvesm status -storage jol-pbs01-enc` returns without error.
+4. Job read-back matches S8 exactly; `grep -c "storage jol-pbs01$" /etc/pve/jobs.cfg` still **1**
+   (only `jol-hv02-nightly`).
+5. Restore drill succeeded end-to-end with the key, and **fails without it** — attempt the same
+   restore from a client that has no key and record the error class. Negative proof is what
+   demonstrates the control; a passing restore alone proves nothing about encryption.
+6. Next 04:50 run lands in `jol-enc` and the datastore's task log shows prune honoured per
+   job-side keeps.
+7. §3b register row exists with locations only.
+
+## 7. Stop conditions
+
+1. **Gate 0 unanswered.** An encrypted datastore whose master key cannot be provably reconstructed
+   converts a recoverable backup into an unrecoverable one. This is the same blocker as the CA
+   escrow and it is not negotiable.
+2. Any step that would place key material in Git, a PR, a ticket, a terminal that logs, or an
+   agent session — including a "temporary" copy on pbs01 or hv02.
+3. S7 shows no `encryption.enc` → encryption did not engage. Stop; do not repoint a job onto a
+   datastore whose property you cannot demonstrate.
+4. Never use `datastore remove` as an undo: it destroys the **entire datastore**, not a group
+   (measured semantics, and there is no CLI verb for snapshot deletion either — deletion is
+   GUI/API only).
+5. Do not edit `jol-pbs01`, and do not delete any `pbs-store` snapshot before S9 passes.
+6. Do not chain cleanup/`rm` into any probe (prior incident on this node: a chained `rm -f` deleted
+   `/etc/pve/storage.cfg` on a standalone node with no peer copy — WAL recovery only).
+
+## 8. Recovery path and rollback
+
+- **Rollback owner:** platform owner. **Rollback:** `pvesh set /cluster/backup/jol-lab-hv02-nightly
+  --storage jol-pbs01`, leaving `jol-pbs01-enc` and `jol-enc` in place (removing them destroys
+  backups). Deadline: same window.
+- **Worst case — key lost:** everything in `jol-enc` is unreadable. Recovery is then the legacy
+  plaintext `pbs-store` snapshots **until they age out**, which is why §9 keeps them deliberately.
+- **Residual plaintext:** repointing deletes nothing. Existing `ns/jol-hv02/vm/316` snapshots remain
+  in `pbs-store`, readable without a key, and job-side `keep-monthly=6` means they persist for up
+  to six monthly cycles (~2027-06). Removing them earlier is a **deletion** action: it needs its own
+  approval, the API `DELETE /admin/datastore/{store}/groups` channel (no CLI verb), `protect` flags
+  cleared deliberately, and a dated row in `docs/compliance/erasure-log.md`. Do not bundle it here.
+
+## 9. What this change does *not* do (state it, so nobody infers it)
+
+- **No availability improvement.** `jol-enc` lives on the same ZFS pool, same chassis, same site,
+  same operator: this buys confidentiality at rest against disk theft and cross-tenant reads, not
+  protection against site loss or ransomware with pbs01 credentials. PBS remains access-control
+  WORM, not immutable (already recorded estate-wide).
+- Does not encrypt 301–303, `jolarca-*` or `custos-*` — each is its own class with its own token
+  and namespace work.
+- Does not resolve SOPS `age-jol` Gate 0; it **depends** on it.
+- Does not migrate history: old snapshots stay where they are.
+
+## 10. Open owner inputs (not invented here)
+
+1. `TODO(owner)`: datastore and key-instance names (this plan uses `jol-enc` / `jol-hv02-key`).
+2. `TODO(owner)`: gc and verify schedules for the new datastore (proposed `sat 05:30` / `sun 06:00`,
+   chosen not to collide with the existing 03:00–05:00 band).
+3. `TODO(owner)`: where the master key's two custody copies physically go (same media as C4 D2/D3
+   or separate).
+4. `TODO(owner)`: whether to purge legacy plaintext 316 snapshots early, or let retention age them.
+5. `TODO(owner)`: sole-custodian mitigation — the master key currently has exactly one human who can
+   use it, which the estate accepted in C4 but which this change makes more consequential.
