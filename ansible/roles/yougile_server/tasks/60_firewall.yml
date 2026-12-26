@@ -2,13 +2,17 @@
 # 60_firewall.yml — the app binds *:8001 and conf.json has NO bind-address
 # option, so loopback-only exposure is enforced at the firewall. Rules are added
 # BEFORE ufw is enabled so enabling it can never cut the admin path.
+# The module takes port and protocol SEPARATELY: passing "80/tcp" as port
+# fails with "ERROR: Bad port" (measured 2026-12-26 against the installed
+# collection), which is why defaults carry 22/tcp strings that are split here.
 # =============================================================================
 ---
 - name: Allow management and web ports
   community.general.ufw:
     rule: allow
     direction: in
-    port: "{{ item }}"
+    port: "{{ item | split('/') | first }}"
+    proto: "{{ item | split('/') | last }}"
   loop: "{{ yougile_server_firewall_allow }}"
   when: yougile_server_manage_firewall | bool
 
@@ -16,7 +20,8 @@
   community.general.ufw:
     rule: deny
     direction: in
-    port: "{{ item }}"
+    port: "{{ item | split('/') | first }}"
+    proto: "{{ item | split('/') | last }}"
   loop: "{{ yougile_server_firewall_deny }}"
   when: yougile_server_manage_firewall | bool
 
