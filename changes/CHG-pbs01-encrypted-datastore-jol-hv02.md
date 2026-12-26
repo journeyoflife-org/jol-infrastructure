@@ -1,6 +1,6 @@
 # CHG-pbs01-encrypted-datastore-jol-hv02 — encrypted PBS datastore, VM 316 repointed
 
-**Status: DRAFT — nothing executed.** No datastore, namespace, storage, job or key was created
+**Status: READY FOR REVIEW — §10 decisions filled 2026-12-26; nothing executed.** No datastore, namespace, storage, job or key was created
 or modified while authoring this. **Date:** 2026-12-26
 **Change class:** backup / key custody · **Risk:** MEDIUM (a key ceremony whose loss is
 irreversible) · **Depends on:** C4 Gate 0 (`changes/CHG-hv02-yougile-ca-escrow.md` §7)
@@ -115,7 +115,7 @@ plaintext). Do not type the key into any shell prompt that is logged, and do not
 repo, a ticket, or an agent session.
 
 **S2 — create the datastore** `proxmox-backup-manager datastore create jol-enc /backup-pool/jol-enc
---gc-schedule "sat 05:30" --comment "Encrypted, ns/jol-hv02 only (CHG-pbs01-encrypted-datastore-jol-hv02)"`
+--gc-schedule "sat 06:30" --comment "Encrypted, ns/jol-hv02 only (CHG-pbs01-encrypted-datastore-jol-hv02)"`
 then bind the key *(GUI/API — no CLI option exists)*. Read back with
 `datastore show jol-enc`: expect `name`, `path`, `gc-schedule`, **and an encryption reference** —
 its absence is a hard stop.
@@ -131,7 +131,11 @@ Note the trap already recorded on this estate: removing a principal does **not**
 rows.
 
 **S5 — verify job** `proxmox-backup-manager verify-job create jol-enc-verify --store jol-enc
---schedule "sun 06:00"`. Without it the new datastore is never cryptically checked — the existing
+--schedule "*-*-02 06:00" --ignore-verified 1 --outdated-after 30`, matching the measured
+`pbs-store-verify` convention (`ignore-verified 1`, `outdated-after 30`). **No prune job is
+created**: server-side pruning stays disabled estate-wide (`pbs-store-prune` is `disable true`), so
+retention continues to live exclusively in the vzdump job — introducing a second authority over the
+same snapshots is exactly the dual-control failure this estate documents elsewhere. Without it the new datastore is never cryptically checked — the existing
 `pbs-store-verify` is bound to `pbs-store` and does **not** cover a second datastore.
 
 **S6 — PVE storage** on hv02, mirroring the measured field set:
@@ -194,12 +198,13 @@ quarterly rehearsal per C4 D5.
   --storage jol-pbs01`, leaving `jol-pbs01-enc` and `jol-enc` in place (removing them destroys
   backups). Deadline: same window.
 - **Worst case — key lost:** everything in `jol-enc` is unreadable. Recovery is then the legacy
-  plaintext `pbs-store` snapshots **until they age out**, which is why §9 keeps them deliberately.
-- **Residual plaintext:** repointing deletes nothing. Existing `ns/jol-hv02/vm/316` snapshots remain
-  in `pbs-store`, readable without a key, and job-side `keep-monthly=6` means they persist for up
-  to six monthly cycles (~2027-06). Removing them earlier is a **deletion** action: it needs its own
-  approval, the API `DELETE /admin/datastore/{store}/groups` channel (no CLI verb), `protect` flags
-  cleared deliberately, and a dated row in `docs/compliance/erasure-log.md`. Do not bundle it here.
+  `pbs-store` snapshots **only while the ones holding live data survive**, which is why §10.4 keeps
+  exactly one protected anchor snapshot rather than purging everything.
+- **Residual plaintext:** repointing deletes nothing. Measured footprint today: **one** snapshot for
+  316 (`2026-12-26T02:50:03Z`, **117 KB**, `ns/jol-hv02` total 2.1 MB) and it **predates the CA**, so
+  it holds no key material. The exposure begins with tonight's 04:50 run, after which
+  job-side `keep-monthly=6` would keep plaintext copies for up to six monthly cycles (~2027-06).
+  §10.4 decides this: **purge inside the same window as the apply**, not by ageing.
 
 ## 9. What this change does *not* do (state it, so nobody infers it)
 
@@ -210,15 +215,34 @@ quarterly rehearsal per C4 D5.
 - Does not encrypt 301–303, `jolarca-*` or `custos-*` — each is its own class with its own token
   and namespace work.
 - Does not resolve SOPS `age-jol` Gate 0; it **depends** on it.
-- Does not migrate history: old snapshots stay where they are.
+- Does not migrate history: **no snapshot is moved** between datastores. Per §10.5 the pre-CA anchor is kept and protected, and post-CA plaintext copies in `pbs-store` are **deleted**, not relocated or re-encrypted in place.
 
-## 10. Open owner inputs (not invented here)
+## 10. Decisions (owner delegated to the agent, 2026-12-26)
 
-1. `TODO(owner)`: datastore and key-instance names (this plan uses `jol-enc` / `jol-hv02-key`).
-2. `TODO(owner)`: gc and verify schedules for the new datastore (proposed `sat 05:30` / `sun 06:00`,
-   chosen not to collide with the existing 03:00–05:00 band).
-3. `TODO(owner)`: where the master key's two custody copies physically go (same media as C4 D2/D3
-   or separate).
-4. `TODO(owner)`: whether to purge legacy plaintext 316 snapshots early, or let retention age them.
-5. `TODO(owner)`: sole-custodian mitigation — the master key currently has exactly one human who can
-   use it, which the estate accepted in C4 but which this change makes more consequential.
+Each value below is chosen against a measurement, not a preference. Anything requiring physical
+attestation or risk acceptance is **not** decided here and says so.
+
+| # | Decision | Value | Basis |
+|---|---|---|---|
+| 10.1 | Datastore | **`jol-enc`**, path `/backup-pool/jol-enc` | Lowercase alnum+hyphen, 7 chars — satisfies every plausible PBS name rule without needing an unvalidated pattern claim; sibling namespaces are already `jol-hv02`, so no new vocabulary. A second datastore is required because **PBS binds encryption at creation and cannot retro-fit `pbs-store`** |
+| 10.2 | Key instance id | **`jol-hv02-key`** | `POST /config/encryption-keys` requires `id` ≥ 3 chars (measured in `apidoc.js`). Named after the **namespace it protects**, not the datastore, so a second namespace under `jol-enc` would need its own key and that intent is visible in the id |
+| 10.3 | Namespace / token / PVE storage | reuse `jol-hv02`; reuse `backup-jolhv02@pbs!hv02-push`; new storage `jol-pbs01-enc` | Same tenant path shape keeps ACL, runbooks and operator muscle memory valid. A second token would double the secret surface for zero control gain. New storage is mandatory: `jol-pbs01` is **shared with the 301–303 job** |
+| 10.4 | gc / verify schedules | gc **`sat 06:30`**; verify **`*-*-02 06:00`** with `--ignore-verified 1 --outdated-after 30`; **no prune job** | Measured occupants of pbs01's calendar: prune `*-*-* 03:00` (disabled), verify `*-*-01 04:00`, gc `sat 04:30`, and pushes arrive 04:00–04:50. Both new jobs sit **outside the 03:00–05:00 band**, do not share a weekday with the existing `sat 04:30` GC, and avoid day 1 so two verifications never compete on one pool. No prune job preserves the single retention authority (the vzdump job) |
+| 10.5 | Legacy-purge policy | **Protect the pre-CA anchor; purge the post-CA plaintext copies in the same window, after the drill passes** — do not age them for six months | Today's only snapshot (`2026-12-26T02:50:03Z`) predates the CA (14:29:31Z) and holds **no key material**: it is a cheap known-good anchor at 117 KB, so `protect` it and accept it stays unencrypted — it has nothing to leak. Anything produced **after** 14:29:31Z contains the CA key and the whole YouGile database; leaving those readable-without-a-key for six months to avoid an inconvenient deletion is the wrong trade. Sequence is strict: encrypted backup → restore drill passes → then delete via `DELETE /admin/datastore/pbs-store/groups` (no CLI verb), `error-on-protected` left at its default, dated row in `docs/compliance/erasure-log.md` |
+| 10.6 | Custody media for the master key | Two copies: **hot** on the on-site LUKS stick under `custody/` as `jol-hv02-key.age`, **cold** sealed off-site on removable media — never alongside a share of the same identity in one container | Mirrors C4 D2/D3 so no new medium, location class or custodian is invented. Same streaming-wrap method as `docs/runbooks/internal-ca-key-escrow.md` §2 |
+
+### Still owner-only, deliberately not decided by me
+
+| # | Item | Why I cannot decide it |
+|---|---|---|
+| a | **Physical identifiers** of the media (`DR-JOL` stick serial, the off-site location name) | I cannot observe physical media. Precedent in this repo's own register: *"agent cannot verify physical paper — owner attestation."* The §3b row must carry the owner's attested identifiers, not mine |
+| b | **Sole-custodian risk acceptance** | This is a risk *acceptance*, not a configuration. C4 recorded it on 2026-08-26; making the master key to PBS backups a second crown jewel raises the consequence, so the acceptance should be **re-affirmed explicitly** with the new scope named. Acceptance belongs to the owner under ADR-012 |
+| c | **Gate 0** | Whether the `age-jol` identity can actually be reconstructed is an empirical fact about physical shares I have not held. §7.1 stays a hard stop until the owner runs it |
+| d | **`protect` on the anchor snapshot** | Marking a snapshot protected makes it undeletable by ordinary means and interacts with the estate's protect-snapshot change class (`CHG-pbs01-protect-snapshots`). Proposal is mine; the act changes deletion semantics, so it is confirmed at execution |
+
+### Provenance of the §9 wording
+
+§9 originally read "old snapshots stay where they are", which the 10.5 purge decision contradicted.
+Because this plan is still an **unmerged draft**, the bullet was corrected in place rather than
+left standing with an erratum — the append-only convention applies to records that have already
+landed (e.g. §11–§15 of the YouGile codify record), not to a draft being prepared for review.
