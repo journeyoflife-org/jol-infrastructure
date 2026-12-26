@@ -204,3 +204,32 @@ vehicle.
 verify job → new PVE storage → repoint one job → prove with a restore pair. Also note that a
 compromised raw key on a standalone node cannot be revoked in place (§S6.2), which is the strongest
 argument for B beyond mere defence-in-depth.
+
+
+---
+
+## 12. Dated correction 2026-12-26 — §11's "already ciphertext" is **configured, not proven**
+
+Superseded detail, added the same day this record merged, after measuring two PBS paths that have **no**
+key at all. Full reasoning in `changes/CHG-hv02-pbs-backup-encryption-keys.md` §E and §S1. Summary:
+
+1. §11.2's fallback argument — that artefacts lack a zstd frame magic, therefore look encrypted — is
+   **invalid**. `index.json.blob` (`31 b9 58 42 …`) and `drive-scsi0.img.fidx` (`2f 7f 41 ed …`) begin
+   **identically** on a keyed push (`ns/jol-hv02`) and a keyless one (`ns/custos-hv02`): those are PBS's
+   ordinary container magics, and PBS encrypts at **chunk** level. Header inspection cannot decide.
+2. `vzdump`'s `INFO: enabling encryption` proves PVE **passed** a key, not that the repository honours it.
+   Confirmed per guest: `qemu-316.log` has the line, `qemu-311.log` does not — that is an option, not an outcome.
+3. New anomaly: the inline `encryption-key` values for `jol-pbs01` and `jolarca-pbs01` are each **95 chars
+   in 32 two-hex-digit groups** — the shape of a SHA-256 fingerprint, not a PBS key — and differ from the
+   adjacent `fingerprint` values, while PVE's real material sits in `/etc/pve/priv/storage/<id>.enc`
+   (256 B, `0600`). Likely a mis-paste during the 2026-12-25 `storage.cfg` WAL recovery; **unconfirmed**.
+4. Therefore §0's "raw key, readable equals usable" reading and §11's ciphertext claim both drop to
+   **configured, effectiveness unproven**. The authoritative test is a **restore pair** — restore with the
+   key, and show the same restore fails without it — which is why it is step S1 of the new record and not
+   a verification afterthought.
+5. **No key was created, rotated, or removed by this correction, and the inline values are deliberately
+   left in place**: if the existing snapshots really are encrypted under them, deleting or rotating one
+   makes those backups unreadable. §S6's rotation warning applies with force.
+
+§1–§11 are otherwise preserved verbatim, including the record of the anchor snapshot lost to the job's own
+retention clause.
