@@ -215,3 +215,61 @@ enforcement that actually works.
 
 D7 and D8 are one lesson stated twice: **a `validate` string is not a check unless it can
 run**, and neither check mode nor an already-converged host will tell you.
+
+
+---
+
+## 15. Execution record — the role was applied to `yougile-lab-01` (2026-12-26 19:29:16Z)
+
+Owner instruction: apply the role to converge the live host, then confirm drift cleared.
+Run from the workstation inside `ansible/`, against `origin/main` **`837f992`** (worktree
+tree-hash asserted equal to `origin/main` before the run).
+
+**Pre-flight, re-measured immediately before mutating** (not reused from §11/§13):
+
+- rollback point present: `pbs01:/backup-pool/pbs-store/ns/jol-hv02/vm/316/2026-12-26T02:50:03Z`,
+  datastore 18 G / 2.2 T (1 %)
+- `conf.json` 0666 `yougile:yougile`; three keys 0644 `yougile:yougile`
+- `yougile.service` sha256 `1db9c40c…`; `sites-available/yougile` sha256 `0a2b6ca6…`
+- `ufw` active; `yougile=active nginx=active`; `https://yougile.jol.lan/team/` → 200
+- log contained **0** `EACCES`/`permission denied` lines
+
+**Apply** (`ok=33 changed=4 failed=0`, 16 s):
+
+| Changed item | Before | After |
+|---|---|---|
+| `conf.json` mode | **0666** | **0644** |
+| `license.key` / `machine.key` / `webplatform.key` mode | 0644 | **0640** |
+| ownership of all four | `yougile:yougile` | `yougile:yougile` — **unchanged, by design (D6)** |
+| `sites-available/yougile` | `0a2b6ca6…` | `637488cd…` (managed-by marker only) |
+| handler chain | — | `Test nginx config` → `Reload nginx`, in that order |
+| `yougile.service` | `1db9c40c…` | **identical** — the template now reproduces the host |
+
+**Post-verification:**
+
+- `yougile=active`, `nginx=active`; app process age **05:00:15** → **the service never
+  restarted**, so no user-visible interruption occurred
+- `EACCES`/`permission denied` lines in the log: **0** — the D6 reasoning held: the service
+  still owns and can rewrite its own key material at 0640
+- `https://yougile.jol.lan/team/` → 200 and `/admin` → 200 from the workstation using system
+  trust only; `tcp/8001` from outside still **refused** (loopback-only intact)
+- listeners unchanged (443 v4, 443 v6, 8001)
+
+**Confirmation run — second `--check --diff`** (19:30:22Z):
+
+- **zero `--- before` diff blocks**
+- every task `ok`; the single non-`ok` verdict is `skipping` on `Unpack the archive`, which is
+  the `creates:` guard doing its job on an installed host
+- notably the two §11 "check-mode artefacts" (`Update apt cache`, `Download the pinned boxed
+  archive`) now report **`ok`**: once the real run had refreshed the cache and verified the
+  checksum, check mode agrees with reality. That retroactively confirms they were artefacts
+  and not drift.
+
+**So: `main` describes VM 316, and VM 316 now matches `main`.** The remaining items in §9 are
+unchanged and are still open — CA private-key escrow, `/admin` exposure, SMTP, the #323
+rename, demo content and the stray `Profile` company, and onboarding 316 to `roles/common`,
+`base_firewall` and `monitoring`.
+
+**Retracted by this section:** §11's line that the role was "correct as merged; only the
+local toolchain was incomplete" — D4 and D7/D8 were real defects in the code, and D8 would
+have broken a rebuild. `--check` could not see any of them.
