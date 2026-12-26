@@ -1,0 +1,154 @@
+# YouGile configuration audit — 2026-12-26
+
+**Method:** every line below is a live read taken 20:45–20:55Z from the guest, hypervisor, backup
+server, workstation and `origin/main`. Nothing is carried over from memory or from earlier records.
+**Score: ~52 % complete against the rubric in §1** — the percentage is meaningless without it, so the
+weights and the per-item pass/fail are published rather than implied.
+
+## 1. Scoring rubric
+
+| # | Domain | Weight | Items passed / total | Score |
+|---|---|---|---|---|
+| 1 | Service availability and correctness | 20 % | 5 / 5 | 100 % |
+| 2 | Codification (infrastructure-as-code) | 20 % | 5 / 7 | 71 % |
+| 3 | Backup and recoverability | 15 % | 2 / 7 | 29 % |
+| 4 | Secrets and key custody | 20 % | 1 / 5 | 20 % |
+| 5 | Access control and exposure | 15 % | 3 / 7 | 43 % |
+| 6 | Content, clients and open decisions | 10 % | 2 / 6 | 33 % |
+| | **Weighted total** | 100 % | | **≈ 52 %** |
+
+**Are we doing this correctly?** The *engineering method* is sound and unusually well evidenced. The
+*operational posture* is not yet: the work has built a service faster than it has built the controls
+that make the service survivable. Domains 3 and 4 — recoverability and custody — are the two weakest,
+and they are exactly the pair that turns an outage into an unrecoverable one.
+
+## 2. Domain 1 — service availability (100 %)
+
+| Check | Measured |
+|---|---|
+| Hostname / VM | `lt-vilnius-01-ca-lab-yougile01` (rename #323 still pending — see §7) |
+| Services | `yougile`, `nginx`, `ufw` all `active` |
+| Timezone | `Europe/Vilnius` |
+| `mainPageUrl` | `https://yougile.jol.lan` |
+| DNS | resolves to `10.40.40.72` |
+| HTTPS via system trust only | `/team/` → **200** (no `-k`, no `--cacert`) |
+| Licence | `license.key` mtime `2026-12-26 17:03:07` (activation), plan platform, 2 seats |
+
+## 3. Domain 2 — codification (71 %)
+
+Passed: `ansible/roles/yougile_server` **15 files**; `ansible/playbooks/deploy-yougile.yml` present;
+inventory host `yougile-lab-01` (with `ansible_user`, vmid 316); role **applied** and a confirming
+`--check --diff` returned `ok=31 changed=0`, zero diff blocks; `scripts/yougile/` **6 files** on `main`.
+
+**Failed:**
+1. **No runbook.** `docs/runbooks` contains **zero** YouGile files, and nothing in `docs/` references
+   `deploy-yougile.yml`. The repo convention pairs an operational playbook with a runbook; a future
+   on-call has the code but no procedure for licence, restore, or re-issue.
+2. **The `/root` originals were copied, not moved.** `sudo ls /root | grep -c yougile` = **9**. The
+   earlier claim that the scripts "left /root" is wrong: the repo is now a second copy, so there are two
+   candidate systems of record on the very host that could be rebuilt.
+
+## 4. Domain 3 — backup and recoverability (29 %)
+
+Passed: nightly job exists and works (`schedule 04:50 enabled 1 storage jol-pbs01`), and **encryption is
+proven** — `pvesh … /content` reports `encrypted = 73:2e:82:38:…` for the VMID 316 backup, and a
+keyless restore fails with `missing key - manifest was created with key 73:2e:82:38…`.
+
+**Failed — this is the weakest domain and the most consequential:**
+
+| Gap | Measured | Consequence |
+|---|---|---|
+| **Exactly one backup exists** | 316 rows: **1** (`2026-12-26T20:06:25Z`) | No history; one bad prune or corruption = total loss |
+| **It is not protected** | `protected = None` | The job's own `keep-*` policy can delete it — that mechanism already destroyed the pre-CA anchor on 2026-12-26 |
+| **No restore has ever been completed** | whole-archive restore untested | An untested backup is a hypothesis, not a recovery path |
+| **File-level restore is impossible** | manifest has no `catalog.pcat1.didx` | Any runbook or expectation of per-file recovery is false today |
+| **No off-site or second-copy protection** | no sync job (recorded estate-wide) | Same site, same pool, same operator |
+| Backup encryption **key** is uncustodied | see §5 | If `priv/jol-pbs01.enc` is lost, this single backup is unreadable forever |
+
+## 5. Domain 4 — secrets and key custody (20 %)
+
+Passed: the world-readable exposure was fixed — `license.key`, `machine.key`, `webplatform.key` now
+**`0640 yougile:yougile`** and `conf.json` **`0644`** (was `0666`), with ownership deliberately left to
+the service account so the app can still renew its own licence.
+
+**Failed:**
+
+1. **CA private key: one copy, no escrow.** `/etc/ssl/yougile-ca/ca.key` `0600 root:root`, 3072-bit,
+   valid to 2036-12-23, `PAIR_MATCH=YES`. Loss forces a new trust anchor on every client. Plan drafted
+   (`CHG-hv02-yougile-ca-escrow.md`, PR #336) — **not executed**.
+2. **Backup encryption key: uncustodied and unregistered.** `priv/jol-pbs01.enc` (256 B, `0600`) is the
+   effective key per `pbs_get_encryption_key()`; it is absent from the C4 §3b register. Plan drafted
+   (`CHG-pbs01-backup-key-custody.md`) — **not executed**.
+3. **An admin-privileged API key is live with no holder.** `db.api-key.data` is **358 bytes** (a key
+   exists in the product) while `/root/yougile-api-key` on the guest is **absent** — the operator's copy
+   is gone, so the credential cannot be inventoried, rotated deliberately, or attributed. It also means
+   content counts are currently unverifiable through the API.
+4. **Gate 0 remains unanswered.** Nothing demonstrates the `age-jol` identity can be reconstructed from
+   2 of 3 shares; no workstation age cache exists, DR media unmounted, no Vaultwarden reachable. Every
+   custody action above depends on it.
+5. **Rotation is not revocation on this topology.** `storage.cfg` history survives in
+   `config.db`/`-wal`, so old keys cannot be scrubbed — documented, unmitigated.
+
+## 6. Domain 5 — access control and exposure (43 %)
+
+Passed: `ufw` active with `8001` denied externally (app binds `*:8001`; loopback-only is enforced at the
+firewall because `conf.json` has no bind option); MCP gate on the **Journey Of Life** company is
+`"useMcp":"admins"`; single admin account (1 of 2 seats), so blast radius is small today.
+
+**Failed:**
+1. 🔴 **`/admin` returns 200 unauthenticated** (`standaloneAdminConsole: true`).
+2. 🔴 **SMTP is dead** — `"smtp": {` is empty. With no reset channel, a lost admin password is terminal,
+   which turns (1) from a hardening item into a blocking one.
+3. **The stray `Profile` company has `useMcp":"all"`** — an unintended second company whose MCP gate is
+   fully open. The gate must be assessed **per company**; a single glob over `db.company-*.latest.data`
+   silently returned this one first and would have hidden the fact that JoL is restricted.
+4. **No MFA/2FA on the admin account**, and no second operator (accepted residual risk under C4/ADR-012).
+5. Guest is **outside** `roles/common`, `base_firewall` and `monitoring` — no hardening baseline, no
+   node_exporter, no log shipping (`monitoring_enabled: false` describes reality, not intent).
+6. `storage.cfg` is `0640 root:www-data`, so the PVE web-service account can read a live key file's
+   sibling configuration; the keys themselves are `0600` but the config that references them is broader.
+7. No webhook audit: `/api-v2/webhooks` exists and has never been enumerated for this instance.
+
+## 7. Domain 6 — content, clients and open decisions (33 %)
+
+Passed: hierarchy built and **proven idempotent** (second run created 0 objects); TLS chain trusted on
+the workstation; records for install/hierarchy/codification merged.
+
+**Failed:**
+1. 🔴 **The desktop client is still pointed at the public cloud.** `ss -tnp` shows its only established
+   session to **`168.113.248.67:8443`** = `yougile.com`. Everything the operator sees in the app today is
+   *not* the estate instance — which makes the estate deployment functionally **unused**, the single most
+   important finding in this audit.
+2. **Seeded demo content remains**: 5 projects / 10 boards / 50 columns / 9 stickers observed earlier
+   against the estate build of 4 / 8 / 48 / 6 — and it is now unverifiable because of the missing API key
+   (§5.3). Deletion is unsupported by the API (no `DELETE` for these types).
+3. **The stray `Profile` company** is undecided (delete or rename).
+4. **Portfolio wall-clock never measured** against the <60 s target; the data layer was 0.01 s, and the
+   render needs an authenticated session which the client isn't using on this instance.
+
+## 8. Verdict
+
+**Correct method, incomplete posture.** Nothing here was done blindly: each decision was measured, and
+where measurement contradicted an assumption the record was corrected rather than quietly reworded —
+including four self-detected probe defects during this audit:
+
+| Probe defect | Wrong reading it produced |
+|---|---|
+| volid filter `":vm/316/"` (actual form `…:backup/vm/316/…`) | "latest 316 backup: none" — there is one |
+| `ls /root` without sudo | "scripts still in root: 0" — there are 9 |
+| `git ls-tree` without `-r` | "change records: 0" — there are five |
+| glob over `db.company-*.latest.data` + `head -1` | reported the `Profile` company's gate as the estate's |
+| `jq` filter counting in-progress checks | false CI failures on #334/#338 |
+
+**The three things that matter, in order:**
+
+1. **Point the client at `https://yougile.jol.lan`.** An unencrypted, uncustodied, untested backup of a
+   system nobody uses is the worst combination available.
+2. **Answer Gate 0, then take custody of the CA key and the backup key.** Four secrets currently have no
+   recovery path, and one of them guards the only copy of a production board's data.
+3. **Make one backup recoverable, then make two of them.** Complete a whole-archive restore drill, mark
+   the result `protected`, and confirm a second nightly lands — today VM 316 has a single, unprotected,
+   never-restored backup.
+
+Until those three are done, "YouGile is configured" should be read as "YouGile is *installed, TLS-fronted
+and codified*", which is what the 52 % measures.
