@@ -235,3 +235,42 @@ separately approved action under `docs/compliance/erasure-log.md`, per the exist
 Line 4 remains open only on the count: one backup exists, now protected; the 04:50 nightly should produce
 the second without intervention, which must be verified from the landing directory name rather than from
 the job's completion log.
+
+## 13. `/admin` investigation 2026-12-27 — DoD line 5's premise is **false**; no rule was added
+
+The owner asked for an `/admin` restriction through the role. Before writing one, the surface was measured
+from a non-allowlisted source (`pve-prod-hv02`, which does not trust the internal CA, so `-k`):
+
+| Probe | Result |
+|---|---|
+| `GET /admin`, `GET /team/`, `GET /` (followed) | **identical body**, sha256 `b8b72174f1befa98…`, 1700 bytes each |
+| `GET /admin/settings`, `/adminx` | same 1700-byte shell as `/admin` |
+| `GET /totally-made-up-path` | **different**, 83 bytes → the app does distinguish unknown paths |
+| `POST /data/endpoint` (unauthenticated) | `{"result":"error","error":"userId not defined"}`, 47 bytes |
+| `GET /api-v2/projects`, `/users`, `/companies`, `/webhooks` | **401** on all four |
+
+**Conclusion: there is no `/admin` endpoint to restrict.** `/admin` is a client-side route prefix served the
+same SPA shell as the application root; every functional path requires a session (`/data/`) or an API key
+(`/api-v2/*` → 401). A `location = /admin { deny all; }` rule would block nothing that is not already
+public — the same bytes are reachable at `/` — while breaking legitimate deep-links into the admin console
+that `standaloneAdminConsole: true` exists to provide. **It was therefore not implemented.** Writing it
+would have been security theatre with a functional cost.
+
+### Why the earlier "admin console exposed" claim was wrong
+
+The audit recorded `/admin → 200` as evidence of exposure. A 200 on an SPA tells you nothing: the shell is
+returned for every registered route prefix. The test that matters is **compare the body against the
+application root**, plus probe the backing endpoints. Both are now in this runbook.
+
+### The real residual risk on this line, which is not `/admin`
+
+| Item | Status |
+|---|---|
+| Admin-console authentication | ✅ enforced server-side (`userId not defined` without a session) |
+| API authentication | ✅ 401 unauthenticated on all probed `/api-v2` paths |
+| **Admin-account recovery** | ❌ **open** — SMTP is empty (`No SMTP` in the log), so a lost password has **no reset path**. With one account on a 2-seat licence, that is a lockout-to-reinstall scenario |
+| `/api-json` served unauthenticated | acceptable/known — it exposes the 73-operation spec. Restricting it at nginx is a *legitimate*, low-cost rule (the SPA never needs it). Not done here; needs an owner decision |
+
+Line 5 is therefore closed **as stated** (no exposure exists) and **replaced by a narrower open item**:
+admin-account recovery. Either configure an SMTP relay reference, or accept single-account lockout risk in
+writing, or record that recovery = restore from the protected backup.
