@@ -1,0 +1,51 @@
+# =============================================================================
+# yougile_server_server — defaults. Values mirror the live host (VMID 316) measured
+# 2026-12-26; override per host in inventory/prod/host_vars/. No secrets here.
+# =============================================================================
+---
+yougile_server_archive_url: "https://dist.yougile.com/linux/latest/yougile.tar.gz"
+# Pinned from the archive actually installed on 2026-12-26 (version.json = 41.4.8).
+yougile_server_archive_sha256: "sha256:4dbf9f2e710fd3ab9b23c665b95578ca57fce6520dd6e5aa3fd0b05dd1ff1a7a"
+yougile_server_version: "41.4.8"
+
+yougile_server_install_dir: /opt/yougile
+yougile_server_app_dir: /opt/yougile/yougile
+yougile_server_data_home: /var/lib/yougile
+yougile_server_log_dir: /var/log/yougile
+yougile_server_download_dir: /var/tmp/ygdl
+
+yougile_server_user: yougile
+yougile_server_group: yougile
+yougile_server_uid: 999
+yougile_server_gid: 988
+
+yougile_server_port: 8001
+yougile_server_fqdn: yougile.jol.lan
+yougile_server_ip: 10.40.40.72
+yougile_server_main_page_url: "https://yougile.jol.lan"
+
+yougile_server_ca_dir: /etc/ssl/yougile-ca
+yougile_server_tls_dir: /etc/ssl/yougile
+yougile_server_ca_subject: "/C=LT/O=Journey of Life/CN=JOL Internal CA"
+yougile_server_ca_days: 3650
+yougile_server_leaf_days: 825
+yougile_server_ca_common_name: "JOL Internal CA"
+yougile_server_regen_ca: false
+
+yougile_server_manage_firewall: true
+yougile_server_firewall_allow:
+  - 22/tcp
+  - 80/tcp
+  - 443/tcp
+yougile_server_firewall_deny:
+  - 8001/tcp
+
+yougile_server_packages:
+  - nginx
+  - ca-certificates
+  - curl
+  - unzip
+  - ufw
+
+yougile_server_nginx_site: yougile
+yougile_server_remove_default_site: true

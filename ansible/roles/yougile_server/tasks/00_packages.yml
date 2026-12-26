@@ -1,0 +1,13 @@
+# =============================================================================
+# 00_packages.yml — baseline packages for the boxed YouGile server
+# =============================================================================
+---
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install YouGile host packages
+  ansible.builtin.apt:
+    name: "{{ yougile_server_packages }}"
+    state: present

@@ -1,0 +1,19 @@
+# =============================================================================
+# deploy-yougile.yml — converge the boxed YouGile server (VMID 316, VLAN 40)
+# onto its documented state. Ratified by:
+#   changes/CHG-hv02-yougile-install.md   (#329, the manual build it replaces)
+#   changes/CHG-hv02-yougile-codify.md    (this role)
+# Authority: ADR-0013 (declarative provisioning; Ansible authoritative).
+# Not covered by this playbook: licence activation (host-bound keys), the first
+# admin account (web-UI signup), DNS registration on the RB5009 (router change
+# class) and board content (scripts/yougile/bootstrap-hierarchy.py).
+# =============================================================================
+---
+- name: Deploy the YouGile boxed server
+  hosts: yougile
+  become: true
+  gather_facts: true
+
+  roles:
+    - role: yougile_server
+      tags: [yougile]

@@ -1,0 +1,26 @@
+# =============================================================================
+# 80_hygiene.yml — the app writes licence-bound key material world-readable
+# (measured 0644 on license.key, machine.key, webplatform.key). Tighten to 0640
+# root:<service group> so the service can read it and other users cannot.
+# =============================================================================
+---
+- name: Stat credential files
+  ansible.builtin.stat:
+    path: "{{ yougile_server_app_dir }}/{{ item }}"
+  loop:
+    - license.key
+    - machine.key
+    - webplatform.key
+  register: yougile_server_key_stats
+  changed_when: false
+
+- name: Tighten credential file modes where present
+  ansible.builtin.file:
+    path: "{{ item.stat.path }}"
+    owner: root
+    group: "{{ yougile_server_group }}"
+    mode: '0640'
+  loop: "{{ yougile_server_key_stats.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stat.exists

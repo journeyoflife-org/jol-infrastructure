@@ -1,0 +1,28 @@
+# =============================================================================
+# yougile_server_server — handlers
+# daemon_reload is carried on the restart task (ansible.builtin.systemd_service,
+# the module this repo already uses) instead of a separate reload handler.
+# =============================================================================
+---
+- name: Restart yougile
+  ansible.builtin.systemd_service:
+    name: yougile
+    state: restarted
+    daemon_reload: true
+
+- name: Test nginx config
+  ansible.builtin.command: nginx -t
+  changed_when: false
+
+- name: Reload nginx
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: reloaded
+
+- name: Own the application tree
+  ansible.builtin.file:
+    path: "{{ yougile_server_app_dir }}"
+    owner: "{{ yougile_server_user }}"
+    group: "{{ yougile_server_group }}"
+    recurse: true
+    mode: 'u+rwX,g+rX,o-w'

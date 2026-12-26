@@ -1,0 +1,26 @@
+# =============================================================================
+# 60_firewall.yml — the app binds *:8001 and conf.json has NO bind-address
+# option, so loopback-only exposure is enforced at the firewall. Rules are added
+# BEFORE ufw is enabled so enabling it can never cut the admin path.
+# =============================================================================
+---
+- name: Allow management and web ports
+  community.general.ufw:
+    rule: allow
+    direction: in
+    port: "{{ item }}"
+  loop: "{{ yougile_server_firewall_allow }}"
+  when: yougile_server_manage_firewall | bool
+
+- name: Deny direct access to the application port
+  community.general.ufw:
+    rule: deny
+    direction: in
+    port: "{{ item }}"
+  loop: "{{ yougile_server_firewall_deny }}"
+  when: yougile_server_manage_firewall | bool
+
+- name: Enable ufw
+  community.general.ufw:
+    state: enabled
+  when: yougile_server_manage_firewall | bool
