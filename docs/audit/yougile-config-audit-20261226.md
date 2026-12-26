@@ -224,3 +224,27 @@ each corrected in the open.
 **The remaining distance is not days of work. It is roughly one hour of owner presence plus two
 decisions**, and until those happen the honest framing is: *the system is built and documented; it is not
 yet demonstrably recoverable.*
+
+
+---
+
+## 11. Status update 2026-12-26 22:08Z — line 2 now met; score is **2 of 6**
+
+The restore drill in §10 line 2 was executed and passed; evidence and the two probe defects that caused a
+false FAIL on the first attempt are recorded in `docs/runbooks/yougile-server.md` §12.
+
+| # | Line | Status |
+|---|---|---|
+| 1 | No drift from `main` | ✅ met |
+| 2 | A restore performed and verified | ✅ **met** — encrypted snapshot restored to VMID 317 in 16 s, booted without a NIC, `/team/` 200 with a 1700-byte body, 54 database files, teardown verified clean |
+| 3 | Both keys in custody with a passing rehearsal | ❌ open — **owner hands, Gate 0** |
+| 4 | ≥2 backups, one protected | ❌ open — still 1 backup, `protected=None`; the 04:50 nightly adds the second unattended; `protect` needs the owner |
+| 5 | `/admin` restricted or accepted | ❌ open — **owner decision** |
+| 6 | Daily board is the estate's | ❌ open — Firefox on the estate, AppImage still on `yougile.com` |
+
+Nothing else changed. The remaining four lines all need the owner: two are physical (3, 4-protect), one is
+a decision (5), one is an in-app setting (6). No agent-side work closes any of them.
+
+Method note carried forward: line 2 passed only after I corrected **my own** probe — a 404 from
+`/login` (not a route even on the live host) and a `000` from curling before the port bound. Both were
+recorded as defects in the procedure rather than written off as a failed restore.
