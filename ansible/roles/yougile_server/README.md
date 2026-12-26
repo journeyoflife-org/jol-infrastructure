@@ -1,4 +1,4 @@
-# yougile_server_server — boxed YouGile on pve-prod-hv02 VMID 316
+# yougile_server — boxed YouGile on pve-prod-hv02 VMID 316
 
 Reproduces the YouGile **boxed (self-hosted) server** exactly as applied on
 2026-12-26 and recorded in `changes/CHG-hv02-yougile-install.md` (#329) and

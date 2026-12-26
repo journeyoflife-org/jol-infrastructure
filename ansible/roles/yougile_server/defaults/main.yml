@@ -1,5 +1,5 @@
 # =============================================================================
-# yougile_server_server — defaults. Values mirror the live host (VMID 316) measured
+# yougile_server — defaults. Values mirror the live host (VMID 316) measured
 # 2026-12-26; override per host in inventory/prod/host_vars/. No secrets here.
 # =============================================================================
 ---
@@ -47,5 +47,9 @@ yougile_server_packages:
   - unzip
   - ufw
 
+# Measured 2026-12-26: the live site uses plain `listen 443 ssl;` with NO http2.
+# Off by default so the role reproduces the host instead of silently enabling
+# HTTP/2 on first apply; turning it on is a deliberate, separately recorded change.
+yougile_server_nginx_http2: false
 yougile_server_nginx_site: yougile
 yougile_server_remove_default_site: true

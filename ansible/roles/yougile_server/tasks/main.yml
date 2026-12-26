@@ -1,5 +1,5 @@
 # =============================================================================
-# role: yougile_server_server — task index (executed in order)
+# role: yougile_server — task index (executed in order)
 # =============================================================================
 ---
 - name: Install required packages

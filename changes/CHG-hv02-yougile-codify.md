@@ -65,3 +65,55 @@ Revert this commit. No host state is touched by the codification itself. The who
 ## 10. Process note kept for the record
 
 This file was first written with an **unquoted** heredoc while containing many backtick spans; the shell executed them, so the initial version had empty holes where commands were substituted and one stray tool message embedded. No host was touched — the substituted commands were all read-only (`git grep`, `ansible-inventory`, `--syntax-check`, `ansible-lint`) — but the file was rewritten with a quoted heredoc and re-checked. Recorded here rather than quietly replaced, because "the document that records a change" is itself an artefact that needs verification.
+
+---
+
+## 11. Dated erratum — the first `--check --diff` run, and what it found (2026-12-26)
+
+§6 deferred behavioural convergence to this run. It happened, **read-only**, from the
+workstation inside `ansible/`:
+`ansible-playbook -i ../inventory/prod/hosts.yml playbooks/deploy-yougile.yml --check --diff`.
+It found **five defects in the code merged as #331** and **four genuine host-drift
+items**. §6's claim that nothing was applied still holds: `--check` only, no handler
+executed.
+
+### Defects in the merged role (all corrected in this follow-up)
+
+| # | Defect | Evidence | Fix |
+|---|---|---|---|
+| D1 | `40_pki.yml` built the fullchain with `lookup('file', …)`, which evaluates on the **control node**, not the target | aborted the run at task 17/25: `Unable to access the file '/etc/ssl/yougile/tls.crt': File not found` — no such path on the workstation. Where a same-named path *did* exist it would silently assemble wrong content | `ansible.builtin.slurp` from the target + `copy` the concatenation |
+| D2 | Three PKI `command` tasks carried `changed_when: true`, overriding the `creates:` short-circuit | a fully converged host reported it would **regenerate the CA and re-sign the leaf** — precisely the false alarm §7 makes a stop condition. Two-case probe: without `changed_when`, existing `creates` path → `ok`, missing → `changed` | `changed_when` removed; the follow-up run reports `ok` for all three |
+| D3 | 🔴 leaf key generation gated on `creates: tls.csr` while the host has **no csr** (it holds `tls.key` + `tls.crt`) | a real apply would mint a NEW key and then SKIP signing (tls.crt exists) → nginx serving a certificate that no longer matches its key. Silent outage on first apply | gated on `creates: tls.key` |
+| D4 | `60_firewall.yml` passed `port: "80/tcp"` | `community.general.ufw` → `ERROR: Bad port '80/tcp'`, `failed=1` on every item. **This was the exact task #331 disclosed as unvalidatable because galaxy returned 503 — the disclosure was honest but was not a substitute for verification** | split into `port` + `proto`; run now reports `ok` for 22/80/443 allow, 8001 deny, `enabled` |
+| D5 | #331's bulk variable rename mangled six literal `yougile_server` strings into `yougile_server_server` | visible in the nginx diff as `role yougile_server_server`. My post-rename guard grepped `yougile_server_server_` **with a trailing underscore**, so it matched nothing → a vacuous pass, the same failure class as an empty grep on a wrong ref | all six corrected; guard rewritten |
+
+Also: `ansible_user: ca-lab-admin` added to the inventory entry. #331 recorded no
+connection user, so the playbook could not run without a manual `-e` override —
+codification that cannot be executed is not codification.
+
+### Genuine host drift (four items — the host is *less* correct than the role)
+
+| # | Path | Live | Role | Note |
+|---|---|---|---|---|
+| H1 | `/opt/yougile/yougile/conf.json` | **0666** | 0644 | **cause proven, not assumed**: `tar tzvf … yougile/conf.json` shows `-rw-rw-rw- root/root` — the **vendor archive ships it world-writable**. On a host with `standaloneAdminConsole: true`, world-writable app config is a finding in its own right |
+| H2 | `license.key`, `machine.key`, `webplatform.key` | 0644 yougile:yougile | 0640 root:yougile | the known hygiene item, now converging |
+| H3 | `/etc/nginx/sites-available/yougile` | no managed-by marker | adds `# Managed by Ansible` | deliberate. A stray blank line the template added was removed so future diffs stay quiet |
+| H4 | `/etc/systemd/system/yougile.service` | `Description=… (v41.4.8)` | was `(41.4.8)` | template corrected to match reality; re-run reports `ok` |
+
+### Not drift — check-mode artefacts, labelled so nobody acts on them
+
+- **A1** `Update apt cache` → `changed`: `cache_valid_time` cannot be evaluated under `--check`.
+- **A2** `Download the pinned boxed archive` → `changed`: the archive **is** present (`/var/tmp/ygdl/yougile.tar.gz`, verified by stat); `get_url` cannot confirm a checksum it did not fetch.
+
+### Corrected run, final state
+
+`ok=32 changed=6 failed=0 skipped=1` — the six changed are exactly A1, A2, H1, H2 (×3)
+and H3. The §7 stop conditions do **not** fire: no CA regeneration is predicted, the
+firewall converges rather than rewrites, and nothing touches `database/`.
+
+### One item deliberately left alone
+
+`[WARNING]: Found variable using reserved name 'environment'` (hosts.yml). The
+per-host `environment:` field collides with Ansible's reserved keyword, but it is the
+repo-wide record schema (`prox01`, `pbs01` use it too), so it was **not** renamed
+unilaterally here — that is a repository-level decision, not a YouGile one.
