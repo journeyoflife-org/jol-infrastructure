@@ -94,12 +94,25 @@ path (nginx loads the leaf at start, not the CA key).
   covered by an enabled vzdump job (`schedule 04:50`, `storage jol-pbs01`,
   `prune-backups keep-daily=7,keep-weekly=4,keep-monthly=6`) which images the whole guest disk,
   including `/etc/ssl/yougile-ca` and the 1.4 MB YouGile `database/`. Encryption is **not in
-  use anywhere on this path** — `encryption_key` appears **0** times in hv02 `storage.cfg`, the
-  `jol-pbs01` stanza carries no key, and `pbs-store/config` has **0** `keyinfo`/encryption lines. The
+  use anywhere on this path** — three independent server-side reads show no encryption:
+  `datastore show pbs-store` exposes no encryption field, `/etc/proxmox-backup/datastore.cfg` has
+  **0** lines matching `encrypt`, and **0 of 119** snapshot directories contain `encryption.enc`. The
   single existing snapshot (`2026-12-26T02:50:03Z`) **predates the CA by ~11½ hours**, so it holds
   nothing useful; **tonight's run is the first plaintext replica of this key on a second machine**,
   retained up to 6 months. That replica also contains every YouGile credential, so the backup
   encryption question is its own change class (see §9), not a footnote to this one.
+
+> **Correction 2026-12-26, same session.** An earlier draft of this bullet asserted
+> "`encryption_key` appears **0** times in hv02 `storage.cfg`" and cited a path that does not exist
+> (`pbs-store/config`). Both were wrong: the field is spelled **`encryption-key`** (hyphen) and
+> appears **twice** — on `jol-pbs01` and `jolarca-pbs01`, each a 95-character value — while
+> `custos-pbs01` has none. The *conclusion* survives because the server side is demonstrably
+> unencrypted, but the evidence now rests only on server-side reads. The unexplained client-side
+> field is tracked in `changes/CHG-pbs01-encrypted-datastore-jol-hv02.md` §0 and its step S0, and
+> until that is resolved nobody may record "backups are encrypted" anywhere in this repo. Kept in
+> the text rather than edited away: grepping a security-critical string with the wrong spelling
+> yields a confident, wrong "absent" verdict, and that is the failure mode this estate keeps
+> re-discovering.
 
 ## 9. Outstanding owner inputs (not invented here)
 
