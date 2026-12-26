@@ -274,3 +274,38 @@ application root**, plus probe the backing endpoints. Both are now in this runbo
 Line 5 is therefore closed **as stated** (no exposure exists) and **replaced by a narrower open item**:
 admin-account recovery. Either configure an SMTP relay reference, or accept single-account lockout risk in
 writing, or record that recovery = restore from the protected backup.
+
+## 14. DoD line 4 closed 2026-12-26 22:35Z — two backups, one protected
+
+| Snapshot (directory name on `pbs01`, `ns/jol-hv02/vm/316/`) | protected | crypt-mode / key |
+|---|---|---|
+| `2026-12-26T20:06:25Z` | **yes** | `encrypt` / `73:2e:82:38:a3:63:51:87` |
+| `2026-12-26T22:35:16Z` | no | `encrypt` / same key |
+
+### How the second backup was taken, and why not by waiting
+
+The nightly `jol-lab-hv02-nightly` fires at **04:50 Europe/Vilnius**, which was still 4h15m away
+(node clock read `00:33 EET` = `22:33Z`). VMID 316 held a single copy of a live production board, so the
+second snapshot was taken deliberately rather than left to the schedule:
+
+```bash
+vzdump 316 --storage jol-pbs01 --mode snapshot      # NO --prune-backups → nothing can be deleted
+```
+
+Omitting the retention clause is the point: invoking the *job* executes its `prune-backups` immediately,
+which is how `ns/jol-hv02/vm/316/2026-12-26T02:50:03Z` was lost on 2026-12-26. Verified afterwards that the
+protected anchor survived and the directory count went **1 → 2**.
+
+### What two backups do and do not buy here — stated plainly
+
+- **Same-day, 2h29m apart.** RPO diversity is weak; the real second point of recovery arrives with the
+  02:50Z nightly. Line 4 is satisfied as written, and the nightly should still be verified by directory
+  name after it runs.
+- **Incremental and chunk-shared.** `22:35:16Z` reused dirty-bitmap deltas, so both snapshots reference
+  common chunks under `pbs-store/.chunks`. Two snapshots are not two physical copies: they protect against
+  bad writes and accidental group deletion, **not** against loss of the datastore or the site.
+- **Both depend on one key.** The same `priv/storage/jol-pbs01.enc` decrypts both. Until that key is in
+  custody with a rehearsal (line 3), the whole backup set has a single point of failure — which is the
+  actual reason line 3 outranks anything else remaining on this list.
+- **Protection is not off-site.** `protected` prevents prune/forget; it does not replicate anywhere
+  (no sync job exists).
