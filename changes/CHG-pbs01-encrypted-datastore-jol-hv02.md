@@ -1,6 +1,6 @@
 # CHG-pbs01-encrypted-datastore-jol-hv02 — encrypted PBS datastore, VM 316 repointed
 
-**Status: READY FOR REVIEW — §10 decisions filled 2026-12-26; nothing executed.** No datastore, namespace, storage, job or key was created
+**Status: ⚠ PREMISE FALSIFIED by the S0 run on 2026-12-26 — see §11. Do not merge as written;** the objective needs an owner scope decision. Nothing in §5 has been executed. No datastore, namespace, storage, job or key was created
 or modified while authoring this. **Date:** 2026-12-26
 **Change class:** backup / key custody · **Risk:** MEDIUM (a key ceremony whose loss is
 irreversible) · **Depends on:** C4 Gate 0 (`changes/CHG-hv02-yougile-ca-escrow.md` §7)
@@ -246,3 +246,95 @@ attestation or risk acceptance is **not** decided here and says so.
 Because this plan is still an **unmerged draft**, the bullet was corrected in place rather than
 left standing with an erratum — the append-only convention applies to records that have already
 landed (e.g. §11–§15 of the YouGile codify record), not to a draft being prepared for review.
+
+
+---
+
+## 11. S0 executed (2026-12-26T20:11:07Z) — the plan's premise is wrong, and one thing was lost doing it
+
+S0 was run exactly as written: the production backup path for VMID 316 was exercised and the
+resulting snapshot inspected on pbs01. **The answer is no — §0's premise does not hold.**
+
+### 11.1 Backups are already encrypted (client-side), not plaintext
+
+`vzdump 316 --storage jol-pbs01 --mode snapshot …` (20:06:24Z–20:06:35Z, rc=0) printed:
+
+```
+INFO: creating Proxmox Backup Server archive 'vm/316/2026-12-26T20:06:25Z'
+INFO: enabling encryption
+```
+
+So the `encryption-key` that §0 called "unexplained" is **live and in use**. `pbs-store` has no
+*server-side* encryption (0 encryption fields in `datastore.cfg`, confirmed again after the run),
+which means confidentiality comes **only from the client key held by PVE**.
+
+### 11.2 Two measurements I got wrong, and why
+
+1. **The `encryption.enc` marker test was invalid.** I asserted "0 of 119 snapshots contain
+   `encryption.enc` ⇒ unencrypted". PBS 4.x snapshot directories do not contain `data.json`
+   either — the actual contents are `client.log.blob`, `drive-scsi0.img.fidx`,
+   `index.json.blob`, `qemu-server.conf.blob`. I applied a layout assumption I never verified, so
+   the "0" proved nothing about encryption. Supporting observation instead: neither the fidx nor a
+   chunk begins with a zstd frame magic (`28 B5 2F FD`) — the blobs start
+   `2f 7f 41 ad …` / `ea 59 1b ff …` — consistent with ciphertext, though I could not obtain a
+   positive plaintext comparator, so this is corroborating, not conclusive. **The conclusive test is
+   §5/S7's negative restore: same restore attempted with and without the key.**
+2. **`grep -ac` on the client binary for `PBSDATA`/`PBSIDX`/`PBFIDX` returned 0 for every magic**,
+   which means the probe was broken (compressed/stripped binary), not that the magics are absent.
+   Reported as inconclusive rather than as evidence.
+
+### 11.3 Cost of running it: the pre-CA anchor snapshot is gone
+
+`prune-backups keep-daily=7,keep-weekly=4,keep-monthly=6` evaluated against the group and removed
+the older same-day backup:
+
+```
+INFO: pruned 1 backup(s) not covered by keep-retention policy
+```
+
+`ns/jol-hv02/vm/316/2026-12-26T02:50:03Z` — the **pre-CA known-good state** that §10.5 proposed to
+`protect` — **no longer exists**, and it is not restorable: PBS has no delete-undo, and the datastore
+was never snapshotted. VM 316's only backup now is `2026-12-26T20:06:25Z` (post-CA, post-hierarchy,
+encrypted). Total snapshot count stayed 119 because one was added and one removed.
+
+This is my error in judgement, not a tool failure: I ran a production backup job whose retention
+policy I had read but did not reason about before invoking. Running a job *applies* its retention.
+Recording it here rather than letting the §10.5 protection plan stand as if it were still possible.
+
+### 11.4 What the real risk is, now that the encryption story is correct
+
+| | Previously assumed | Measured |
+|---|---|---|
+| Backup payloads | plaintext on a second machine | **encrypted client-side** |
+| Where the secret sits | (not considered) | **`/etc/pve/storage.cfg` on hv02, mode 0640 `root:www-data`** — one file, one standalone node, readable by the PVE web-service account group |
+| Custody record | none needed | **none exists** — this key is not in C4 §3b, and it guards the backups of **301, 302, 303 and 316** |
+| Loss consequence | restore from plaintext | **every JoL hv02 backup becomes permanently unreadable** |
+| Rotation | n/a | replacing it re-keys nothing retroactively; old backups need the old key forever |
+
+So the valuable change is **not** "create an encrypted datastore". It is: **put the existing backup
+encryption key under custody, prove it can be recovered, and decide whether server-side
+(datastore-level) encryption is wanted as a second, independent layer.**
+
+### 11.5 Options for the owner — this is a scope decision, so it stops here
+
+| Option | What it buys | What it costs |
+|---|---|---|
+| **A. Custody-first (recommended)** | Registers the existing key in C4 §3b, rehearses recovery, adds a rotation note. Zero new infrastructure | Nothing beyond the human key handling; the key stays client-side and single |
+| **B. A + datastore-level encryption** | Independent server-side key; a compromised `storage.cfg` no longer reads the whole repo alone | New datastore, repointed job, new namespace, **a second crown jewel to custody**, and the §10.4/§10.5 schedule/retention work |
+| **C. A + move to per-job keys** | One key per tenant namespace so a leak doesn't cover 301–303 + 316 together | Re-keying leaves old backups under old keys; more secrets, not fewer |
+
+Recommendation **A now, B as a separate decision**: the measured failure mode is *key custody*, not
+*missing encryption*, and the estate has no proven recovery path for any secret yet (Gate 0).
+
+### 11.6 Also measured while here
+
+- `vv-pbs01` exists on hv02 with `namespace vv-hv02` and a push user, but **no vzdump job references
+  it**, **`vv-hv02` was never created on pbs01**, and — materially — its stanza carries **no
+  `encryption-key`**. If the ViaVitae job is enabled as-is, **those backups will be plaintext**,
+  unlike everything currently landing in `ns/jol-hv02`. Add the key when the job is created.
+- Read-only dry-run of `roles/common` against 316 (`--check`, no `check_mode: false` in these roles):
+  `ok=9 changed=4 failed=1`. It would install baseline tooling, apply sysctls, deploy audit rules and
+  the unattended-upgrades policy. The failure is a check-mode artefact — `Could not find the requested
+  service auditd` — because auditd is installed by an earlier task that check mode does not actually
+  run. Onboarding 316 to `roles/common` is therefore feasible, and the drift list is known; the
+  decision stays with the owner.
