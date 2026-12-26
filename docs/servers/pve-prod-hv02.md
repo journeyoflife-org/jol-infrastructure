@@ -353,7 +353,7 @@ machine-unverifiable); its **key-custody register row landed in `jolarca-infrast
 | **310** | `lt-vilnius-01-ca-prod-vault01` | **Custos-Arcae** | 40 (43 pending) | running (recorded stopped; measured running 2026-12-25) |
 | **311** | `lt-vilnius-01-ca-prod-tools01` | **Custos-Arcae** | 40 (43 pending) | running (recorded stopped; measured running 2026-12-25) |
 | **312–314** | `lt-vilnius-01-ja-prod-{mcp,rag,hermes}01` | **JolArca** (marketplace, `github.com/jolarca-dev`) | **41** | running (synthetic, 2026-12-22) |
-| **316** | `lt-vilnius-01-ca-lab-yougile01` | **Journey of Life** (lab) | 40 | running (created 2026-12-23, issue #290; VMID outside ratified 300–313 — amendment owed) |
+| **316** | `lt-vilnius-01-ca-lab-yougile01` | **Journey of Life** (lab) | 40 | running (created 2026-12-23, issue #290; VMID ratified by #324; **YouGile 41.4.8 installed 2026-12-26 → https://yougile.jol.lan** — see `changes/CHG-hv02-yougile-install.md`) |
 | 9000 | `tpl-ubuntu2404-20261017` | church template | 40 | template |
 | 9003 | `tpl-ubuntu2404-20261017-agent` | church template | 40 | template |
 | 9004 | `tpl-ubuntu2404-20261017-9004` | church template (agent + jol-gw-fix baked) | 40 | template |
