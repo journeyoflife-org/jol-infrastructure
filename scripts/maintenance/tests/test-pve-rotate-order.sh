@@ -84,7 +84,7 @@ grep -q 'returned 0 bytes' "$SRC" \
     && ok "empty input gets its own message (not merged with mismatch)" \
     || bad "empty-vs-mismatch" "no 'returned 0 bytes' branch"
 grep -q 'two entries differ' "$SRC" \
-    && ok "mismatch reported with LENGTHS only (${#…}, never the value)" \
+    && ok "mismatch reported with LENGTHS only (character counts, never the value)" \
     || bad "mismatch-message" "no 'two entries differ' branch"
 grep -qE 'nothing has been|NOTHING HAS BEEN WRITTEN' "$SRC" \
     && ok "refusal asserts the no-write claim in words the ordering can support" \
@@ -100,6 +100,24 @@ grep -q '12 IS NOT A PASS SIGNAL' "$SRC" \
     && ok "the 9->12 marker rise is documented as snapshot stanzas, not proof of rotation" \
     || bad "marker-trap-note" "the helper still invites reading 12 as a pass"
 
+# --- self-guard: a vanished assertion must read RED, not green --------------
+# Added 2026-12-27. Nine assertion sites exist above, and each executes exactly one
+# of ok()/bad(). Site 6 of 9 (line 87 before this change) carried a literal dollar-brace
+# inside a double-quoted message,
+# so bash aborted with 'bad substitution' BEFORE ok() ran - and because that abort ends
+# the whole &&/|| list, the matching bad() fallback was skipped too. The fixture then
+# printed '8 passed, 0 failed' and exited 0 while one check had executed in neither
+# direction. Counting executed assertions converts that silent hole into a red run.
+# Deliberately fail-closed in the maintenance sense as well: adding a tenth assertion
+# without raising this number turns the fixture red with a message naming the cause.
+EXPECTED_ASSERTIONS=9
+executed=$((pass + fail))
+if (( executed != EXPECTED_ASSERTIONS )); then
+    printf '  FAIL vanished-assertion: %d of %d assertions executed (pass=%d fail=%d)\n' "$executed" "$EXPECTED_ASSERTIONS" "$pass" "$fail"
+    printf '       an expansion error aborts the ok/bad call AND its || fallback, so that check ran in neither direction\n'
+    fail=$((fail + 1))
+fi
+printf 'assertions: %d/%d executed\n' "$executed" "$EXPECTED_ASSERTIONS"
 printf 'result: %d passed, %d failed\n' "$pass" "$fail"
 [[ $fail -eq 0 ]] || exit 1
 exit 0
