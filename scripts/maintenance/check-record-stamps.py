@@ -159,6 +159,39 @@ DEFAULT_FILES = [
     "docs/compliance/evidence/hv01-backup-baseline-20261031.txt",
 ]
 
+# F-44 follow-up (2026-12-27): the eight names above are the hot ledger files, and they were the whole
+# corpus — so the change records and evidence trees that DOCUMENT a change were never read by rule 2,
+# which is the only rule that can see a local clock wearing a `Z`. These trees are now scanned too.
+# Discovered rather than listed: a list of 237 paths rots silently the first time a record is renamed,
+# and an absent named path is an error (F-63), so a hand-maintained list would turn its own drift into a
+# red CI job with no actionable cause.
+CORPUS_TREES = ("changes", "docs")
+CORPUS_SUFFIXES = (".md", ".txt")
+
+
+def discover_corpus(cwd="."):
+    """Tracked record files under CORPUS_TREES, repo-relative and sorted. [] means nothing was found.
+
+    `git ls-files` (not os.walk) so that a scratch or generated file sitting in the worktree cannot join
+    the corpus, and because the answer must mean the same thing in a clone, a linked worktree and a
+    shallow checkout (F-49's lesson: ask git, never infer from the filesystem layout). Falls back to
+    os.walk only where git cannot answer, so a non-repo invocation still scans something rather than
+    silently scanning nothing.
+    """
+    proc = _git(["ls-files", "-z", "--"] + list(CORPUS_TREES), cwd=cwd)
+    if proc is not None and proc.returncode == 0 and proc.stdout:
+        names = [n for n in proc.stdout.split("\0") if n]
+        return sorted(n for n in names if n.endswith(CORPUS_SUFFIXES))
+    found = []
+    for root_dir in CORPUS_TREES:
+        base = os.path.join(cwd, root_dir) if cwd != "." else root_dir
+        for dirpath, _dirs, fnames in os.walk(base):
+            for fn in fnames:
+                if fn.endswith(CORPUS_SUFFIXES):
+                    rel = os.path.relpath(os.path.join(dirpath, fn), cwd)
+                    found.append(rel)
+    return sorted(found)
+
 # Grandfathered rule-2 debt: rows inherited from back-filled history whose stamp sits ahead of the
 # commit that carries them. Not part of the two classes above and not re-derivable from an artifact
 # here, so they are recorded rather than guessed. Key = "<path>:<stamp>".
@@ -627,7 +660,7 @@ def self_test_rule2_claims():
     if shutil.which("git") is None:
         print("skip F-50/F-51/F-52: git is not on PATH here, so the fixture cannot be built")
         return 0
-    global STAMP_DEBT_BASELINE          # temporarily extended below, restored in the finally
+    global STAMP_DEBT_BASELINE, DEFAULT_FILES, CORPUS_TREES   # patched in fixtures, restored
     failed = 0
     tmp = tempfile.mkdtemp(prefix="stamp-claims-")
     try:
@@ -752,6 +785,36 @@ def self_test_rule2_claims():
         with open(os.path.join(outdir, "STRAY.md"), "w", encoding="utf-8") as fh:
             fh.write("| %s | @self-test | sits outside every repository | repo | #0 |\n" % future)
         rc_out, out_out = run_main(a, os.path.join(outdir, "STRAY.md"))
+        # F-44 follow-up: the corpus is DISCOVERED, so a record nobody listed anywhere must still be read,
+        # and a scratch file that was never committed must not be. The planted record is committed at the
+        # fixture's pinned instant (45 days ago), so its stamp is past of now and future of its commit:
+        # rule 1 cannot see it at all, which is the entire reason the corpus widening matters.
+        os.makedirs(os.path.join(a, "changes"))
+        with open(os.path.join(a, "changes", "CHG-planted.md"), "w", encoding="utf-8") as fh:
+            fh.write("# planted record\n\n| %s | @self-test | class-B row in a record | repo | #0 |\n" % bad)
+        os.makedirs(os.path.join(a, "docs"))
+        with open(os.path.join(a, "docs", "untracked-scratch.md"), "w", encoding="utf-8") as fh:
+            fh.write("| %s | written, never committed |\n" % bad)
+        _fixture_git(["add", "changes/CHG-planted.md"], cwd=a, env=env)
+        _fixture_git(identity + ["commit", "-q", "-m", "record"], cwd=a, env=env)
+        disc = discover_corpus(a)
+        rc_rec, out_rec = run_main(a, "changes/CHG-planted.md")
+        rc_rec1, out_rec1 = run_main1(a, "changes/CHG-planted.md")
+        outside = os.path.join(tmp, "plain-dir")
+        os.makedirs(os.path.join(outside, "changes"))
+        with open(os.path.join(outside, "changes", "x.md"), "w", encoding="utf-8") as fh:
+            fh.write("no git here, only a filesystem\n")
+        disc_fs = discover_corpus(outside)
+        # The zero-corpus abort is otherwise unreachable (the named core is never empty), so it is reached
+        # deliberately here rather than shipped as dead code that only LOOKS like coverage.
+        saved_df, saved_trees = list(DEFAULT_FILES), CORPUS_TREES
+        try:
+            DEFAULT_FILES[:] = []
+            CORPUS_TREES = ("no-such-tree",)
+            rc_nopath, out_nopath = run_main1(a)
+        finally:
+            DEFAULT_FILES[:] = saved_df
+            CORPUS_TREES = saved_trees
 
         cases = [
             ("F-52: the fixture really puts the stamp on a continuation line (else vacuous)",
@@ -828,6 +891,25 @@ def self_test_rule2_claims():
             ("F-63 anti-vacuity: that fixture really lacks every default AND holds a readable file",
              not any(os.path.exists(os.path.join(a, p)) for p in DEFAULT_FILES)
              and os.path.isfile(os.path.join(a, "LEDGER.md")), True),
+            # ---- F-44 corpus extension: discovered, not decorated ----
+            ("F-44: discovery reads the committed record and ignores the untracked scratch file",
+             disc == ["changes/CHG-planted.md"], True),
+            ("F-44: the discovered record is CAUGHT by rule 2, named with path, line and cause",
+             rc_rec == 1 and "changes/CHG-planted.md:3 stamp %s is future of its own commit" % bad
+             in out_rec, True),
+            ("F-44: rule 1 alone PASSES the same record — so history, not the file list, is the control",
+             rc_rec1 == 0 and "STAMP CHECK PASS" in out_rec1, True),
+            ("F-44: outside a repository the filesystem fallback still walks the tree (never empty)",
+             disc_fs == ["changes/x.md"], True),
+            ("F-44 anti-vacuity: that scratch file really exists in the tree, so exclusion was a choice",
+             os.path.isfile(os.path.join(a, "docs", "untracked-scratch.md"))
+             and "docs/untracked-scratch.md" not in disc, True),
+            ("F-44: with no named core and nothing discovered the run aborts, it cannot print PASS",
+             rc_nopath == 2 and "no file at all" in out_nopath
+             and "STAMP CHECK PASS" not in out_nopath, True),
+            ("F-44 restoration: the mutation above really was temporary",
+             DEFAULT_FILES == saved_df and CORPUS_TREES == saved_trees
+             and len(saved_df) == 8 and bool(saved_df), True),
         ]
         for label, got, want in cases:
             ok = want == got
@@ -1063,8 +1145,17 @@ def main(argv):
             print("self-test FAILED — the checker itself is broken; trusting it would be unsafe")
             return rc
         print("self-test passed (both stamp classes detected; schedules and local refs are not)")
-    paths = args or DEFAULT_FILES
     cwd = os.getcwd()
+    discovered = discover_corpus(cwd) if not args else []
+    # The named core always applies (CHANGELOG.md and AGENTS.md live outside CORPUS_TREES); the trees add
+    # the records that describe each change. Deduplicated, order preserved: repo-relative so the debt keys
+    # keep the coordinate form F-51 established.
+    paths = args or list(dict.fromkeys(list(DEFAULT_FILES) + discovered))
+    if not paths:
+        print("STAMP CHECK INCOMPLETE: corpus discovery returned no file at all from %s, so this run "
+              "verified nothing (F-44/F-63) — check that CORPUS_TREES still name real directories in this "
+              "checkout." % (", ".join(CORPUS_TREES),))
+        return 2
     scanned = 0           # F-56: the PASS line must count files READ, not arguments spoken
     incomplete = []       # files where rule 2 ran but could judge nothing, or could not run at all
     unread = []           # F-63: named targets rule 1 could not read, so could not verify

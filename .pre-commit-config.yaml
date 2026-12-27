@@ -109,11 +109,16 @@ repos:
       # same commit; a checker-only commit — the normal shape of a gate fix — never would.
       # `tracked-secret-guard` below solves the same problem with `always_run: true`; the filter is
       # preferred here because it names what it protects and costs nothing on unrelated commits.
+      #
+      # Extended 2026-12-27 (F-44 follow-up) to add `changes/.*\.md`. #354 deliberately left that out, because
+      # the corpus then named only eight files and firing on a record would have printed a green self-test
+      # that never opened it — coverage theatre. The gate now discovers `changes/` and `docs/` as its corpus,
+      # so this line is substantive: a record with a bad stamp fails the commit that introduces it.
       - id: record-stamps
         name: Record Stamp Integrity
         entry: python3 scripts/maintenance/check-record-stamps.py --self-test
         language: system
-        files: ^(CHANGELOG\.md|AGENTS\.md|\.pre-commit-config\.yaml|docs/.*\.(md|txt)|scripts/maintenance/(check-record-stamps\.py|tests/.*\.sh))$
+        files: ^(CHANGELOG\.md|AGENTS\.md|\.pre-commit-config\.yaml|changes/.*\.md|docs/.*\.(md|txt)|scripts/maintenance/(check-record-stamps\.py|tests/.*\.sh))$
         pass_filenames: false
 
       # Added 2026-12-11 (issue #215). Fast LOCAL catch mirroring the CI job
