@@ -61,9 +61,21 @@ RULES
   shallow one — 45 days newer, `parents=` empty, and NO boundary caret, which is also why a caret cannot
   be the shallow test. `--git` now asks git (`rev-parse --is-shallow-repository`) and refuses rule 2 for
   every file of a shallow repository while still running rule 1, so the answer is INCOMPLETE with rc=2,
-  never a PASS. This matters today: five of the six `actions/checkout@v4` steps in .github/workflows use
-  the default depth of 1, so wiring `--git` into CI without `fetch-depth: 0` would buy a green that was
-  computed from a grafted history.
+  never a PASS. This matters today: 19 of the 20 `actions/checkout` steps across the five workflow files
+  do not override `fetch-depth`, so the default depth of 1 applies to every one of them except
+  `.github/workflows/infra-validate.yml:80`. Wiring `--git` into CI without `fetch-depth: 0` would buy a
+  green computed from a grafted history. (The count in this comment used to read "five of the six", a
+  number no measurement produced; corrected in #353 the same way section 10 of the #352 record was.)
+
+  F-63 (2026-12-27, found AFTER #352 had merged, by naming a corpus file from memory instead of
+  measuring it): rule 1 answered a target it could not read with SKIP and rc=0, so
+  `check-record-stamps.py does/not/exist.md` printed `STAMP CHECK PASS (0 file(s) ...)`. F-56 had
+  fixed the SUMMARY (it counted arguments spoken, not files read) while KEEPING that zero-file PASS,
+  and two self-test cases pinned the behaviour as the expected outcome. The justification in the code
+  was "the hook path, where every default exists" — a claim about the caller's arguments, not about
+  this program. Any caller can name a path, so renaming one evidence file turned the gate green by
+  shrinking rather than by verifying: the same class as F-44/F-56/F-62. Now an unreadable named target
+  exits 2 in BOTH modes, and a run that read no file can never print PASS.
 
 EXEMPTIONS — deliberately not findings
   * a stamp on a line that also carries a forward-looking marker (NEXT_RUN/`scheduled`/`owed`/
@@ -93,7 +105,9 @@ Exit: 0 clean, 1 new findings, 2 usage/IO error OR `--git` with no readable repo
       unreadable/absent `--git` target OR a shallow repository whose blame cannot be trusted — the
       fail-closed limbs of F-49, F-55/F-56 and F-61: being unable to run a check honestly is never
       reported as a PASS. The rule-1 path (what `--self-test` leaves running) keeps
-      SKIP + rc=0, but counts only files it actually read.
+      fail-closed limbs of F-49, F-55/F-56, F-61 and F-63: being unable to run a check is never
+      reported as a PASS. F-63 removed the last lenient limb — rule 1 used to answer an absent or
+      unreadable target with SKIP + rc=0 and printed PASS even when it had read nothing at all.
 """
 
 import collections
@@ -158,6 +172,14 @@ CAUSES = {"missing": "not found",
           "outside": "outside this repository, so blame cannot reach it",
           "shallow": "in a shallow clone, where blame sees a graft boundary instead of the commit "
                      "that carried the line"}
+
+
+def _causes(pairs):
+    """Name up to four unverified targets, then say how many more there were (F-49/F-63 wording)."""
+    detail = ", ".join("%s: %s" % (p, CAUSES[st]) for p, st in pairs[:4])
+    if len(pairs) > 4:
+        detail += ", +%d more" % (len(pairs) - 4)
+    return detail
 
 STAMP_DEBT_BASELINE = {
     "CHANGELOG.md:2026-09-19T15:00:00Z",
@@ -701,6 +723,9 @@ def self_test_rule2_claims():
         rc_mixed, out_mixed = run_main(a, "LEDGER.md", "no-such-file.md")
         rc_r1dir, out_r1dir = run_main1(a, "adir")
         rc_r1miss, out_r1miss = run_main1(a, "no-such-file.md")
+        rc_r1mix, out_r1mix = run_main1(a, "LEDGER.md", "no-such-file.md")
+        rc_r1ok, out_r1ok = run_main1(a, "LEDGER.md")
+        rc_r1none, out_r1none = run_main1(a)
         outdir = os.path.join(tmp, "outside-repo")
         os.makedirs(outdir)
         with open(os.path.join(outdir, "STRAY.md"), "w", encoding="utf-8") as fh:
@@ -748,8 +773,8 @@ def self_test_rule2_claims():
              rc_dir == 2 and "not a readable text file" in out_dir and "Traceback" not in out_dir, True),
             ("F-55: a binary target is the same fault, named (was UnicodeDecodeError out of main())",
              rc_bin == 2 and "Traceback" not in out_bin and "not a readable text file" in out_bin, True),
-            ("F-55: rule 1 alone (the hook path) also survives a directory — SKIP, rc=0, no crash",
-             rc_r1dir == 0 and "Traceback" not in out_r1dir and "SKIP (not a readable text file)"
+            ("F-55/F-63: rule 1 still survives a directory, but the run is REFUSED (was rc=0)",
+             rc_r1dir == 2 and "Traceback" not in out_r1dir and "SKIP (not a readable text file)"
              in out_r1dir, True),
             ("F-56: --git on a name that does not exist is INCOMPLETE and never a PASS",
              rc_miss == 2 and "STAMP CHECK PASS" not in out_miss and "SKIP (not found)" in out_miss,
@@ -757,8 +782,8 @@ def self_test_rule2_claims():
             ("F-56: a healthy target's findings still print beside the bad one (FAILED not swallowed)",
              rc_mixed == 2 and "STAMP CHECK FAILED: 1 stamp(s)" in out_mixed
              and "STAMP CHECK INCOMPLETE" in out_mixed, True),
-            ("F-56: rule 1 counts files READ — it used to count arguments spoken and print PASS(1)",
-             "STAMP CHECK PASS (0 file(s)" in out_r1miss and rc_r1miss == 0, True),
+            ("F-56/F-63: rule 1 counts files READ, and reading none is INCOMPLETE, never PASS",
+             rc_r1miss == 2 and "STAMP CHECK PASS" not in out_r1miss, True),
             ("F-57: a path outside the repository says 'outside this repository', not 'uncommitted'",
              rc_out == 2 and "outside this repository" in out_out
              and "not in any commit yet" not in out_out, True),
@@ -767,6 +792,21 @@ def self_test_rule2_claims():
             ("F-55 anti-vacuity: the fixture really is a directory and the blob really is undecodable",
              os.path.isdir(os.path.join(a, "adir"))
              and isinstance(_try_decode(os.path.join(a, "blob.bin")), UnicodeDecodeError), True),
+            # ---- F-63: a target that was never opened must never appear as a verdict ----
+            ("F-63: rule 1 on an absent named target exits 2 and prints no PASS (was rc=0, PASS(0))",
+             rc_r1miss == 2 and "read 0 of 1 target(s)" in out_r1miss, True),
+            ("F-63: naming one bad path beside one good file still refuses the run and names it",
+             rc_r1mix == 2 and "STAMP CHECK PASS" not in out_r1mix
+             and "no-such-file.md: not found" in out_r1mix
+             and "1 of 2 target(s) could not be read" in out_r1mix, True),
+            ("F-63: the default corpus in a checkout that lacks it verifies nothing, not PASS(8)",
+             rc_r1none == 2 and "STAMP CHECK PASS" not in out_r1none
+             and "read 0 of 8 target(s)" in out_r1none, True),
+            ("F-63 negative control: a readable named target still passes (not a blanket red)",
+             rc_r1ok == 0 and "STAMP CHECK PASS (1 file(s)" in out_r1ok, True),
+            ("F-63 anti-vacuity: that fixture really lacks every default AND holds a readable file",
+             not any(os.path.exists(os.path.join(a, p)) for p in DEFAULT_FILES)
+             and os.path.isfile(os.path.join(a, "LEDGER.md")), True),
         ]
         for label, got, want in cases:
             ok = want == got
@@ -1006,6 +1046,7 @@ def main(argv):
     cwd = os.getcwd()
     scanned = 0           # F-56: the PASS line must count files READ, not arguments spoken
     incomplete = []       # files where rule 2 ran but could judge nothing, or could not run at all
+    unread = []           # F-63: named targets rule 1 could not read, so could not verify
     # F-49: `--git` is an explicit request for rule 2. If no repository is reachable, say so and fail
     # — a rule-1-only run must never be printable as `STAMP CHECK PASS (… + commit-bound)`.
     if use_git and git_dir(cwd) is None:
@@ -1019,12 +1060,12 @@ def main(argv):
     for path in paths:
         findings, exempt, status, binding = scan(path, datetime.now(timezone.utc), use_git, cwd)
         if status in ("missing", "unreadable"):
-            # F-56: a target that cannot be read is not a pass. Under `--git` it is INCOMPLETE, like a
-            # target whose history cannot be read; under rule 1 (the `--self-test` hook path) it stays
-            # SKIP + rc=0 so that path's output is unchanged here, where every default exists.
+            # F-63: a target the caller named but cannot be read is not a pass, in EITHER mode.
+            # F-56 had corrected only the summary count and left rule 1 answering SKIP + rc=0, so a
+            # mistyped or renamed path printed `PASS (0 file(s))`. Being unable to look is a failure
+            # OF THE CHECK, not a verdict about the file.
             print("SKIP (%s): %s" % (CAUSES[status], path))
-            if use_git:
-                incomplete.append((path, status))
+            (incomplete if use_git else unread).append((path, status))
             continue
         if status in ("nogit", "unbound", "outside", "shallow"):
             # NOT a `continue`: an incomplete file may still carry rule-1 findings and those must print.
@@ -1055,13 +1096,23 @@ def main(argv):
               "instant, or mark a QUOTED value with the `%s` token."
               % (total, bound_clause, summary, QUOTED_TOKEN))
     if incomplete:
-        detail = ", ".join("%s: %s" % (p, CAUSES[st]) for p, st in incomplete[:4])
-        if len(incomplete) > 4:
-            detail += ", +%d more" % (len(incomplete) - 4)
+        detail = _causes(incomplete)
         print("STAMP CHECK INCOMPLETE: rule 2 was not verifiable for %d of %d file(s) — %s. "
               "Reporting this as a pass would hide that part of the checker judged nothing, or judged "
               "it against a history that is not the one the record was written into "
               "(F-49/F-50/F-61)." % (len(incomplete), len(paths), detail))
+        return 2
+    # F-63: the two limbs that used to finish green while verifying nothing. They print AFTER any
+    # FAILED line above, because INCOMPLETE outranks FAILED but must never replace it (#351).
+    if not scanned:
+        print("STAMP CHECK INCOMPLETE: this run read 0 of %d target(s), so it verified nothing "
+              "(F-63) — %s. A PASS here would be a claim about files that were never opened."
+              % (len(paths), _causes(unread)))
+        return 2
+    if unread:
+        print("STAMP CHECK INCOMPLETE: %d of %d target(s) could not be read and were NOT verified "
+              "— %s. Naming a target and skipping it proves nothing about it (F-63)."
+              % (len(unread), len(paths), _causes(unread)))
         return 2
     if total:
         return 1
