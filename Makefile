@@ -60,6 +60,11 @@ lint-changelog:  ## Check CHANGELOG.md rows are valid table rows (issue #134)
 	@echo "$(GREEN)Checking CHANGELOG table structure...$(NC)"
 	python3 scripts/maintenance/check-changelog-table.py --self-test
 
+# Floor, not an expected count: set at today's fixture total so ADDING a fixture never
+# needs an edit here, while wholesale deletion or a moved directory does. Override on the
+# command line to exercise the guard: make test-gates GATE_MIN_FIXTURES=99
+GATE_MIN_FIXTURES ?= 16
+
 .PHONY: test-gates
 test-gates:  ## Run the watchdog/helper gate fixtures (scripts/maintenance/tests/)
 # Fixed 2026-12-12 (audit sweep). The old recipe used `bash "$t" || exit 1`, which
@@ -68,14 +73,38 @@ test-gates:  ## Run the watchdog/helper gate fixtures (scripts/maintenance/tests
 # environmental failure there silently masked every later hv0x/pbs01 fixture - an
 # unmeasured quantity presented as a green suite (repo F-5 class). Now every fixture runs,
 # failures are collected, and the target exits non-zero if ANY failed.
+# Added 2026-12-27 (zero-coverage guard, changes/CHG-gate-fixture-zero-coverage.md).
+# This target is the enforcement point for the whole suite - infra-validate.yml runs it in
+# the changelog-guard job - so the target has to prove it measured something. Before this
+# change an empty or renamed fixture directory left the bash glob unexpanded: the loop ran
+# ONE iteration over the literal pattern, printed ran=1 beside a "No such file or
+# directory" line, and exited 1. That is non-zero, so the suite did not go green, but it
+# was reported as a failed fixture rather than as a suite that ran nothing, and a reader
+# could not tell a broken gate from a vanished one. Three structural states now abort with
+# rc=2 and their own line: the directory is missing, the glob matches no fixture, or the
+# count is under GATE_MIN_FIXTURES. A .sh in the directory that does not match test-*.sh
+# aborts too, because the glob would skip it and the suite would be smaller than it looks.
+# make exits 2 for any recipe failure, so the abort/failure distinction is carried by the
+# printed line and by make's own "Error N" suffix, not by make's exit status alone.
+# Proven in both directions by scripts/maintenance/tests/test-gate-coverage.sh.
 	@echo "$(GREEN)Running gate fixtures (independently, no fail-fast masking)...$(NC)"
-	@fail=0; ran=0; failed=""; \
-	for t in scripts/maintenance/tests/test-*.sh; do \
-		ran=$$((ran+1)) ; \
+	@GATE_DIR=scripts/maintenance/tests; \
+	if [ ! -d "$$GATE_DIR" ]; then printf 'GATE ABORT: %s is missing - the fixture suite cannot be measured, so it is not a pass\n' "$$GATE_DIR"; exit 2; fi; \
+	declare -a GATE_MATCHED=() GATE_STRAY=(); \
+	shopt -s nullglob; \
+	GATE_MATCHED=( $$GATE_DIR/test-*.sh ); \
+	for f in $$GATE_DIR/*.sh; do case "$$f" in */test-*.sh) : ;; *) GATE_STRAY+=( "$$f" ) ;; esac; done; \
+	shopt -u nullglob; \
+	if [ "$${#GATE_MATCHED[@]}" -eq 0 ]; then printf 'GATE ABORT: zero-coverage - %s/test-*.sh matched no fixture. An empty suite is not a green suite.\n' "$$GATE_DIR"; exit 2; fi; \
+	if [ "$${#GATE_STRAY[@]}" -ne 0 ]; then printf 'GATE ABORT: %s .sh file(s) in %s do not match test-*.sh, so the glob skips them: %s\nName them test-*.sh, or move a shared helper out of the fixture directory.\n' "$${#GATE_STRAY[@]}" "$$GATE_DIR" "$${GATE_STRAY[*]}"; exit 2; fi; \
+	if [ "$${#GATE_MATCHED[@]}" -lt $(GATE_MIN_FIXTURES) ]; then printf 'GATE ABORT: only %s fixture(s) matched, the floor is GATE_MIN_FIXTURES=$(GATE_MIN_FIXTURES). Restore the missing fixtures, or lower the floor in the Makefile as a deliberate act.\n' "$${#GATE_MATCHED[@]}"; exit 2; fi; \
+	echo "  coverage: $${#GATE_MATCHED[@]} fixture(s) matched, floor $(GATE_MIN_FIXTURES)"; \
+	fail=0; failed=""; \
+	for t in "$${GATE_MATCHED[@]}"; do \
 		echo "  -> $$t" ; \
 		if bash "$$t"; then : ; else fail=1 ; failed="$$failed $$t" ; fi ; \
 	done ; \
-	echo "--- gate summary: ran=$$ran fixture(s); failures:$${failed:- none} ---" ; \
+	echo "--- gate summary: ran=$${#GATE_MATCHED[@]} fixture(s); failures:$${failed:- none} ---" ; \
 	if [ "$$fail" -ne 0 ]; then echo "GATE FAILURE(S) above - not a pass"; exit 1; fi
 
 .PHONY: opa-test
