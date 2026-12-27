@@ -58,10 +58,52 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        # Added 2026-12-27 (F-44). Rule 2 needs commit history, and actions/checkout defaults to
+        # fetch-depth: 1 — 19 of the 20 checkout steps in this file leave it at that default. A shallow
+        # checkout does not merely weaken the check, it inverts it: git blame SUCCEEDS against a graft
+        # boundary whose committer-time is the fetch instant, so a broken stamp reads as vouched-for and
+        # the run prints PASS (F-61, measured). The step below therefore asserts the shape as well as
+        # running the gate, so a future edit that drops this line fails loudly instead of silently
+        # turning enforcement back off.
+        with:
+          fetch-depth: 0
 
       - name: CHANGELOG table check (self-test first, then the real scan)
         # stdlib-only python3, preinstalled on ubuntu-latest — no setup-python pin to verify
         run: python3 scripts/maintenance/check-changelog-table.py --self-test
+
+      - name: Record stamp gate, rule 1 + rule 2 (commit-bound) over the evidence corpus
+        # F-44: this gate existed for weeks before anything in CI ran it. Three layers, because a control
+        # that has never been observed to fail is not a control:
+        #   1. --self-test  — the checker proves it can still detect both stamp classes (80 cases, incl.
+        #      the F-61 shallow refusal and the F-63 empty-scan refusal);
+        #   2. --git        — the real corpus, with rule 2 binding every stamped line to its own commit;
+        #   3. the ratio    — the run must report N of N bound with N > 0, so a PASS obtained by scanning
+        #      nothing, or by binding only part of the corpus, fails here rather than printing green.
+        shell: bash
+        run: |
+          set -uo pipefail
+          if [[ "$(git rev-parse --is-shallow-repository)" != "false" ]]; then
+            echo "::error::checkout is shallow — rule 2 cannot be trusted from a grafted history (F-61)."
+            echo "::error::this job must keep fetch-depth: 0 on its actions/checkout step."
+            exit 1
+          fi
+          python3 scripts/maintenance/check-record-stamps.py --self-test
+          out="$(python3 scripts/maintenance/check-record-stamps.py --git 2>&1)"; rc=$?
+          printf '%s\n' "$out"
+          if [[ $rc -ne 0 ]]; then
+            echo "::error::stamp gate exited $rc — a ...Z stamp is not a verifiable past/committed instant."
+            exit "$rc"
+          fi
+          ratio="$(grep -oE 'commit-bound for [0-9]+ of [0-9]+' <<<"$out" | head -1)"
+          bound="${ratio#commit-bound for }"; bound="${bound%% *}"
+          total="${ratio##* of }"
+          if [[ -z "$ratio" || "$bound" != "$total" || "$bound" -eq 0 ]]; then
+            echo "::error::rule 2 bound '$bound' of '$total' stamped lines — a gate that binds nothing"
+            echo "::error::cannot report a pass over the corpus. Check the checkout depth and the file list."
+            exit 1
+          fi
+          echo "stamp gate OK: rule 2 bound $bound of $total stamped lines across the evidence corpus"
 
       - name: Watchdog / helper gate fixtures (must be able to fail)
         run: make test-gates

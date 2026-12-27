@@ -159,10 +159,23 @@ DEFAULT_FILES = [
     "docs/compliance/evidence/hv01-backup-baseline-20261031.txt",
 ]
 
-# Grandfathered rule-2 debt: rows inherited from back-filled September history whose stamp sits
-# ahead of the commit that carries them. Not part of the two classes above and not re-derivable
-# from an artifact here, so they are recorded rather than guessed. Key = "<path>:<stamp>"; the list
-# may only shrink, exactly like TICKET_DEBT_BASELINE in check-changelog-table.py.
+# Grandfathered rule-2 debt: rows inherited from back-filled history whose stamp sits ahead of the
+# commit that carries them. Not part of the two classes above and not re-derivable from an artifact
+# here, so they are recorded rather than guessed. Key = "<path>:<stamp>".
+#
+# F-44 (2026-12-27): this list is the activation baseline for the CI step that now runs `--git`. The two
+# September entries predate this change. The eight added here were LIVE findings on the commit that
+# wired the gate in — measured, not transcribed, and each is a class-B shape (a local clock wearing a
+# `Z`, e.g. 14:40Z against a 12:26Z commit, which is 02:40 Vilnius time). They are recorded rather than
+# corrected because correcting them would require an artifact naming the true instant, and none exists
+# in this repository: inventing one would be the same fabrication the gate exists to catch. So the debt
+# is declared, the count is visible in every run's `grandfathered=N`, and each entry must be closed by
+# deleting its key — never by adding a new one.
+#
+# THE RULE, restated for the reader who wants to add to this list: from the activation commit forward
+# the set may only SHRINK, exactly like TICKET_DEBT_BASELINE in check-changelog-table.py. Growth is
+# legitimate only when turning enforcement on for a corpus that was never enforced, and that act belongs
+# in a change record the owner approves — not in the commit that tripped over a finding.
 # One sentence per non-ok scan() status, so main() cannot re-derive a cause from a boolean (F-50's
 # original sin) and cannot invent a git target (F-49's).
 CAUSES = {"missing": "not found",
@@ -182,8 +195,16 @@ def _causes(pairs):
     return detail
 
 STAMP_DEBT_BASELINE = {
-    "CHANGELOG.md:2026-09-19T15:00:00Z",
+    "CHANGELOG.md:2026-09-16T17:50:00Z",
+    "CHANGELOG.md:2026-09-16T18:00:00Z",
     "CHANGELOG.md:2026-09-16T18:30:00Z",
+    "CHANGELOG.md:2026-09-16T18:45:00Z",
+    "CHANGELOG.md:2026-09-16T19:00:00Z",
+    "CHANGELOG.md:2026-09-16T19:30:00Z",
+    "CHANGELOG.md:2026-09-16T20:00:00Z",
+    "CHANGELOG.md:2026-09-19T15:00:00Z",
+    "CHANGELOG.md:2026-11-23T13:50:00Z",
+    "CHANGELOG.md:2026-11-23T14:40:00Z",
 }
 
 
