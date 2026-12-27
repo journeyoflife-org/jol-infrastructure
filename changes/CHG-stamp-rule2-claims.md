@@ -7,16 +7,29 @@ no host, VM, storage, switch, backup or credential is touched by this change or 
 
 ## 1. Summary
 
-#351 made rule 2 *run* in every checkout shape. This record covers five defects that were still
-inside rule 2 afterwards — four found while implementing the two follow-ups the owner asked for, and
-one of them (F-52) turns out to have been silently halving rule 2 since the checker was written on
-2026-11-01. All five are the same class as F-49: **the checker reports more than it verified.**
+#351 made rule 2 *run* in every checkout shape. This record covers twelve defects that were still
+inside that gate afterwards: five in rule 2's own logic (F-50…F-54, found while implementing the two
+follow-ups the owner asked for, F-52 having silently halved rule 2 since it was written), four in the
+code this PR had already pushed (F-55…F-58, found by self-reviewing its own head `34f95a4`), two in
+the evidence this record presented (F-59, F-60), and one — F-61 — found by carrying out the
+portability measurement this record had promised and not yet made. All of them are one class, F-49's
+class: **the control reports more than it verified.** F-59 and F-60 are the uncomfortable half of that
+sentence — the class is not confined to python, because a change record can print a confident table
+that was never measured against the thing it claims to describe. A thirteenth observation, F-62, came out of
+the same pass and is **not** fixed here — §11 says why. F-61 is the sharpest of them: the
+checker did not skip work, crash or guess, it asked git, git answered, and the answer described a
+history that is not the repository's. Measured, it predates this PR — the merged #351 file run in the
+same shallow clone prints `STAMP CHECK PASS (8 file(s), … + commit-bound; …)` with rc=0 and zero
+findings — but this PR is what dresses that wrong answer in a measured ratio, which is exactly why a
+claim in this record had to be executed rather than admired.
 
-F-52 is the one that matters. `git blame --line-porcelain` prints a header line for **every** line of
-the file, but the group-size field — the fourth one — only on a group's **first** line. The parser
-required that field, so it learned a commit time for one line per blame group. On `CHANGELOG.md` at
-`76d26eb`: 261 headers, 135 matched. Every other line was treated as "not blamed", so rule 2 skipped
-its comparison and the run still printed `STAMP CHECK PASS (… + commit-bound)`.
+F-52 is the one that matters operationally. `git blame --line-porcelain` prints a header line for
+**every** line of the file, but the group-size field — the fourth one — only on a group's **first**
+line. The parser required a fourth field (the merged pattern is `^([0-9a-f]{40}) \d+ (\d+) `, with
+the trailing space doing the requiring), so it learned one commit time per blame group. Measured on
+`CHANGELOG.md` in this branch: **262 headers, 136 of them carrying the field the parser demanded**.
+Every other line was treated as "not blamed", so rule 2 skipped its comparison and the run still
+printed `STAMP CHECK PASS (… + commit-bound)`.
 
 ## 2. Findings
 
@@ -27,10 +40,20 @@ its comparison and the run still printed `STAMP CHECK PASS (… + commit-bound)`
 | F-52 | the blame header regex required the optional group-size field, so only the **first line of each blame group** got a commit time | silent under-check (false PASS) | class-B stamp on line 2 of a one-commit file → `PASS … + commit-bound`; 135 of 261 headers matched on the real ledger |
 | F-53 | when blame refused (untracked path), `scan()` returned **empty** finding and exemption lists — rule 1 never ran either, and the file was labelled "no repository" | lost findings + wrong label | new file with a stamp 3 days ahead of now: the bad stamp was never printed |
 | F-54 | `scan()` resolved a relative `path` against the **process** cwd for `open()`/`exists()` but against `cwd` for `git -C` | latent trap | relative spellings answered `missing` while the absolute one answered `ok` |
+| F-55 | a `--git` target that exists but is not readable text raised straight out of `main()`: a directory gave `IsADirectoryError`, non-UTF-8 bytes gave `UnicodeDecodeError` | crash wearing a verdict | at `34f95a4`, `--git changes` → rc=1, **0 bytes on stdout**, 578 bytes of traceback; `--git bin.dat` → rc=1, 599 bytes. This branch: rc=2, 233 / 251 bytes of stdout, 95 / 123 bytes of stderr, no traceback |
+| F-56 | a target that could not be read printed SKIP and was **still counted** in the PASS line (`len(paths)`), so a run that read nothing claimed a pass over one file | false green | at `34f95a4`, `--git does-not-exist.md` → rc=0, `SKIP (not found)` then `STAMP CHECK PASS (1 file(s) … + commit-bound for 0 of 0 stamped line(s))`. This branch: rc=2, `STAMP CHECK INCOMPLETE … not found`, no PASS line |
+| F-57 | three different facts — no repository reachable, path not committed, path outside the repository — shared two labels, so a foreign path was called "not in any commit yet" | sends the operator to `git add` for a file that is not in any repository | git answered `fatal: '…/STRAY.md' is outside repository at '/tmp/f5051'`; `34f95a4` printed `STRAY.md: not in any commit yet`; this branch prints `outside this repository, so blame cannot reach it` |
+| F-58 | the all-zero-SHA constant was left behind with nothing reading it | dead code, **introduced by this PR's own rewrite** | occurrences of `UNCOMMITTED`: `24758a4` = 2 (definition + use in `commit_times`), `34f95a4` = 1 (definition only, because #352's parser moved to a digit-wise test), branch = 0 |
+| F-59 | §9 and §11 of this record, and the review comment posted on #352, name `make lint-stamps` as a caller of the checker | record asserts an unverified fact | `grep -ci stamp Makefile` = **0** targets. The absence is itself documented: `docs/audit/self-audit-control-effectiveness-20261105.md` states "**(c) `make lint-stamps` does not exist in HEAD**", and `changes/CHG-stamp-checker-worktree-blindspot.md:139` says so correctly. Only my new text got it wrong |
+| F-60 | three evidence tables in this record did not reproduce against the code they describe | record asserts evidence it never measured | §8 cited lines `145,146,187,190,192-195` for a commit whose live output reads `146,147,188,191,193,194,195,196`; §6 claimed a 5-FAIL forced fire for F-52 — the verbatim merged pattern instead exits rc=1 with **0** FAIL lines (`IndexError: no such group`), and the semantic revert gives 6; §9 claimed a doc-claims diff of 0 lines, measured 2 |
+| F-61 | in a shallow clone rule 2 reported a clean, fully-bound verdict computed from a **grafted** history: `git blame` succeeds, attributes the line to the boundary commit, and that commit's committer-time is the instant of the fetch | false green, and this PR's own improvement made it look more verified | one commit, three checkout shapes: fresh full clone rc=1 naming 8 findings, linked worktree byte-identical, `--depth 5` clone of the same object rc=0 `STAMP CHECK PASS (8 file(s) … + commit-bound for 533 of 533 stamped line(s); exempt: quoted=5, scheduler=13, superseded=21)`. `CHANGELOG.md:146` blames to `0ae2b323` committer-time `1795436804` in the full clone, to `ed50d43a` committer-time `1798383598` in the shallow one — 45 days newer, `parents=` empty, **no boundary caret**. The merged #351 file answers rc=0 with 0 findings in the same shallow clone, so the blind spot is inherited |
+| F-62 | the `Record Stamp Integrity` hook is filtered to `files: ^(CHANGELOG\.md\|AGENTS\.md\|docs/\.\*\.(md\|txt))$`, so a commit that changes **the checker itself** does not run `--self-test` | a gate that does not run when the gate is edited | observed on this very change: with only `scripts/maintenance/check-record-stamps.py` and this record staged, `pre-commit run` printed `Record Stamp Integrity…(no files to check)Skipped` and `CHANGELOG Table Structure…(no files to check)Skipped`. Not fixed here — §11 |
 
 F-50 and F-51 were raised in the author self-review of #351 (comment `8129050740`), which also
-reserved the numbers; F-52…F-54 are new. Highest finding number in use across the records on the
-remote refs was measured as F-49 before taking these.
+reserved the numbers; F-52…F-54 were found while implementing them (highest number in use across the
+records on the remote refs measured as F-49 at that point). F-55…F-58 came from self-reviewing the
+head this PR had already pushed, and F-59/F-60 from re-running this record's own evidence tables
+before asking anyone else to trust them. F-55 and above are taken by this record.
 
 ## 3. Root cause, in one sentence each
 
@@ -43,6 +66,24 @@ remote refs was measured as F-49 before taking these.
 - **F-53** — an error path returned the empty result of a rule that had not run, instead of the
   result of the rule that had.
 - **F-54** — two path bases in one function.
+- **F-55** — the only failure mode considered for `open()` was *absent*, already handled by the
+  `exists()` above it. Present-but-unreadable was left to the interpreter, and an uncaught exception
+  exits 1, which is the code a caller reads as "the gate found something".
+- **F-56** — the summary counted the *request* (`len(paths)`) instead of the *work* (`scanned`).
+  Same original sin as F-50: a boolean or a length standing in for a measurement.
+- **F-57** — the label was derived from `git_dir(cwd)`, a fact about the current directory, when the
+  discriminating evidence was already sitting in the exception text git had produced.
+- **F-58** — a rewrite that replaced how a fact is tested without deleting the old test's name.
+- **F-59** — a caller list written from intention ("what the hook and `make lint-stamps` do") instead
+  of read from the Makefile. The mistake is in the sentence, not in the code.
+- **F-60** — tables written once from an intermediate run, then edited in place as the work moved
+  under them. Evidence that is typed rather than pasted goes stale silently.
+- **F-61** — "git answered" was read as "git answered truthfully". A graft boundary is a real commit
+  with a real committer-time; it is just not the commit that carried the line, and nothing in the
+  blame output separates the two. The comment this PR wrote for F-52 asserted the opposite — that a
+  boundary commit is recognisable by its caret and its time is therefore usable — and that assertion
+  was measured false: the shallow answer carried no caret at all. Pattern-matching blame text is not a
+  history-integrity check; asking git `rev-parse --is-shallow-repository` is.
 
 ## 4. What changed
 
@@ -52,7 +93,8 @@ remote refs was measured as F-49 before taking these.
    `any(c != "0" for c in sha)` rather than an equality against `UNCOMMITTED`.
 2. `scan()` returns a 4-tuple `(findings, exemptions, status, (bound, stamped))`. `stamped` counts
    non-exempt `…Z` stamps — each one is an assertion about an instant — and `bound` counts those that
-   have a commit time. Status is now `ok`, `missing`, `nogit` or `unbound` (F-50).
+   have a commit time. Status is now `ok`, `missing`, `unreadable`, `nogit`, `unbound`, `outside` or
+   `shallow` (F-50, F-55, F-57, F-61).
 3. `scan()` on a blame refusal keeps `times` empty and **still runs rule 1**, then labels the file
    `unbound` when a repository is reachable and `nogit` when it is not (F-53). A file with no
    assertions is not "incomplete" — refusing it would turn the gate red on every stamp-free new
@@ -66,18 +108,48 @@ remote refs was measured as F-49 before taking these.
 7. INCOMPLETE no longer swallows the FAILED count: both lines print, exit stays 2. (This was minor 4
    of the #351 self-review; F-50 makes the two conditions co-occur routinely, so leaving it would
    have shipped a known bad interaction.)
+8. `scan()` catches `OSError` and `UnicodeDecodeError` around the read, writes one sentence to stderr
+   naming the path and the reason, and returns `unreadable` (F-55). `main()` prints
+   `SKIP (not a readable text file): path`; under `--git` the file then joins INCOMPLETE and exits 2.
+9. A `CAUSES` table holds one sentence per non-ok status, so `main()` cannot re-derive a cause from a
+   boolean (F-50's original sin) and cannot invent a git target (F-49's). The PASS line now reports
+   `scanned`, the number of files actually read, not the number of arguments spoken (F-56).
+10. The blame refusal is classified from git's own words: `outside repository` → `outside`, otherwise
+    repository reachable → `unbound`, otherwise `nogit` (F-57). Matching on text is deliberate — it is
+    the only evidence that separates two of the three cases, and it is quoted from the child process
+    rather than from a guess about the directory.
+11. The dead constant is deleted and the comment says where the all-zero SHA is actually detected
+    (F-58).
+12. The exit-code contract in the module docstring was rewritten to match: an absent or unreadable
+    `--git` target is now fail-closed (2), and the rule-1 path that the hook leaves running keeps its
+    SKIP-plus-0 behaviour but counts only what it read.
+13. `is_shallow()` asks git `rev-parse --is-shallow-repository`, falling back to the presence of a
+    `shallow` graft list under `--git-common-dir` for a git too old for the question, and `scan()`
+    refuses rule 2 for **every file** of a shallow repository while still running rule 1; `shallow`
+    joins the `CAUSES` table and the INCOMPLETE statuses, so the answer is rc=2 naming the graft
+    (F-61). The refusal is deliberately per file rather than an early `return 2` in `main()`: an early
+    return would abandon rule 1 too, which is the F-53 mistake, and a shallow CI checkout would then
+    catch nothing at all. Because it is a repository-level question it is shape-independent the way
+    F-49 requires — a linked worktree of a shallow clone is shallow, and the answer comes from the
+    common dir, not from the directory in front of the process.
 
 ## 5. Evidence — the self-test
 
 `python3 scripts/maintenance/check-record-stamps.py --self-test` from `/tmp/f5051` at this commit:
 
 ```
-rc=0   ok lines=58   FAIL lines=0   stderr=0 bytes   leftover temp dirs=0
+rc=0   ok lines=75   FAIL lines=0   stderr=0 bytes   leftover /tmp/stamp-* = 0
 ```
 
-42 before this PR (the F-49 set), 16 new case lines: F-50 ×5, F-51 ×3, F-52 ×3, F-53 ×4, reporting ×1.
-Three consecutive runs produced identical counts and an empty stderr; no fixture directory survives
-the `finally`. The new fixture builds four real repositories with one pinned commit date
+Composition, counted by case label in that run: F-49 ×9, F-50 ×5, F-51 ×3, F-52 ×3, F-53 ×4,
+F-55 ×4, F-56 ×3, F-57 ×2, F-61 ×8, `reporting` ×1, F-26 ×4, F-27 ×5, and 24 cases whose label carries
+no finding id (the original class A/B/exemption table plus the sanity check). The growth is measured at
+every step rather than summed — `--self-test` printed **42** ok lines at `76d26eb`, **58** at
+`34f95a4`, **67** at this commit's own previous state and **75** now, each run rc=0 with 0 FAIL lines.
+
+Three consecutive runs produced byte-identical stdout, zero stderr bytes and zero surviving
+`/tmp/stamp-*` directories; no fixture directory survives the `finally`. Every fixture builds real
+repositories with pinned commit instants
 (`GIT_*_DATE`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, identity passed per call), so
 the class-B stamps stay "past relative to now, future relative to their commit" whenever it runs.
 
@@ -89,69 +161,132 @@ Two cases exist specifically to stop the test being vacuous:
 - `F-51 anti-vacuity` — asserts, **inside** the baseline patch, that the raw spellings
   (`./LEDGER.md:…`, `/abs/LEDGER.md:…`, `../LEDGER.md:…`) are *not* baseline keys while the
   normalised one is. Otherwise the census agreement could be attributed to the test data.
+- `F-55 anti-vacuity` — asserts the fixture really is a directory (`os.path.isdir`) and the blob
+  really raises `UnicodeDecodeError` when read as UTF-8, through a helper rather than through the
+  checker's own code path. Without it, "no traceback" would be provable by a fixture that had quietly
+  stopped being unreadable.
 
 ## 6. Evidence — forced fire
 
-Each mutant is the current file with one fix reverted, run as `--self-test` in the same worktree.
+Each mutant is this branch's file with one fix reverted by an **exact string swap**: the shipped
+expression quoted in §4, replaced by the pre-fix expression the same section names. Every mutant is
+compiled before use, then run as `--self-test` in the same worktree; five load-bearing swaps are quoted
+verbatim in §15. The table below is the harness output pasted, not retyped — that choice is the F-60
+correction, and retyping it is what produced the previous revision of this section. A mutant that
+does not compile is now reported as such instead of being scored: my first draft of the F-55 swap left
+an `except` hanging off an `if`, and the resulting SyntaxError exited 1 with FAIL lines, which reads
+exactly like a fired gate.
 
-| Mutant | rc | FAILs | Findings named |
-| --- | --- | --- | --- |
-| F-52 restored (group-size field required) | 1 | 5 | F-50, F-51, F-52 |
-| F-50 restored (bare `+ commit-bound`) | 1 | 2 | F-50 |
-| F-51 restored (key on the spoken path) | 1 | 1 | F-51 |
-| F-53 restored (`return [], [], "nogit"` early) | 1 | 4 | reporting, F-53 |
-| F-53 label inverted (untracked → "no repository") | 1 | 1 | F-53 |
-| F-54 restored (no path resolution) | 1 | 1 | F-51 |
-| over-refusal (`if unavailability:` without the stamp guard) | 1 | 1 | F-53 |
-| ordering (INCOMPLETE returns before FAILED prints) | 1 | 3 | F-50, reporting, F-53 |
-| **control, unmutated** | **0** | **0** | — |
+| Mutant (exact string swap) | rc | FAILs | Findings the FAILs name | shape |
+| --- | --- | --- | --- | --- |
+| F-49  git_dir blind to worktrees | 1 | 1 | F-49 | clean FAILs |
+| F-50  bare '+ commit-bound' | 1 | 2 | F-50 | clean FAILs |
+| F-50  no 'unbound' status | 1 | 2 | F-50 | clean FAILs |
+| F-51  key on the spoken path | 1 | 1 | F-51 | clean FAILs |
+| F-52  group-size field required | 1 | 6 | F-50,F-51,F-52,F-56 | clean FAILs |
+| F-53  early return kills rule 1 too | 1 | 4 | F-53,F-57,reporting | clean FAILs |
+| F-53  label inverted | 1 | 3 | F-49,F-53,F-57,both ways | clean FAILs |
+| F-54  no path resolution | 1 | 1 | F-51 | clean FAILs |
+| F-55  unreadable target raises out (pre-fix shape) | 1 | 1 | F-50,F-51,F-52 | clean FAILs |
+| F-55  unreadable named as 'not found' | 1 | 3 | F-55 | clean FAILs |
+| F-56  PASS counts arguments | 1 | 1 | F-56 | clean FAILs |
+| F-56  skips never count | 1 | 4 | F-55,F-56 | clean FAILs |
+| F-57  outside repo mislabelled | 1 | 1 | F-57 | clean FAILs |
+| F-61  a graft trusted, refusal removed | 1 | 3 | F-61 | clean FAILs |
+| F-61  over-refusal, every repository shallow | 1 | 11 | F-49,F-50,F-51,F-52,F-56,F-61,reporting | clean FAILs |
+| F-61  the shallow question is never asked | 1 | 4 | F-61,anti-vacuity | clean FAILs |
+| **control, unmutated** | **0** | **0** | — | clean |
 
-No mutant produces a green run, and none fires for the wrong reason: each names the finding it
-breaks. The F-52 mutant also reddens F-50/F-51 cases, which is expected — with one time per group,
-the binding ratio and the census both change.
+Four rows have to be read rather than pasted:
+
+- **The F-55 pre-fix row fires for the right family but not through my cases.** The swap reinstates the
+  bare `open()`, so `IsADirectoryError` — an `OSError` — is caught by the section's own
+  `except (OSError, RuntimeError, SubprocessError)` and the one FAIL line *is* the abort message,
+  quoted from the run: `FAIL F-50/F-51/F-52: the claims fixture could not be built ([Errno 21] Is a
+  directory: '/tmp/stamp-claims-…/bound/adir')`. That proves the shipped code really did raise and that
+  the catch-all is load-bearing, but it is a fixture abort, not a discriminating assertion — the shape
+  column says `clean FAILs` only because no traceback escaped. The row below it is the discriminator:
+  change the status from `unreadable` to `missing` and exactly the three F-55 cases fail.
+- **The F-53 label-inverted row reddens F-49 and F-57 too**, because the inverted expression is the one
+  the outside-repo branch falls through to. One swap, three claims broken — expected.
+- **The F-61 over-refusal row reddens 11 cases naming six findings**, which is the right behaviour for a
+  checker that trusts no history: F-49/F-50/F-51/F-52/F-56 all assert *positive* verdicts measured from
+  real clones, and none survive a refusal that fires everywhere.
+- **The two discriminating F-61 mutants fail differently.** Deleting the refusal body fails 3 cases;
+  making `is_shallow()` return the constant `False` (never asking git) fails 4, including both
+  anti-vacuity cases. The second is the one that matters: a fixture that still went green while git was
+  never asked would have proved nothing about shallow repositories.
+
+No mutant produces a green run. The **verbatim merged pattern** (`^([0-9a-f]{40}) \d+ (\d+) ` dropped
+into this branch unchanged, which is what a reader of the previous revision would have tried, since
+that table said "F-52 restored") exits rc=1 with **0 FAIL lines** and `IndexError: no such group`: the
+merged pattern has no named groups, so `head.group("sha")` cannot work against the new parser. An rc=1
+with no FAIL lines is a crash, not a forced fire — which is why the F-52 row above reverts the pattern
+*semantically* (keep the names, require the field) instead.
 
 ## 7. Evidence — A/B against the merged #351 file
 
-Same fixtures, same machine, one run; "merged #351" is `git show 24758a4:scripts/maintenance/…`.
+One run of each file against the same freshly built fixtures on the same machine. "merged #351" is
+`git show 24758a4:scripts/maintenance/check-record-stamps.py`. Fixture clock for this run: wall clock
+`2026-12-27T21:00Z`, fixture commit `2026-11-12T21:00Z`, class-B stamp `2026-12-02T21:00Z`. The summary
+lines quoted in the cells are pasted from that run, with `…` marking a cut inside a sentence.
 
-| Fixture | merged #351 | this PR |
+| Fixture | merged #351 (`24758a4`) | this PR |
 | --- | --- | --- |
-| class-B stamp on a blame continuation line | rc=0 `PASS … + commit-bound` | rc=1, names `LEDGER.md:2 … future of its own commit (2026-11-12T20:0XZ)` |
-| stamped line staged but never committed | rc=0 `PASS … + commit-bound` | rc=2 `INCOMPLETE … not in any commit yet` |
-| untracked new file, stamp 3 days ahead of now | rc=2, **finding never printed** | rc=2, `ERROR NEW.md:1 … future of now` **and** `STAMP CHECK FAILED: 2 stamp(s)` |
-| `CHANGELOG.md` spelled 4 ways | 1 / 3 / 3 / 3 findings, grandfathered only for the bare spelling | 8 / 8 / 8 / 8 findings, `grandfathered=2` in all four |
+| class-B stamp on a blame continuation line (2 lines, 1 commit) | rc=0 `STAMP CHECK PASS (1 file(s), every Z-labelled stamp is a real past instant + commit-bound; exempt: none)` — line 2 never compared | rc=1, `ERROR LEDGER.md:2 … future of its own commit`, `STAMP CHECK FAILED: 1 stamp(s) are not verifiable UTC instants + commit-bound for 2 of 2 stamped line(s)` |
+| the only stamped line is staged, never committed | rc=0 `PASS … + commit-bound` | rc=2 `STAMP CHECK INCOMPLETE: rule 2 was not verifiable for 1 of 1 file(s) — LEDGER.md: not in any commit yet. …`, no PASS line |
+| one committed stamp **plus** one staged stamp (partial binding) | rc=0 `PASS … + commit-bound`, no number | rc=0 `PASS … + commit-bound for 1 of 2 stamped line(s)` — still a pass, deliberately: §11, §12 item 4 |
+| untracked file, stamp 3 days ahead of now | rc=2 `STAMP CHECK INCOMPLETE: rule 2 could not run for 1 of 2 file(s); reporting this as a pass would hide…` and **the bad stamp is never printed**, no FAILED line | rc=2: `ERROR NEW.md:1 … future of now`, `STAMP CHECK FAILED: 1 stamp(s) … + commit-bound for 1 of 2`, **and** `STAMP CHECK INCOMPLETE: rule 2 was not verifiable for 1 of 2 file(s) — NEW.md: not in any commit yet. …` |
+| the real `CHANGELOG.md` spelled 4 ways (bare, `./`, absolute, `../` from `docs/`) | `1/gf2`, `3/gf-NO`, `3/gf-NO`, `3/gf-NO` | `8/gf2`, `8/gf2`, `8/gf2`, `8/gf2` |
+| **F-61:** the real corpus in three checkout shapes of ONE commit — full clone, linked worktree, `--depth 5` clone | shallow: rc=0 `STAMP CHECK PASS (8 file(s) … + commit-bound; exempt: quoted=5, scheduler=13, superseded=21)`, **0 findings** | this limb landed as a correction, so the A/B is against the branch state before it rather than against `24758a4`: same script, same shallow tree — before rc=0 `PASS … + commit-bound for 533 of 533 stamped line(s)`; after rc=2 `STAMP CHECK INCOMPLETE: rule 2 was not verifiable for 8 of 8 file(s) — CHANGELOG.md: in a shallow clone, where blame sees a graft boundary instead of the commit that carried the line, … +4 more`, no PASS. The full clone and the linked worktree are **unaffected**: old vs new `diff` → 0 lines, rc=1 with the same 8 findings, and the two shapes byte-identical to each other |
+
+`N/gfX` means: N finding lines matched the path-agnostic pattern `^ERROR \S*CHANGELOG\.md:`, and
+whether the run reported `grandfathered=2`. Three harness traps are recorded here because each nearly
+produced a false result: the checker echoes the path **as spoken**, so a counter anchored on
+`^ERROR CHANGELOG` scored 0 for three of the four spellings and made the merged file look already fixed;
+building the third spelling with `os.path.join(root, "/abs/path")` silently discards the left operand,
+which turned cell 3 into a duplicate of cell 1 (it read `1/gf2` until the fixture was corrected to
+`3/gf-NO`, the shape the F-51 row describes); and a checkout-shape comparison is only a checkout-shape
+comparison if each run happens **inside** its own tree, because the checker takes its corpus from the
+process working directory — running both shapes from one shell would have printed the same answer twice
+and looked like proof of shape independence.
 
 ## 8. Evidence — the real corpus
 
-`--git` over the eight `DEFAULT_FILES`, measured in a fresh single-worktree clone of this commit (so
-every line in the corpus is committed and the ratio sits at its maximum):
+`--git` with no arguments, i.e. the eight `DEFAULT_FILES`, measured in a fresh single-worktree clone of
+the pushed commit so every corpus line is committed and the binding ratio sits at its maximum:
 
 ```
-STAMP CHECK FAILED: 8 stamp(s) … + commit-bound for 533 of 533 stamped line(s)
-(exempt: grandfathered=2, quoted=5, scheduler=13, superseded=21)
+STAMP CHECK FAILED: 8 stamp(s) are not verifiable UTC instants + commit-bound for 533 of 533 stamped
+line(s) (exempt: grandfathered=2, quoted=5, scheduler=13, superseded=21)
 ```
 
-Before this PR the same command printed `1 stamp(s)` and no ratio at all. Measured mid-work, with this
-PR's ledger row added but still uncommitted, the same corpus read `532 of 533` — the one unbound line
-was that new row, which is precisely the F-50 case the checker now names instead of hiding.
-
-The merged #351 reported **1**. The seven extra rows are pre-existing data, not new rules — rule 2
-had simply never compared them because they sat on continuation lines:
+The merged #351 file, same corpus on the same machine, printed `1 stamp(s)` and no ratio at all. The
+seven extra rows are pre-existing data, not new rules — rule 2 had simply never compared them, because
+they sat on blame continuation lines:
 
 ```
-CHANGELOG.md:145 2026-11-23T14:40:00Z  vs commit 2026-11-23T12:26Z   (0ae2b323)  known from #351
-CHANGELOG.md:146 2026-11-23T13:50:00Z  vs 2026-11-23T12:26Z          (0ae2b323)  newly visible
-CHANGELOG.md:187 2026-09-16T17:50:00Z  vs 2026-09-16T15:16Z          (aa66ae8b)  newly visible
-CHANGELOG.md:190 2026-09-16T18:00:00Z  vs 2026-09-16T17:27Z          (35c70861)  newly visible
-CHANGELOG.md:192 2026-09-16T18:45:00Z  vs 2026-09-16T18:02Z          (374ff70a)  newly visible
-CHANGELOG.md:193 2026-09-16T19:00:00Z  vs 2026-09-16T18:02Z          (374ff70a)  newly visible
-CHANGELOG.md:194 2026-09-16T19:30:00Z  vs 2026-09-16T18:02Z          (374ff70a)  newly visible
-CHANGELOG.md:195 2026-09-16T20:00:00Z  vs 2026-09-16T18:02Z          (374ff70a)  newly visible
+CHANGELOG.md:146 2026-11-23T14:40:00Z  vs commit 2026-11-23T12:26Z  (0ae2b323)  the one #351 could see
+CHANGELOG.md:147 2026-11-23T13:50:00Z  vs 2026-11-23T12:26Z         (0ae2b323)  newly visible
+CHANGELOG.md:188 2026-09-16T17:50:00Z  vs 2026-09-16T15:16Z         (aa66ae8b)  newly visible
+CHANGELOG.md:191 2026-09-16T18:00:00Z  vs 2026-09-16T17:27Z         (35c70861)  newly visible
+CHANGELOG.md:193 2026-09-16T18:45:00Z  vs 2026-09-16T18:02Z         (374ff70a)  newly visible
+CHANGELOG.md:194 2026-09-16T19:00:00Z  vs 2026-09-16T18:02Z         (374ff70a)  newly visible
+CHANGELOG.md:195 2026-09-16T19:30:00Z  vs 2026-09-16T18:02Z         (374ff70a)  newly visible
+CHANGELOG.md:196 2026-09-16T20:00:00Z  vs 2026-09-16T18:02Z         (374ff70a)  newly visible
 ```
 
-Line numbers are as of this commit, i.e. **after** this PR's ledger row was prepended — measured
-before that row they were one lower (145, 146, 187, 190, 192-195). The stamps and commits are the
-stable identifiers, so cite those, not the numbers.
+These are the numbers this branch prints, **after** this PR's ledger row was prepended. The same eight
+stamps read in `git show 76d26eb:CHANGELOG.md` sit at lines `145,146,187,190,192,193,194,195` —
+measured by `grep -n "^| <stamp> |"` in both copies, not assumed. The previous revision of this record
+printed that second set inside a sentence describing the first, which is F-60's §8 limb: a stale table
+plus a claim about which measurement it was. Stamps and commits are the stable identifiers; cite those.
+
+Mid-work, with the ledger row present but still uncommitted, the same command reads
+`+ commit-bound for 532 of 533` and names the unbound line — precisely the case the old caption hid
+behind `+ commit-bound`. Two self-referential facts worth stating: `CHANGELOG.md` is in
+`DEFAULT_FILES`, so editing a ledger row moves the count quoted above; `changes/` is **not** in
+`DEFAULT_FILES`, so the stamps written in this record are convention, not gate-enforced.
 
 Six of the seven are September back-fill rows — the exact population `STAMP_DEBT_BASELINE` was
 created for ("rows inherited from back-filled September history whose stamp sits ahead of the commit
@@ -164,13 +299,18 @@ is unchanged here, and the corpus stays red by design.
 
 | Gate | Result |
 | --- | --- |
+| Gate | Result |
+| --- | --- |
+| `--self-test` (×3 consecutive runs) | rc=0, **ok=75, fail=0, skip=0**, stderr 0 bytes, stdout byte-identical across the three runs, `/tmp/stamp-*` left behind = 0 |
 | `make test-gates` | rc=0, `gate summary: ran=18 fixture(s); failures: none` |
-| `check-changelog-table.py --self-test` | rc=0 |
-| `check-changelog-table.py --git CHANGELOG.md` | rc=0 |
-| `check-doc-claims.py` | rc=0; output **byte-identical** to the same run in a pristine `76d26eb` worktree (`diff` → 0 lines), so no debt baseline shifted |
-| rule-1-only `check-record-stamps.py` (what the hook and `make lint-stamps` do) | rc=0, text unchanged: `PASS (8 file(s) … exempt: quoted=5, scheduler=13, superseded=21)` |
-| `pre-commit` on commit | all hooks pass: TruffleHog, CHANGELOG Table Structure, Record Stamp Integrity (`--self-test`), tracked-artifact secret guard, trailing-whitespace, end-of-file, merge-conflict, private-key, large-file |
-| portability | fresh **single-worktree clone** of this commit: rc=0, 58 ok, 0 FAIL, stderr 0 bytes, run twice; **shallow clone** (`--depth 5`, so blame lands on boundary commits): rc=0, 58 ok, 0 FAIL — the boundary-caret branch is exercised, not just tolerated |
+| `check-changelog-table.py --self-test` / `--git CHANGELOG.md` | rc=0 / rc=0 (`NOTE: 1 grandfathered non-strict stamp(s)`, unchanged) |
+| `check-doc-claims.py` | rc=0, debt `A=1 B=8 C=1 D=1`. **Not** byte-identical to the same run in a pristine `76d26eb` clone: measured `diff` = 4 lines, i.e. two changed lines, `B debt CHANGELOG.md: 2 asserted permanence claim(s) at line(s) 155,214` → `… 156,215`. One prepended ledger row shifts every later line; the debt *set* is unchanged, which is the claim that mattered (F-60) |
+| rule-1 output, base file vs this file, **same corpus** | rc=0 both, `diff` → **0 lines**. This is the exact text the pre-commit hook prints, and it is unchanged |
+| rule-1 output, base file in a pristine `76d26eb` clone vs this file here | differs by **one line number**: the `stamp-quoted` review list reads `CHANGELOG.md:147` there and `:148` here. Not a behaviour change — the ledger row this PR prepended moved the corpus. The previous revision blurred these two comparisons, which is the third limb of F-60 |
+| `--git` over the real corpus, three checkout shapes of one commit | fresh full clone: rc=1, 8 findings, `+ commit-bound for 533 of 533 stamped line(s)`, `exempt: grandfathered=2, quoted=5, scheduler=13, superseded=21`. Linked worktree of that clone: **byte-identical output**. `--depth 5` clone of the same commit: **before F-61** rc=0 with 0 findings and `PASS … + commit-bound for 533 of 533`; **with F-61** rc=2, `STAMP CHECK INCOMPLETE: rule 2 was not verifiable for 8 of 8 file(s)` naming the graft on every file and printing no PASS. Old vs new in the two trustworthy shapes: `diff` → 0 lines |
+| who actually calls this checker | `.pre-commit-config.yaml` hook `Record Stamp Integrity` runs `--self-test` with `pass_filenames: false`; **`make lint-stamps` does not exist** (`grep -ci stamp Makefile` = 0) — the earlier citation of it was F-59; CI runs neither `--git` nor the checker (F-44, open) |
+| `pre-commit` on the commit carrying this line | rc=0 with every applicable hook **Passed**: TruffleHog, Tracked-Artifact Secret Guard, trim trailing whitespace, fix end of files, check for merge conflicts, detect private key, don't commit to branch, check for added large files, and the two stamp gates **CHANGELOG Table Structure** and **Record Stamp Integrity** (the latter runs `--self-test`, so 75 cases ran inside the commit). Terraform/yaml/shellcheck hooks Skipped — no files to check. **F-62 observed twice in one PR**: with only this record staged in a later amend of the same commit, both stamp gates reported `(no files to check)Skipped`, so the commit that edits the checker can be the commit that never runs it |
+| cost | `--self-test`, best of five, same machine: **0.10 s** at `76d26eb`, **0.25 s** at this commit's previous state, **0.38 s** with the F-61 fixture — the increase is fixtures that build repositories, not scans. Corpus `--git`: 0.43 s → 0.44 s (rule 2 now asks one extra git question per file), rc=1 by design in both cases |
 | git version | 2.53.0 |
 
 ## 10. What callers will see differently
@@ -184,6 +324,25 @@ is unchanged here, and the corpus stays red by design.
   but F-44 must not be wired before §12 is decided, or every PR goes red on pre-existing rows.
 - `STAMP_DEBT_BASELINE` matching is spelling-independent from now on, so an invocation from a
   subdirectory can no longer invent debt.
+- A `--git` target that cannot be read now exits **2** with a sentence. At the pushed head a directory
+  gave a traceback with rc=1 — which a caller reading only the exit code cannot distinguish from "the
+  gate found a violation" — and an absent name gave rc=0 with a PASS line that had read nothing.
+- The count in the PASS line is **files read**, not arguments spoken. Eight paths of which three are
+  absent now prints `PASS (5 file(s) …)`: a smaller and correct number. Anything grepping that integer
+  will see it change.
+- A path outside the repository is described as outside the repository, so the operator is not sent to
+  `git add` a file that is in no repository.
+- **A shallow checkout of this repository can no longer pass rule 2.** `--git` there exits **2** with
+  `rule 2 was not verifiable for N of N file(s) — …: in a shallow clone, where blame sees a graft
+  boundary instead of the commit that carried the line`, and rule-1 findings still print above it. This
+  is the caller-visible limb of F-61 and it is the one that decides F-44: `actions/checkout@v4` defaults
+  to depth 1, and five of the six checkout steps in `.github/workflows` do not override it, so wiring
+  `--git` into CI as written would today produce rc=2 rather than the false green it produced before
+  this fix (measured: the merged #351 file in a shallow clone printed rc=0 with zero findings).
+- **Partial binding still passes.** A file whose stamped lines are partly uncommitted prints
+  `+ commit-bound for 1 of 2` and exits 0; only a file where rule 2 bound *nothing* escalates to 2.
+  That line is where F-50's fix stops and over-refusal begins, and §5 pins it with a case rather than
+  leaving it incidental. Tightening it is an owner call — §12 item 4.
 
 ## 11. Deliberately not done
 
@@ -195,6 +354,25 @@ is unchanged here, and the corpus stays red by design.
   with F-44.
 - The imprecise "git too old" sentence (minor 5 of that review), and `DEFAULT_FILES` being a
   hardcoded eight-path corpus (the F-49 record's own §11 item 4).
+- **Escalating per unbound *line* instead of per unbound *file*.** The ratio already discloses the
+  count, and making every in-flight edit fail-close the gate would train people to reach for
+  `--no-verify`, which is a worse control than the gap it closes. §12 item 4.
+- **Anything that would exercise the F-55 UTF-8 limb against real data.** `git ls-files --eol` reports
+  **0 binary files of 700 tracked paths**, so that half of the fix is proven by fixture only. The
+  directory limb is live today — `--git changes` is the argument that hits it.
+- **Per-line graft detection.** F-61 refuses the whole repository because the graft list says the
+  history is truncated, not which lines it truncates. A finer answer would need blame to be compared
+  against `git log` reachability per line, which is a second parser to get wrong, and the coarse refusal
+  already turns the false green into a loud rc=2.
+- **Making `is_shallow()` fail closed when git answers neither question.** A git older than 2.15 with no
+  readable `--git-common-dir` answers `False`, i.e. the checker trusts the history it cannot prove
+  complete. Measured irrelevant here (git 2.53.0 answers `--is-shallow-repository`), disclosed because
+  it is the one place in this change where an unknown is resolved in the trusting direction.
+- **Adding `fetch-depth: 0` to the CI checkout steps.** That is F-44's scope, and this record argues it
+  must be part of that change (see §10, §12 item 3), not a follow-up to it.
+- **Adding the `lint-stamps` target this record used to cite.** Its absence is F-44's scope, and
+  deciding whether the checker should have a make entry point is not this PR's call; here F-59 is
+  corrected in prose only.
 
 ## 12. Decisions queued for the owner
 
@@ -205,14 +383,27 @@ is unchanged here, and the corpus stays red by design.
    the second needs instants I must not invent.
 2. `CHANGELOG.md:146`/`:147` (the 2026-11-23 `14:40:00Z` and `13:50:00Z` rows): same shape as the #351 record's open item — the
    true instant of that run is unproven, so they stay red.
-3. Merge order: this PR makes the corpus visibly redder. If F-44 is on a board, do it **after** 1.
+3. Merge order: this PR makes the corpus visibly redder. If F-44 is on a board, do it **after** 1, and
+   with `fetch-depth: 0` on the checkout that runs the gate — F-61 makes a shallow CI checkout exit 2
+   rather than pass, which is safe but useless: the depth fix is what turns that red into a signal.
+4. Should a file with **some** unbound stamped lines exit 2 as well, or is printing
+   `+ commit-bound for 1 of 2` on the PASS line sufficient disclosure? This PR chose the latter (§10,
+   §11) because a hook that reddens on every uncommitted edit gets bypassed. If the owner wants the
+   stricter rule it is a two-line change plus one case inversion in §5.
 
 ## 13. Rollback
 
-One `git revert` of the merge commit: the checker returns to claiming `+ commit-bound` unconditionally,
-rule 2 goes back to one line per blame group, untracked files lose their rule-1 findings again, and the
-grandfathered baseline becomes spelling-sensitive again. No data, no host, no credential is involved,
-so reverting cannot strand anything; the two records and the ledger row revert with it.
+One `git revert` of the merge commit returns the checker to: claiming `+ commit-bound` unconditionally,
+learning one commit time per blame group, dropping rule-1 findings whenever blame refuses, a
+spelling-sensitive grandfathered baseline, a traceback for an unreadable target, a PASS line that counts
+arguments instead of files, one label shared by "no repository" and "outside the repository", and trust
+in a shallow clone's blame verdict — the last of those is the one an operator is most likely to hit
+without noticing, because every CI checkout is shallow. It
+also returns this record to the F-59/F-60 text, which is the argument for keeping the corrections in
+the same commit rather than a later cleanup pass. No data, no host and no credential is involved, so
+reverting cannot strand anything; the two records and the ledger row revert with it. Nothing in the
+repository depends on the new behaviour being present: rule 2 is advisory, CI does not call it (F-44),
+and §8's eight findings are pre-existing rows that the old parser simply never looked at.
 
 ## 14. Self-disclosures
 
@@ -229,27 +420,135 @@ so reverting cannot strand anything; the two records and the ledger row revert w
    (it failed loudly, rc=1, which is the right behaviour for a broken checker but was not a passing
    test); and the anti-vacuity case asserted on the patched baseline *after* the `finally` restored it,
    so it could never have been true. Both corrected; the case now captures its verdict inside the patch.
-3. **Scope grew from two findings to five.** The owner asked for F-50 and F-51. F-52/F-53/F-54 were
-   found while implementing them, are in the same function and the same class, and shipping F-50 as
-   written would have printed a ratio produced by the F-52 parser — i.e. a new accurate-looking claim
-   resting on a broken count. Judgement: they cannot be split without leaving a known-false statement
-   in the merged tree. If the owner prefers them split, the natural seam is F-52 alone (parser) with
-   F-50/F-51/F-53/F-54 after it; the self-test cases are separable by finding prefix.
+3. **Scope grew from two findings to five, and then to eleven.** The owner asked for F-50 and F-51.
+   F-52/F-53/F-54 were found while implementing them, in the same function and the same class, and
+   shipping F-50 as written would have printed a ratio produced by the F-52 parser — a new
+   accurate-looking claim resting on a broken count. F-55…F-58 came from reviewing the head that scope
+   had already pushed, and F-59/F-60 from trying to reproduce this record's own tables. Judgement: none
+   of them can be split off without leaving a known-false statement in the merged tree. If the owner
+   prefers them split, the natural seams are the parser (F-52 alone), then the reporting layer
+   (F-50/F-51/F-53/F-54), then the input-handling layer (F-55/F-56/F-57/F-58); the self-test cases are
+   separable by finding prefix, and the record's sections map to those seams one to one.
 4. **The minor-4 reporting reorder is included although it was not requested**, because F-50 makes
    INCOMPLETE and FAILED co-occur, and the shipped code returned before printing the finding count.
    Minors 3 and 5 of the #351 review are NOT included (§11).
+5. **F-59 is my own false statement, twice.** This record cited `make lint-stamps` as a caller in §9 and
+   §11, and the review comment I posted on #352 repeated it. `grep -ci stamp Makefile` = 0. The rest of
+   the repository already documents the target's absence — see
+   `changes/CHG-stamp-checker-worktree-blindspot.md:139` — so the
+   error was introduced by *writing prose about a tool instead of running it*. The posted comment is
+   edited publicly with a visible note rather than quietly rewritten.
+6. **F-60: three of this record's own tables did not reproduce.** §8's line numbers were the
+   pre-prepend set presented as the post-prepend set; §6's F-52 row cannot be produced by the swap it
+   describes (rc=1 with 0 FAIL lines, `IndexError: no such group`); §9's "byte-identical, diff 0 lines"
+   measured 2 lines. Each was corrected by re-running and pasting, not by editing the row — which is
+   the actual lesson, and the reason §8 now states both sets.
+7. **The byte counts in my posted review (686 / 700) are not what a fresh measurement gives
+   (578 / 599).** They came from an invocation with different traceback depth, so they were not wrong so
+   much as unquotable. §2 now cites the stable facts — rc=1, zero bytes on stdout, a traceback — and the
+   measured sizes from this run. Being patched in the comment.
+8. **Five defects in my own evidence harness surfaced during this pass, and each one could have
+   produced a false record entry:** (a) `$?` expanded *after* a `$(basename …)` in the same word, so
+   every exit code in that block printed 0 and a traceback exit nearly got written up as a clean run;
+   (b) the A/B finding counter was anchored on `^ERROR CHANGELOG`, which missed `./`, absolute and `../`
+   spellings because the checker echoes the path as spoken — it reported 0 findings for the merged file
+   and looked like proof it had already been fixed; (c) `os.path.join(root, "/abs/path")` discards
+   `root`, so the absolute spelling silently became a duplicate of the bare one and the F-51 evidence
+   disappeared; (d) the first F-55 mutant was syntactically invalid and its rc=1 was nearly recorded as
+   a forced fire; (e) I built the wrong fixture for §7 row 2 (mixed binding instead of wholly unbound),
+   "disproved" the record, and the record turned out to be right. (a)–(c) are measurement bugs, not
+   typos: they fail in the direction of agreement, which is the direction a record must not trust.
+9. **A second commit, not an amend.** `34f95a4` is cited by the review comment already posted on #352,
+   so rewriting it would break the artifact that references it; nothing public is force-pushed and the
+   history shows the correction as a correction. The second commit itself was then **amended** (once per
+   verification round, never after a push): `dc99f7a` was never cited by any artifact, so replacing it
+   breaks nothing, and the alternative — a third commit whose only job is F-61 — would leave a known
+   false green in the branch history that a reviewer of the intermediate state could quote.
+10. **F-61 exists because this record refused to write a number it had not measured.** §9 of the revision
+   committed as `dc99f7a` carried two rows that said, literally, "filled in after the commit below". That
+   is the only reason the shallow clone was ever run. Had §9 been written from the expectation that a
+   clone, a worktree and a shallow clone agree — the claim the previous record made and that F-49 exists
+   to police — the false green would have merged with a passing evidence table attached to it. Deferred
+   measurements are therefore not neutral placeholders; they are the last honest step before a claim.
+11. **The F-52 comment in this PR was false and F-61 disproved it.** `34f95a4` shipped the sentence that a
+   caret-prefixed SHA marks "a boundary commit (history edge, e.g. a shallow fetch) whose time is real,
+   so it is accepted". Two things were wrong: the shallow graft printed no caret, and its time, while
+   real, is the wrong commit's. The comment is corrected in place rather than deleted, because a reader
+   comparing the shipped pattern needs to know why accepting a caret is still the right call for a
+   grafted-but-correctly-detected boundary.
+12. **F-62 was found by running the gate, not by auditing it.** The hook output quoted in §9 is the
+   evidence: the self-test that proves this checker can fail did not run for the commit that changed it.
+   It is left unfixed for the same reason an earlier row of this ledger refused to bundle a Makefile
+   change into a fixture change — see §11 — and because changing a `files:` filter alters what every
+   commit in the repository runs, which needs its own blast-radius measurement.
 
 ## 15. Reproduce it
 
 ```bash
-# Runs on: ubuntu (workstation) — any clone of this branch
+# Runs on: ubuntu (workstation) — any clone of this branch. No host, no credential, no mutation.
 [ "$(hostname)" = ubuntu ] || { echo "WRONG HOST: $(hostname)"; exit 1; }
 SC=scripts/maintenance/check-record-stamps.py
-python3 "$SC" --self-test | tail -3                    # 58 ok, 0 FAIL, rc=0
-python3 "$SC" --git CHANGELOG.md | tail -2             # 8 findings, + commit-bound for N of N
-git show 24758a4:$SC > /tmp/old.py; python3 /tmp/old.py --git CHANGELOG.md | tail -1   # 1 finding
-python3 -c "import re,subprocess;o=subprocess.run(['git','blame','--line-porcelain','--','CHANGELOG.md'],capture_output=True,text=True).stdout;print('headers',len(re.findall(r'(?m)^[0-9a-f]{40} \d+ \d+(?: \d+)?$',o)),'with-4th-field',len(re.findall(r'(?m)^[0-9a-f]{40} \d+ \d+ ',o)))"
+python3 "$SC" --self-test > /tmp/st.out 2>/tmp/st.err; echo "rc=$? ok=$(grep -c '^ok' /tmp/st.out) fail=$(grep -c '^FAIL' /tmp/st.out) err=$(wc -c </tmp/st.err)"
+python3 "$SC" --git > /tmp/cor.out 2>&1; grep -E '^(ERROR|STAMP CHECK FAILED)' /tmp/cor.out | cut -c1-100
+git show 76d26eb:$SC > /tmp/base.py; diff <(python3 /tmp/base.py 2>&1) <(python3 "$SC" 2>&1) >/dev/null \
+  && echo "rule-1 output identical to the base file"
+git show 34f95a4:$SC > /tmp/head.py                  # F-55/F-56 as shipped at the previous head
+python3 /tmp/head.py --git changes >/dev/null 2>/tmp/h1.err; echo "head dir: rc=$? err=$(wc -c </tmp/h1.err)B traceback=$(grep -c '^Traceback' /tmp/h1.err)"
+python3 /tmp/head.py --git does-not-exist.md >/tmp/h2.out 2>&1; echo "head absent: rc=$? $(tail -1 /tmp/h2.out | cut -c1-90)"
+python3 "$SC" --git does-not-exist.md >/tmp/n2.out 2>&1; echo "branch absent: rc=$? $(tail -1 /tmp/n2.out | cut -c1-90)"
+git show 24758a4:$SC > /tmp/old.py; python3 /tmp/old.py --git CHANGELOG.md | tail -1 | cut -c1-60
+python3 - <<'PY'                                      # the whole of F-52 in one measurement
+import re, subprocess
+o = subprocess.run(["git", "blame", "--line-porcelain", "--", "CHANGELOG.md"],
+                   capture_output=True, text=True).stdout
+print("headers", len(re.findall(r"(?m)^(?:\^)?[0-9a-f]{7,40} \d+ \d+(?: \d+)?$", o)),
+      "with-4th-field", len(re.findall(r"(?m)^(?:\^)?[0-9a-f]{7,40} \d+ \d+ \d+$", o)))
+PY
 ```
 
-The last line is the whole of F-52 in one measurement: **261 headers, 135 with the field the old
-parser required.**
+That last line prints **262 / 136** in this branch and **261 / 135** at `76d26eb`. So 136 of 262 headers
+carried the field the shipped parser demanded, and the remaining 126 lines — half the ledger — were
+never compared to their own commit at all.
+
+The §7 A/B and §6 mutant batteries build throwaway repositories under `/tmp`. The recipe, because the
+harness itself is not committed: one commit dated 45 days ago holding two stamped lines so the second
+is a blame *continuation* line; a third line appended and only `git add`-ed; a fourth file left
+untracked carrying a stamp three days ahead of now. Run both the `24758a4` copy and this copy at it
+with `--git`, with `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, pinned `GIT_*_DATE`, and
+every inherited `GIT_DIR`/`GIT_WORK_TREE`/`GIT_INDEX_FILE` variable **removed from the environment** — a
+leaked pointer makes the fixture see the outer repository, which is F-49's own trap, and a harness that
+falls into it reports green.
+
+The F-61 geometry is reproducible without any harness, because the fixture is committed:
+
+```bash
+[ "$(hostname)" = ubuntu ] || { echo "WRONG HOST: $(hostname)"; exit 1; }
+python3 - <<'PY'                                      # the shallow refusal, live, in two shapes
+import subprocess, tempfile, os, shutil
+tmp = tempfile.mkdtemp()
+subprocess.run(["git", "clone", "-q", "--no-hardlinks", "file://" + os.getcwd(),
+                os.path.join(tmp, "full")], check=True)
+subprocess.run(["git", "clone", "-q", "--depth", "5", "--no-hardlinks", "file://" + os.getcwd(),
+                os.path.join(tmp, "shallow")], check=True)
+for shape in ("full", "shallow"):
+    print(shape, "is-shallow =", subprocess.run(
+        ["git", "-C", os.path.join(tmp, shape), "rev-parse", "--is-shallow-repository"],
+        capture_output=True, text=True).stdout.strip())
+    for script in ("/tmp/pre-f61.py", "scripts/maintenance/check-record-stamps.py"):
+        r = subprocess.run(["python3", script, "--git"], cwd=os.path.join(tmp, shape),
+                           capture_output=True, text=True)
+        print("  %-22s rc=%d %s" % (script, r.returncode,
+              [l for l in r.stdout.splitlines() if l.startswith("STAMP CHECK")][-1][:88]))
+shutil.rmtree(tmp)
+PY
+```
+
+Five of the §6 swaps verbatim, so the table can be rebuilt without guessing:
+
+| Row | shipped | reverted to |
+| --- | --- | --- |
+| F-49 | `proc = _git(["rev-parse", "--absolute-git-dir"], cwd)` | `proc = None if not os.path.isdir(os.path.join(cwd, ".git")) else _git([…])` |
+| F-52 | `BLAME_HEAD` ending `(?: (?P<count>\d+))?$` | the same pattern with the field required: `(?P<final>\d+) (?P<count>\d+)$` |
+| F-55 | `except (OSError, UnicodeDecodeError) as exc:` → `return [], [], "unreadable", (0, 0)` | the bare `with open(…)` (pre-fix shape), or the same return carrying `"missing"` (status-only variant) |
+| F-56 | `% (scanned, bound_clause, summary)` | `% (len(paths), bound_clause, summary)` |
+| F-61 | `if is_shallow(cwd):` then `times = {}` / `unavailability = "shallow"` | the same guard with `and False` (graft trusted: 3 FAILs), or `if True:` (over-refusal: 11 FAILs), or `is_shallow()` returning `False` without asking git (4 FAILs, both anti-vacuity cases among them) |
