@@ -24,7 +24,8 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 FAIL=0
-pass() { printf '  PASS  %s\n' "$1"; }
+PASS=0
+pass() { PASS=$((PASS + 1)); printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; FAIL=$((FAIL + 1)); }
 
 # --- Extract the real gate region ------------------------------------------
@@ -119,6 +120,21 @@ if hasnt "$PRUNE_ABSENT"; then pass "T5 prose output not read as absence"; else 
 run_case schema-drift
 if has 'carries no id field'; then pass "T6 renamed field detected as parser blindness"; else fail "T6 schema change not detected"; fi
 if hasnt "$PRUNE_ABSENT"; then pass "T6 parser blindness not reported as job absence"; else fail "T6 schema change read as 'no prune job'"; fi
+
+# Executed-count gate. An aborted assertion runs NEITHER its pass nor its
+# fail branch -- a bad expansion inside `cmd && pass "..." || fail "..."`
+# aborts the whole AND-OR list before either call -- so a vanished check
+# lowers the tally silently and the fixture still exits 0. The number below
+# is what this fixture executes today (see changes/CHG-fixture-executed-count-gates.md);
+# adding or removing an assertion must change it deliberately, and the
+# failure message names the cause rather than reporting a green run.
+EXPECTED_ASSERTIONS=17
+executed=$((PASS + FAIL))
+if (( executed != EXPECTED_ASSERTIONS )); then
+    printf '  FAIL  vanished-assertion: %d of %d assertions executed (pass=%d fail=%d)\n' "$executed" "$EXPECTED_ASSERTIONS" "$PASS" "$FAIL"
+    FAIL=$((FAIL + 1))
+fi
+printf 'assertions: %d/%d executed\n' "$executed" "$EXPECTED_ASSERTIONS"
 
 printf '\ngate 4 read-state fixture: %s\n' "$([[ $FAIL -eq 0 ]] && echo 'ALL PASS' || printf '%s FAILURE(S)\n' "$FAIL")"
 if [[ $FAIL -gt 0 ]]; then exit 1; fi
