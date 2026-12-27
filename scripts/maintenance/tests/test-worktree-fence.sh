@@ -210,7 +210,16 @@ echo ""
 # is what this fixture executes today (see changes/CHG-fixture-executed-count-gates.md);
 # adding or removing an assertion must change it deliberately, and the
 # failure message names the cause rather than reporting a green run.
-EXPECTED_ASSERTIONS=30
+# Fixture group 7 is deliberately environment-adaptive: with one live worktree
+# there is nothing to compare against, so it emits a single 'skipped' report
+# instead of the three live assertions. The expectation mirrors that predicate
+# rather than pinning one number -- both figures measured: 30 in a two-worktree
+# checkout, 28 in a fresh single-worktree clone, which is what CI sees.
+if (( ${LIVE_WT:-0} < 2 )); then
+    EXPECTED_ASSERTIONS=28
+else
+    EXPECTED_ASSERTIONS=30
+fi
 executed=$((PASS + FAILED))
 if (( executed != EXPECTED_ASSERTIONS )); then
     printf '  FAIL  vanished-assertion: %d of %d assertions executed (pass=%d fail=%d)\n' "$executed" "$EXPECTED_ASSERTIONS" "$PASS" "$FAILED"
