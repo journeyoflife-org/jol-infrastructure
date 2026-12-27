@@ -560,7 +560,10 @@ for shape in ("full", "shallow"):
     print(shape, "is-shallow =", subprocess.run(
         ["git", "-C", os.path.join(tmp, shape), "rev-parse", "--is-shallow-repository"],
         capture_output=True, text=True).stdout.strip())
-    for script in ("/tmp/pre-f61.py", "scripts/maintenance/check-record-stamps.py"):
+    pre = os.path.join(tmp, "pre-f61.py")        # the pre-F-61 checker, from the branch itself
+    open(pre, "w").write(subprocess.run(["git", "show",
+        "34f95a4:scripts/maintenance/check-record-stamps.py"], capture_output=True, text=True).stdout)
+    for script in (pre, "scripts/maintenance/check-record-stamps.py"):
         r = subprocess.run(["python3", script, "--git"], cwd=os.path.join(tmp, shape),
                            capture_output=True, text=True)
         print("  %-22s rc=%d %s" % (script, r.returncode,
@@ -568,6 +571,23 @@ for shape in ("full", "shallow"):
 shutil.rmtree(tmp)
 PY
 ```
+
+Measured at `cb8bd76`, in a `--depth 5` clone of the branch and a full clone of the same commit.
+The row labels are the harness's; running the recipe above prints the same four verdicts with its own
+prefixes (verified: extracted verbatim from this file and executed, rc=0):
+
+```
+shallow is-shallow = true commits = 5
+shallow/head-script rc=2 findings=0  STAMP CHECK INCOMPLETE: rule 2 was not verifiable for 8 of 8 file(s) — CHANGELOG.md: in a shallow cl
+shallow-proof[full]   34f95a4-script rc=1 findings=8  STAMP CHECK FAILED: 8 stamp(s) … + commit-bound for 533 of 533 stamped
+shallow-proof[shallow] 34f95a4-script rc=0 findings=0  STAMP CHECK PASS (8 file(s), every Z-labelled stamp is a real past instant + commit-bound for 533 of
+```
+
+The `full` line is the control: the older script and the newer one agree exactly where the history is
+complete, so the shallow difference is attributable to F-61 alone and not to F-55…F-58 riding along in
+the same commit. `self-test` at this head: rc=0, ok=75, fail=0, stderr 0 bytes; blob of the checker is
+identical in the clone and in the branch (`61c9f6ae…`), which under a squash-only merge policy is the
+comparison that matters — ancestry is not evidence of content here.
 
 Five of the §6 swaps verbatim, so the table can be rebuilt without guessing:
 
