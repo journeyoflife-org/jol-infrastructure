@@ -30,6 +30,18 @@ RULES
   rule 2  no `...Z` stamp may be later than the commit that introduced its line (retro audit;
           this is the only rule that catches class B, which is in the past but ahead of itself)
 
+  F-49 (2026-12-27): rule 2 was silently SKIPPED in every linked git worktree. Its enable test was
+  `os.path.isdir(".git")`, and there `.git` is a FILE holding a `gitdir:` pointer, so `times` came
+  back empty, no line ever received a commit time, and the run still printed
+  `STAMP CHECK PASS (… + commit-bound)` — a green that executed one of the two rules. Measured at
+  bf98c3c on one identical tree (CHANGELOG.md blob d3db593a9a3a): plain clone rc=1 naming the real
+  violation, linked worktree rc=0. The tell is the exemption census, because `grandfathered=2` can
+  only be produced inside the rule-2 branch and was absent from the worktree answer. `git_dir()` now
+  asks git itself (`rev-parse --absolute-git-dir`), which answers for a primary checkout, a linked
+  worktree and a submodule alike, and `--git` where no repository resolves exits 2 instead of
+  quietly downgrading to rule 1. `self_test()` holds a case that builds a real clone plus a real
+  linked worktree and requires the two verdicts to agree.
+
 EXEMPTIONS — deliberately not findings
   * a stamp on a line that also carries a forward-looking marker (NEXT_RUN/`scheduled`/`owed`/
     `window`/`until`/`first run`/`verify`/`before`/`fires`/`due`/`plan`): those are real future
@@ -54,14 +66,19 @@ Usage:
     check-record-stamps.py --self-test               # prove the checker can FAIL first
     check-record-stamps.py --git CHANGELOG.md        # add rule 2 (blame each line to its commit)
 
-Exit: 0 clean, 1 new findings, 2 usage/IO error.
+Exit: 0 clean, 1 new findings, 2 usage/IO error OR `--git` with no readable repository — the last is
+      F-49's fail-closed limb: being unable to check rule 2 is never reported as a PASS.
 """
 
 import collections
+import contextlib
+import io
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timedelta, timezone
 
 STAMP = re.compile(r"(?P<dt>\d{4}-\d{2}-\d{2})[T ](?P<tm>\d{2}:\d{2}(?::\d{2})?)Z")
@@ -140,14 +157,60 @@ def window_for(line, start, end, lines=None, no=None):
     return base[left:i + (end - start) + CONTEXT], i - left
 
 
-def commit_times(path):
-    """line number -> committer datetime of the commit that last touched that line."""
+class RuleTwoUnavailable(Exception):
+    """`--git` was asked for and the commit history cannot be read. Never a silent PASS."""
+
+
+# An inherited GIT_* pointer wins over `git -C` and would make the call answer about some OTHER
+# repository. pre-commit exports GIT_DIR/GIT_INDEX_FILE into hook processes and this module runs both
+# by hand and from hooks, so the environment is normalised rather than trusted.
+GIT_ENV_KEYS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_PREFIX")
+
+
+def git_env(extra=None):
+    """Environment for a git call: ambient minus every GIT_* pointer listed, plus `extra`."""
+    env = {k: v for k, v in os.environ.items() if k not in GIT_ENV_KEYS}
+    if extra:
+        env.update(extra)
+    return env
+
+
+def _git(argv, cwd=".", extra_env=None):
+    """Run git against `cwd`, returning the CompletedProcess, or None if git cannot start."""
     try:
-        out = subprocess.run(["git", "blame", "--line-porcelain", "--", path],
-                             capture_output=True, text=True, check=True).stdout
-    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
-        sys.stderr.write("WARN: git blame failed (%s); rule 2 skipped for %s\n" % (exc, path))
-        return {}
+        return subprocess.run(["git", "-C", cwd] + list(argv), capture_output=True, text=True,
+                              env=git_env(extra_env))
+    except OSError:
+        return None
+
+
+def git_dir(cwd="."):
+    """Absolute git dir governing `cwd`, or None when cwd is not inside a repository.
+
+    Shape-independent on purpose (F-49): `os.path.isdir(".git")` is false in a linked worktree,
+    where `.git` is a file, and in a submodule — so it answered "no repository" for the layouts
+    this repo is routinely used in.
+    """
+    proc = _git(["rev-parse", "--absolute-git-dir"], cwd)
+    if proc is None or proc.returncode != 0:
+        return None
+    return proc.stdout.strip() or None
+
+
+def commit_times(path, cwd="."):
+    """line number -> committer datetime of the commit that last touched that line.
+
+    Raises RuleTwoUnavailable instead of returning an empty map: an empty map is indistinguishable
+    from "no line is committed yet", and the caller would then print a PASS having checked nothing.
+    """
+    proc = _git(["blame", "--line-porcelain", "--", path], cwd)
+    if proc is None:
+        raise RuleTwoUnavailable("git could not be executed")
+    if proc.returncode != 0:
+        raise RuleTwoUnavailable("git blame rc=%d: %s"
+                                 % (proc.returncode, proc.stderr.strip()[:200]))
+    out = proc.stdout
     times, sha, cur = {}, None, None
     for line in out.splitlines():
         head = re.match(r"^([0-9a-f]{40}) \d+ (\d+) ", line)
@@ -196,12 +259,21 @@ def is_exempt(line, match, lines=None, no=None):
     return exemption(line, match, lines, no) is not None
 
 
-def scan(path, now, use_git):
+def scan(path, now, use_git, cwd="."):
+    """(findings, exemptions, status); status is "ok", "missing" or "nogit"."""
     if not os.path.exists(path):
         return [], [], "missing"
     with open(path, encoding="utf-8") as fh:
         lines = fh.readlines()
-    times = commit_times(path) if use_git and os.path.isdir(".git") else {}
+    if not use_git:
+        times = {}
+    else:
+        try:
+            times = commit_times(path, cwd)
+        except RuleTwoUnavailable as exc:
+            sys.stderr.write("ERROR: --git asked for rule 2 but it cannot run on %s: %s\n"
+                             % (path, exc))
+            return [], [], "nogit"
     findings, exempt = [], []
     for no, text in enumerate(lines, 1):
         for match in STAMP.finditer(text):
@@ -222,6 +294,104 @@ def scan(path, now, use_git):
                                      "future of its own commit (%s)"
                                      % times[no].strftime("%Y-%m-%dT%H:%MZ")))
     return findings, exempt, "ok"
+
+
+def _fixture_git(argv, cwd=None, env=None):
+    """git for self-test fixtures: explicit environment, never the caller's repository."""
+    full = ["git"] + (["-C", cwd] if cwd else []) + list(argv)
+    proc = subprocess.run(full, capture_output=True, text=True, env=env)
+    if proc.returncode != 0:
+        raise RuntimeError("%s rc=%d: %s" % (" ".join(argv), proc.returncode,
+                                             proc.stderr.strip()[:200]))
+    return proc.stdout
+
+
+def self_test_checkout_shape():
+    """F-49: one commit must give ONE verdict from a clone and from a linked worktree.
+
+    This is the case whose absence was the defect. Rule 2 used to be enabled by
+    `os.path.isdir(".git")`, which is false in a linked worktree, so there the checker ran rule 1
+    only and printed PASS. The fixture carries a class-B stamp — 20 days ahead of the commit that
+    introduces it, 10 days in the past — so rule 1 is blind to it by construction and only rule 2
+    can fail it.
+    """
+    if shutil.which("git") is None:
+        print("skip F-49: git is not on PATH here, so the checkout-shape case cannot run")
+        return 0
+    failed = 0
+    tmp = tempfile.mkdtemp(prefix="stamp-shape-")
+    try:
+        now = datetime.now(timezone.utc)
+        commit_at = now - timedelta(days=30)
+        stamp = (commit_at + timedelta(days=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        iso = commit_at.strftime("%Y-%m-%dT%H:%M:%S+00:00")
+        # Hermetic: strip every ambient GIT_* pointer, ignore system and global config (a
+        # commit.gpgsign or user identity on the operator box must not decide the outcome), and pin
+        # the commit instant so the fixture stays valid whenever it runs.
+        env = git_env({"GIT_AUTHOR_DATE": iso, "GIT_COMMITTER_DATE": iso,
+                       "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+        identity = ["-c", "user.name=self-test", "-c", "user.email=self-test@invalid",
+                    "-c", "commit.gpgsign=false", "-c", "gc.auto=0"]
+        row = "| %s | @self-test | class-B fixture row | repo | #0 |\n" % stamp
+        repo = os.path.join(tmp, "repo")
+        os.makedirs(repo)
+        with open(os.path.join(repo, "LEDGER.md"), "w", encoding="utf-8") as fh:
+            fh.write(row)
+        _fixture_git(["init", "-q"], cwd=repo, env=env)
+        _fixture_git(["add", "LEDGER.md"], cwd=repo, env=env)
+        _fixture_git(identity + ["commit", "-q", "-m", "fixture"], cwd=repo, env=env)
+        clone = os.path.join(tmp, "clone")
+        _fixture_git(["clone", "-q", repo, clone], env=env)
+        wtree = os.path.join(tmp, "clone-wt")
+        _fixture_git(["worktree", "add", "--detach", "-q", wtree, "HEAD"], cwd=clone, env=env)
+        bare = os.path.join(tmp, "bare")
+        os.makedirs(bare)
+        with open(os.path.join(bare, "LEDGER.md"), "w", encoding="utf-8") as fh:
+            fh.write(row)
+
+        c_find, c_exempt, c_status = scan(os.path.join(clone, "LEDGER.md"), now, True, clone)
+        w_find, w_exempt, w_status = scan(os.path.join(wtree, "LEDGER.md"), now, True, wtree)
+        # Deliberate negative case: scan() writes an ERROR line because rule 2 genuinely cannot
+        # run there. Capturing it keeps a green hook output free of the word ERROR, and the
+        # assertions below are what the case is worth. Nothing about production reporting changes.
+        with contextlib.redirect_stderr(io.StringIO()) as captured:
+            b_find, b_exempt, b_status = scan(os.path.join(bare, "LEDGER.md"), now, True, bare)
+        b_error_kept = "cannot run" in captured.getvalue()
+
+        cases = [
+            ("F-49: fixture really holds both shapes (clone dir + worktree FILE), else vacuous",
+             os.path.isdir(os.path.join(clone, ".git"))
+             and os.path.isfile(os.path.join(wtree, ".git")), True),
+            ("F-49: git_dir() resolves in BOTH shapes (the old isdir test answered None here)",
+             bool(git_dir(clone)) and bool(git_dir(wtree)), True),
+            ("F-49: blame times non-empty in BOTH shapes — rule 2 executed, not merely printed",
+             len(commit_times(os.path.join(clone, "LEDGER.md"), clone)) > 0
+             and len(commit_times(os.path.join(wtree, "LEDGER.md"), wtree)) > 0, True),
+            ("F-49: clone catches the class-B stamp via rule 2, not rule 1",
+             c_status == "ok" and len(c_find) == 1 and "own commit" in c_find[0][2], True),
+            ("F-49: LINKED WORKTREE catches it too (before F-49 it caught nothing, silently)",
+             w_status == "ok" and len(w_find) == 1 and "own commit" in w_find[0][2], True),
+            ("F-49: the two shapes agree line-for-line, exemption-for-exemption",
+             c_find == w_find and c_exempt == w_exempt and c_status == w_status, True),
+            ("F-49: git_dir() is None outside a repository", git_dir(bare) is None, True),
+            ("F-49: no repository -> status 'nogit', never a rule-1-only PASS",
+             b_status == "nogit", True),
+            ("F-49: that nogit path still writes a reason (capture hid text, it did not remove it)",
+             b_error_kept, True),
+        ]
+        for label, got, want in cases:
+            ok = want == got
+            print("%-4s %s (got %s, want %s)" % ("ok" if ok else "FAIL", label, got, want))
+            if not ok:
+                failed += 1
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        # A fixture that cannot be built is a FAILURE, never a skip: skipping would restore exactly
+        # the blind spot this case exists to close.
+        print("FAIL F-49: the checkout-shape fixture could not be built (%s)" % exc)
+        failed += 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return failed
 
 
 def self_test():
@@ -325,6 +495,7 @@ def self_test():
         print("%-4s %s (exempt=%s, want %s)" % ("ok" if ok else "FAIL", label, got, want))
         if not ok:
             failed += 1
+    failed += self_test_checkout_shape()
     return 1 if failed else 0
 
 
@@ -338,13 +509,24 @@ def main(argv):
             return rc
         print("self-test passed (both stamp classes detected; schedules and local refs are not)")
     paths = args or DEFAULT_FILES
+    cwd = os.getcwd()
+    nogit = 0
+    # F-49: `--git` is an explicit request for rule 2. If no repository is reachable, say so and fail
+    # — a rule-1-only run must never be printable as `STAMP CHECK PASS (… + commit-bound)`.
+    if use_git and git_dir(cwd) is None:
+        print("ERROR: --git requires commit history but %s is not inside a git repository, so rule "
+              "2 cannot run. Failing closed instead of reporting a rule-1-only PASS (F-49)." % cwd)
+        return 2
     total = 0
     reasons = collections.Counter()
     quoted_lines = []
     for path in paths:
-        findings, exempt, status = scan(path, datetime.now(timezone.utc), use_git)
+        findings, exempt, status = scan(path, datetime.now(timezone.utc), use_git, cwd)
         if status == "missing":
             print("SKIP (not found): %s" % path)
+            continue
+        if status == "nogit":
+            nogit += 1
             continue
         for no, stamp, why in findings:
             print("ERROR %s:%d stamp %s is %s — a stamp labelled Z must be an instant that had "
@@ -357,6 +539,11 @@ def main(argv):
                 quoted_lines.append("%s:%d %s" % (path, no, stamp))
         total += len(findings)
     summary = ", ".join("%s=%d" % (k, reasons[k]) for k in sorted(reasons)) or "none"
+    if nogit:
+        print("STAMP CHECK INCOMPLETE: rule 2 could not run for %d of %d file(s); reporting this as "
+              "a pass would hide that half the checker was never applied (F-49)."
+              % (nogit, len(paths)))
+        return 2
     if total:
         print("STAMP CHECK FAILED: %d stamp(s) are not verifiable UTC instants (exempt: %s). Fix: "
               "take one `date -u` reading at the event, cite the artifact whose mtime proves the "
