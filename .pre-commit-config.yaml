@@ -83,11 +83,16 @@ repos:
   #   Both are closed in `infra-validate.yml`: job `changelog-guard` + widened push paths.
   - repo: local
     hooks:
+      # Added 2026-12-27 (F-62, found after #352 merged): `files:` named only the file the gate
+      # checks, never the gate. A commit changing THIS checker, or the fixture suite that guards it,
+      # skipped the hook entirely — `pre-commit run changelog-table --files
+      # scripts/maintenance/check-changelog-table.py` answered `(no files to check)Skipped`. A control
+      # that is blind to its own source cannot notice being weakened.
       - id: changelog-table
         name: CHANGELOG Table Structure
         entry: python3 scripts/maintenance/check-changelog-table.py --self-test
         language: system
-        files: ^CHANGELOG\.md$
+        files: ^(CHANGELOG\.md|\.pre-commit-config\.yaml|scripts/maintenance/(check-changelog-table\.py|tests/.*\.sh))$
         pass_filenames: false
 
       # Added 2026-11-01 (found while verifying issue #137): 37 stamps across the ledger and host
@@ -95,11 +100,20 @@ repos:
       # wearing a `Z` (off by two hours). `make lint-changelog` counts columns, not clock values, so
       # all of it reached `main` unflagged. This hook fails a `...Z` stamp that had not happened yet
       # when the record was written; see the module docstring for the artifact proof of each class.
+      #
+      # Added 2026-12-27 (F-62, found after #352 merged): the filter listed the record types and not the
+      # checker itself, so the commit that SHIPS a change to this gate is exactly the commit that skips
+      # testing it. Measured before the fix: `pre-commit run record-stamps --files
+      # scripts/maintenance/check-record-stamps.py` -> `(no files to check)Skipped`, while `--files
+      # CHANGELOG.md` -> `Passed`. #352 fired this hook only by accident, because a ledger row rode in the
+      # same commit; a checker-only commit — the normal shape of a gate fix — never would.
+      # `tracked-secret-guard` below solves the same problem with `always_run: true`; the filter is
+      # preferred here because it names what it protects and costs nothing on unrelated commits.
       - id: record-stamps
         name: Record Stamp Integrity
         entry: python3 scripts/maintenance/check-record-stamps.py --self-test
         language: system
-        files: ^(CHANGELOG\.md|AGENTS\.md|docs/.*\.(md|txt))$
+        files: ^(CHANGELOG\.md|AGENTS\.md|\.pre-commit-config\.yaml|docs/.*\.(md|txt)|scripts/maintenance/(check-record-stamps\.py|tests/.*\.sh))$
         pass_filenames: false
 
       # Added 2026-12-11 (issue #215). Fast LOCAL catch mirroring the CI job
