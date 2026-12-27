@@ -135,7 +135,9 @@ before asking anyone else to trust them. F-55 and above are taken by this record
 
 ## 5. Evidence — the self-test
 
-`python3 scripts/maintenance/check-record-stamps.py --self-test` from `/tmp/f5051` at this commit:
+`python3 scripts/maintenance/check-record-stamps.py --self-test` from `/tmp/f5051`. The checker has not
+changed since `d5654a7`, which is the commit the run below belongs to; the same counts reproduce at
+every later head of this branch, because record-only commits cannot touch it:
 
 ```
 rc=0   ok lines=75   FAIL lines=0   stderr=0 bytes   leftover /tmp/stamp-* = 0
@@ -145,7 +147,7 @@ Composition, counted by case label in that run: F-49 ×9, F-50 ×5, F-51 ×3, F-
 F-55 ×4, F-56 ×3, F-57 ×2, F-61 ×8, `reporting` ×1, F-26 ×4, F-27 ×5, and 24 cases whose label carries
 no finding id (the original class A/B/exemption table plus the sanity check). The growth is measured at
 every step rather than summed — `--self-test` printed **42** ok lines at `76d26eb`, **58** at
-`34f95a4`, **67** at `dc99f7a` (this commit's own previous state, re-extracted with `git show` and run
+`34f95a4`, **67** at `dc99f7a` (the shipped commit's own previous state, re-extracted with `git show` and run
 from outside any clone, so the count is the script's and not the tree's) and **75** at `d5654a7` and here,
 each run rc=0 with 0 FAIL lines and 0 bytes of stderr.
 
@@ -256,7 +258,9 @@ and looked like proof of shape independence.
 ## 8. Evidence — the real corpus
 
 `--git` with no arguments, i.e. the eight `DEFAULT_FILES`, measured in a fresh single-worktree clone of
-the pushed commit so every corpus line is committed and the binding ratio sits at its maximum:
+`d5654a7`, so every corpus line is committed and the binding ratio sits at its maximum. `CHANGELOG.md`
+has not changed on this branch since, and this record is not in `DEFAULT_FILES`, so the later
+record-only commits on this branch cannot move these numbers:
 
 ```
 STAMP CHECK FAILED: 8 stamp(s) are not verifiable UTC instants + commit-bound for 533 of 533 stamped
@@ -309,8 +313,8 @@ is unchanged here, and the corpus stays red by design.
 | rule-1 output, base file in a pristine `76d26eb` clone vs this file here | differs by **one line number**: the `stamp-quoted` review list reads `CHANGELOG.md:147` there and `:148` here. Not a behaviour change — the ledger row this PR prepended moved the corpus. The previous revision blurred these two comparisons, which is the third limb of F-60 |
 | `--git` over the real corpus, three checkout shapes of one commit | fresh full clone: rc=1, 8 findings, `+ commit-bound for 533 of 533 stamped line(s)`, `exempt: grandfathered=2, quoted=5, scheduler=13, superseded=21`. Linked worktree of that clone: **byte-identical output**. `--depth 5` clone of the same commit: **before F-61** rc=0 with 0 findings and `PASS … + commit-bound for 533 of 533`; **with F-61** rc=2, `STAMP CHECK INCOMPLETE: rule 2 was not verifiable for 8 of 8 file(s)` naming the graft on every file and printing no PASS. Old vs new in the two trustworthy shapes: `diff` → 0 lines |
 | who actually calls this checker | `.pre-commit-config.yaml` hook `Record Stamp Integrity` runs `--self-test` with `pass_filenames: false`; **`make lint-stamps` does not exist** (`grep -ci stamp Makefile` = 0) — the earlier citation of it was F-59; CI runs neither `--git` nor the checker (F-44, open) |
-| `pre-commit` on the commit carrying this line | rc=0 with every applicable hook **Passed**: TruffleHog, Tracked-Artifact Secret Guard, trim trailing whitespace, fix end of files, check for merge conflicts, detect private key, don't commit to branch, check for added large files, and the two stamp gates **CHANGELOG Table Structure** and **Record Stamp Integrity** (the latter runs `--self-test`, so 75 cases ran inside the commit). Terraform/yaml/shellcheck hooks Skipped — no files to check. **F-62 observed twice in one PR**: with only this record staged in a later amend of the same commit, both stamp gates reported `(no files to check)Skipped`, so the commit that edits the checker can be the commit that never runs it. Third observation, on the published branch: the record-only follow-up commit `b295456`, which exists to repair this very table, printed verbatim `CHANGELOG Table Structure...............................(no files to check)Skipped` and `Record Stamp Integrity..................................(no files to check)Skipped` |
-| cost | `--self-test`, best of five, same machine: **0.10 s** at `76d26eb`, **0.25 s** at this commit's previous state, **0.38 s** with the F-61 fixture — the increase is fixtures that build repositories, not scans. Corpus `--git`: 0.43 s → 0.44 s (rule 2 now asks one extra git question per file), rc=1 by design in both cases |
+| `pre-commit` on `d5654a7`, the commit that ships checker, ledger row and record together | rc=0 with every applicable hook **Passed**: TruffleHog, Tracked-Artifact Secret Guard, trim trailing whitespace, fix end of files, check for merge conflicts, detect private key, don't commit to branch, check for added large files, and the two stamp gates **CHANGELOG Table Structure** and **Record Stamp Integrity** (the latter runs `--self-test`, so 75 cases ran inside the commit). Terraform/yaml/shellcheck hooks Skipped — no files to check. **F-62 observed twice in one PR**: with only this record staged in a later amend of the same commit, both stamp gates reported `(no files to check)Skipped`, so the commit that edits the checker can be the commit that never runs it. Third observation, on the published branch: the record-only follow-up commit `b295456`, which exists to repair this very table, printed verbatim `CHANGELOG Table Structure...............................(no files to check)Skipped` and `Record Stamp Integrity..................................(no files to check)Skipped`; every record-only commit since behaves the same way, including the one carrying this line |
+| cost | `--self-test`, best of five, same machine: **0.10 s** at `76d26eb`, **0.25 s** at `dc99f7a`, **0.38 s** with the F-61 fixture — the increase is fixtures that build repositories, not scans. Corpus `--git`: 0.43 s → 0.44 s (rule 2 now asks one extra git question per file), rc=1 by design in both cases |
 | git version | 2.53.0 |
 
 ## 10. What callers will see differently
@@ -379,7 +383,7 @@ is unchanged here, and the corpus stays red by design.
 ## 12. Decisions queued for the owner
 
 1. The six September rows (stamps `2026-09-16T17:50/18:00/18:45/19:00/19:30/20:00Z`, at
-   `CHANGELOG.md:188,191,193-196` in this commit): grandfather them with a written rationale
+   `CHANGELOG.md:188,191,193-196`, stable on this branch since `d5654a7`): grandfather them with a written rationale
    (each records an event whose true instant is evidenced in its own artifact), or correct the stamps
    from those artifacts, or leave `--git` red. Not an agent call — the first grows a shrink-only list,
    the second needs instants I must not invent.
