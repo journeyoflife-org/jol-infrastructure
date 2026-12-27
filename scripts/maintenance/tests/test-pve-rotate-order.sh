@@ -21,11 +21,31 @@
 # =============================================================================
 set -uo pipefail
 
-TARGET="${1:-scripts/maintenance/pve-rotate-cipassword.sh}"
+# Resolved relative to THIS FILE, not the caller's working directory. A CWD-relative default made
+# this fixture unusable from anywhere else: with the target missing it fell through to `cat > "$T"`
+# and read stdin, so invoked interactively it HANGS, and with stdin closed it parsed an empty file
+# and reported 8 confident failures. Both behaviours were observed on 2026-12-26 while wiring
+# `make test-gates` into CI, where the runner's cwd happens to be the repo root — so this fixture
+# would have worked in CI and lied to any human running it from elsewhere.
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TARGET="${1:-$HERE/../pve-rotate-cipassword.sh}"
 SRC="$TARGET"
 if [[ ! -f "$TARGET" ]]; then
+    # Piping a historical copy stays supported ("pass `git show HEAD:` output to see it go RED"),
+    # but stdin is never read from a terminal and never accepted empty: an empty file yields
+    # wrong verdicts, which is worse than an abort.
+    if [[ -t 0 ]]; then
+        printf 'FATAL: %s not found and stdin is a terminal — pass a path, or pipe `git show <ref>:%s`\n' \
+            "$TARGET" "scripts/maintenance/pve-rotate-cipassword.sh" >&2
+        exit 2
+    fi
     T="$(mktemp 2>/dev/null || echo /tmp/rotate-order-$$.sh)"
     cat > "$T"
+    if [[ ! -s "$T" ]]; then
+        printf 'FATAL: stdin carried no script content — the fixture would assert against an empty file\n' >&2
+        rm -f "$T"
+        exit 2
+    fi
     SRC="$T"
 fi
 
