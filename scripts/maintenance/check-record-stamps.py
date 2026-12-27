@@ -198,6 +198,42 @@ def git_dir(cwd="."):
     return proc.stdout.strip() or None
 
 
+def repo_rel(path, cwd="."):
+    """`path` spelled the way STAMP_DEBT_BASELINE spells it, or None if it is not in the repository.
+
+    F-51: the grandfathered key was built from the path as SPOKEN on the command line, so one file in
+    one commit gave different exemption counts per invocation — measured at 24758a4, `--git
+    CHANGELOG.md` from the root reported 1 finding with `grandfathered=2`, while `./CHANGELOG.md`,
+    an absolute path or `../CHANGELOG.md` from a subdirectory each reported 3 findings with the
+    tracked-debt rows unmatched. The key is a repository coordinate, so normalise it to one.
+    """
+    top = _git(["rev-parse", "--show-toplevel"], cwd)
+    if top is None or top.returncode != 0:
+        return None
+    root = top.stdout.strip()
+    if not root:
+        return None
+    full = path if os.path.isabs(path) else os.path.join(cwd, path)
+    try:
+        rel = os.path.relpath(os.path.realpath(full), os.path.realpath(root))
+    except ValueError:
+        return None
+    if rel == os.pardir or rel.startswith(os.pardir + os.sep):
+        return None
+    return rel.replace(os.sep, "/")
+
+
+# A `git blame --line-porcelain` header is "<sha> <orig> <final>", plus a FOURTH field giving the
+# group size — and that fourth field is printed ONLY on the first line of a group. Requiring it (the
+# old `^([0-9a-f]{40}) \d+ (\d+) ` with its trailing space) learned a commit time for one line per
+# blame group and treated every continuation line as unblamed: measured on main's CHANGELOG.md,
+# 135 matched out of 261 headers. F-52: a class-B stamp on a continuation line therefore passed rule 2
+# with no comparison at all, while the run printed "+ commit-bound". A caret-prefixed SHA is a
+# boundary commit (history edge, e.g. a shallow fetch) whose time is real, so it is accepted.
+BLAME_HEAD = re.compile(r"^(?:\^)?(?P<sha>[0-9a-f]{7,40}) (?P<orig>\d+) (?P<final>\d+)"
+                       r"(?: (?P<count>\d+))?$")
+
+
 def commit_times(path, cwd="."):
     """line number -> committer datetime of the commit that last touched that line.
 
@@ -211,12 +247,15 @@ def commit_times(path, cwd="."):
         raise RuleTwoUnavailable("git blame rc=%d: %s"
                                  % (proc.returncode, proc.stderr.strip()[:200]))
     out = proc.stdout
-    times, sha, cur = {}, None, None
+    times, cur, committed = {}, None, False
     for line in out.splitlines():
-        head = re.match(r"^([0-9a-f]{40}) \d+ (\d+) ", line)
+        head = BLAME_HEAD.match(line)
         if head:
-            sha, cur = head.group(1), int(head.group(2))
-        elif line.startswith("committer-time ") and cur is not None and sha != UNCOMMITTED:
+            cur = int(head.group("final"))
+            # An uncommitted line carries the all-zero SHA (40 zeros, or 39 behind a boundary caret)
+            # and its committer-time is 0, which would read as "every stamp postdates its commit".
+            committed = any(c != "0" for c in head.group("sha"))
+        elif line.startswith("committer-time ") and cur is not None and committed:
             times[cur] = datetime.fromtimestamp(int(line.split()[1]), timezone.utc)
     return times
 
@@ -260,21 +299,45 @@ def is_exempt(line, match, lines=None, no=None):
 
 
 def scan(path, now, use_git, cwd="."):
-    """(findings, exemptions, status); status is "ok", "missing" or "nogit"."""
+    """(findings, exemptions, status, (bound, stamped)).
+
+    status is "ok", "missing", "nogit" (F-49: rule 2 cannot read history) or **"unbound"**.
+    F-50: `stamped` counts non-exempt `...Z` stamps — each is an ASSERTION about an instant — and
+    `bound` counts those whose line exists in the commit history. `git blame` reports an uncommitted
+    line with the all-zero SHA, which commit_times() drops, so a file that is staged-but-uncommitted
+    yields bound=0: rule 2 ran git successfully and judged NOTHING. That used to print
+    `STAMP CHECK PASS (… + commit-bound)`. With bound=0 the status is "unbound", which main() reports
+    as INCOMPLETE rather than as a pass; a partial ratio is reported as a ratio.
+    """
+    # F-54: `open()` resolves against the PROCESS cwd while blame resolves against `git -C cwd`, so a
+    # relative `path` plus a different `cwd` read one file and blamed another (measured: the relative
+    # spellings answered "missing" while the absolute one answered "ok"). One base from here on.
+    if cwd != "." and not os.path.isabs(path):
+        path = os.path.join(cwd, path)
     if not os.path.exists(path):
-        return [], [], "missing"
+        return [], [], "missing", (0, 0)
     with open(path, encoding="utf-8") as fh:
         lines = fh.readlines()
+    unavailability = None
     if not use_git:
         times = {}
     else:
         try:
             times = commit_times(path, cwd)
         except RuleTwoUnavailable as exc:
+            # F-53: report the reason, then STILL run rule 1. Returning empty lists here used to drop
+            # every future-of-now stamp in an untracked or unreadable file — the run printed INCOMPLETE
+            # and the broken stamp went unmentioned. That is the same false-claim class as F-49/F-50.
             sys.stderr.write("ERROR: --git asked for rule 2 but it cannot run on %s: %s\n"
                              % (path, exc))
-            return [], [], "nogit"
+            times = {}
+            # A repository that exists but has no commit for this path is "not committed yet" (the
+            # common case: a brand-new record), which is a different sentence from "no repository".
+            unavailability = "unbound" if git_dir(cwd) else "nogit"
     findings, exempt = [], []
+    stamped = bound = 0
+    # F-51: the baseline key is a repository coordinate, not a shell argument.
+    key_path = repo_rel(path, cwd) or path
     for no, text in enumerate(lines, 1):
         for match in STAMP.finditer(text):
             stamp = parse(match)
@@ -282,18 +345,27 @@ def scan(path, now, use_git, cwd="."):
             if why:
                 exempt.append((no, match.group(0), why))
                 continue
+            stamped += 1
+            if no in times:
+                bound += 1
             if stamp > now + SLACK:
                 findings.append((no, match.group(0),
                                  "future of now (%s)" % now.strftime("%Y-%m-%dT%H:%MZ")))
             elif no in times and stamp > times[no] + SLACK:
-                key = "%s:%s" % (path, match.group(0))
+                key = "%s:%s" % (key_path, match.group(0))
                 if key in STAMP_DEBT_BASELINE:
                     exempt.append((no, match.group(0), "grandfathered"))
                 else:
                     findings.append((no, match.group(0),
                                      "future of its own commit (%s)"
                                      % times[no].strftime("%Y-%m-%dT%H:%MZ")))
-    return findings, exempt, "ok"
+    if unavailability and stamped:
+        # A file with no non-exempt stamps needs no commit binding, so it is not "incomplete": refusing
+        # that would make the checker red on every stamp-free new document.
+        status = unavailability
+    else:
+        status = "unbound" if (use_git and stamped and not bound) else "ok"
+    return findings, exempt, status, ((bound, stamped) if use_git else (0, 0))
 
 
 def _fixture_git(argv, cwd=None, env=None):
@@ -349,13 +421,14 @@ def self_test_checkout_shape():
         with open(os.path.join(bare, "LEDGER.md"), "w", encoding="utf-8") as fh:
             fh.write(row)
 
-        c_find, c_exempt, c_status = scan(os.path.join(clone, "LEDGER.md"), now, True, clone)
-        w_find, w_exempt, w_status = scan(os.path.join(wtree, "LEDGER.md"), now, True, wtree)
+        c_find, c_exempt, c_status, c_bind = scan(os.path.join(clone, "LEDGER.md"), now, True, clone)
+        w_find, w_exempt, w_status, w_bind = scan(os.path.join(wtree, "LEDGER.md"), now, True, wtree)
         # Deliberate negative case: scan() writes an ERROR line because rule 2 genuinely cannot
         # run there. Capturing it keeps a green hook output free of the word ERROR, and the
         # assertions below are what the case is worth. Nothing about production reporting changes.
         with contextlib.redirect_stderr(io.StringIO()) as captured:
-            b_find, b_exempt, b_status = scan(os.path.join(bare, "LEDGER.md"), now, True, bare)
+            b_find, b_exempt, b_status, b_bind = scan(os.path.join(bare, "LEDGER.md"), now, True,
+                                                      bare)
         b_error_kept = "cannot run" in captured.getvalue()
 
         cases = [
@@ -388,6 +461,171 @@ def self_test_checkout_shape():
         # A fixture that cannot be built is a FAILURE, never a skip: skipping would restore exactly
         # the blind spot this case exists to close.
         print("FAIL F-49: the checkout-shape fixture could not be built (%s)" % exc)
+        failed += 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return failed
+
+
+def self_test_rule2_claims():
+    """F-50/F-51/F-52: the commit-bound claim must be a measured ratio, and one file one key.
+
+    Found while implementing F-50, and it is the serious one (F-52): `git blame --line-porcelain`
+    prints a header for EVERY line but the group-size field only on a group's FIRST line, and the
+    parser required that field (`"^[0-9a-f]{40} \\d+ (\\d+) "`). Only one line per blame group ever
+    got a commit time — 135 of 261 on main's CHANGELOG.md — so a class-B stamp on a continuation line
+    sailed through rule 2 while the run printed "+ commit-bound". F-50 is the sibling reporting bug: an
+    uncommitted line is blamed to the all-zero SHA and dropped, so a staged-but-uncommitted file yielded
+    zero times and still printed the same claim. F-51 keyed the grandfathered baseline on the path as
+    SPOKEN, so `./CHANGELOG.md` and `CHANGELOG.md` were different files to the checker.
+
+    Every case below is asserted against a real fixture repository built with one pinned commit date;
+    the anti-vacuity case at the end proves the baseline keys really do not contain the raw spellings,
+    so a green run here cannot come from the test data.
+    """
+    if shutil.which("git") is None:
+        print("skip F-50/F-51/F-52: git is not on PATH here, so the fixture cannot be built")
+        return 0
+    global STAMP_DEBT_BASELINE          # temporarily extended below, restored in the finally
+    failed = 0
+    tmp = tempfile.mkdtemp(prefix="stamp-claims-")
+    try:
+        now = datetime.now(timezone.utc)
+        commit_at = now - timedelta(days=45)
+        bad = (commit_at + timedelta(days=20)).strftime("%Y-%m-%dT%H:%M:%SZ")   # after commit, before now
+        plain = "| no instant in this row | @self-test | filler | repo | #0 |\n"
+        row = "| %s | @self-test | class-B row | repo | #0 |\n" % bad
+        iso = commit_at.strftime("%Y-%m-%dT%H:%M:%S+00:00")
+        env = git_env({"GIT_AUTHOR_DATE": iso, "GIT_COMMITTER_DATE": iso,
+                       "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+        identity = ["-c", "user.name=self-test", "-c", "user.email=self-test@invalid",
+                    "-c", "commit.gpgsign=false", "-c", "gc.auto=0"]
+
+        def mkrepo(name, text):
+            d = os.path.join(tmp, name)
+            os.makedirs(d)
+            with open(os.path.join(d, "LEDGER.md"), "w", encoding="utf-8") as fh:
+                fh.write(text)
+            _fixture_git(["init", "-q"], cwd=d, env=env)
+            _fixture_git(["add", "LEDGER.md"], cwd=d, env=env)
+            _fixture_git(identity + ["commit", "-q", "-m", name], cwd=d, env=env)
+            return d
+
+        def run_main(cwd, *argv):
+            """main() against `cwd`, both streams captured: a green self-test must print no ERROR."""
+            buf, err, prev = io.StringIO(), io.StringIO(), os.getcwd()
+            try:
+                os.chdir(cwd)
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+                    rc = main(["--git"] + list(argv))
+            finally:
+                os.chdir(prev)
+            return rc, buf.getvalue() + err.getvalue()
+
+        # A: two lines in ONE commit, so the stamped line is a blame CONTINUATION line (F-52).
+        a = mkrepo("bound", plain + row)
+        a_path = os.path.join(a, "LEDGER.md")
+        a_find, _a_ex, a_status, a_bind = scan(a_path, now, True, a)
+        a_times = commit_times(a_path, a)
+        rc_a, out_a = run_main(a, "LEDGER.md")
+
+        # B: the only stamped line is never committed -> rule 2 runs git and judges NOTHING (F-50).
+        b = mkrepo("uncommitted", plain)
+        with open(os.path.join(b, "LEDGER.md"), "a", encoding="utf-8") as fh:
+            fh.write(row)
+        b_find, _b_ex, b_status, b_bind = scan(os.path.join(b, "LEDGER.md"), now, True, b)
+        rc_b, out_b = run_main(b, "LEDGER.md")
+
+        # C: one committed stamped line plus one uncommitted stamped line -> a real partial ratio.
+        c = mkrepo("mixed", row)
+        with open(os.path.join(c, "LEDGER.md"), "a", encoding="utf-8") as fh:
+            fh.write(row.replace("class-B row", "class-B row, uncommitted"))
+        c_find, _c_ex, c_status, c_bind = scan(os.path.join(c, "LEDGER.md"), now, True, c)
+        rc_c, out_c = run_main(c, "LEDGER.md")
+
+        # D: a committed class-B row AND a brand-new file with a future-of-now stamp. Rule 1 finds
+        # the bad instant; rule 2 cannot bind the new file at all. Both must be REPORTED: the old code
+        # returned INCOMPLETE and never printed the finding count.
+        d2 = mkrepo("both", row)
+        future = (now + timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        future = future[:19] + "Z"
+        os.makedirs(os.path.join(d2, "sub"))
+        with open(os.path.join(d2, "NEW.md"), "w", encoding="utf-8") as fh:
+            fh.write("| %s | @self-test | brand new, uncommitted | repo | #0 |\n" % future)
+        # A stamp-free brand-new file needs no commit binding, so it must not be called incomplete.
+        with open(os.path.join(d2, "STAMPFREE.md"), "w", encoding="utf-8") as fh:
+            fh.write("| a row with no instant in it |\n")
+        # Captured like the F-49 bare-repo case: the refusal is real and must be produced, but a green
+        # self-test run must not leak an ERROR string to the operator's terminal.
+        with contextlib.redirect_stderr(io.StringIO()) as sf_err:
+            sf_find, sf_ex, sf_status, sf_bind = scan(os.path.join(d2, "STAMPFREE.md"), now, True, d2)
+        sf_refused = "no such path" in sf_err.getvalue()
+        rc_d, out_d = run_main(d2, "LEDGER.md", "NEW.md")
+
+        # F-51: four spellings of one file must give one census. The baseline is patched to hold the
+        # fixture key so the END-TO-END path (findings vs grandfathered) is what is compared.
+        os.makedirs(os.path.join(a, "sub"))
+        spellings = [("LEDGER.md", a), ("./LEDGER.md", a), (a_path, a), ("../LEDGER.md",
+                                                                     os.path.join(a, "sub"))]
+        saved = STAMP_DEBT_BASELINE
+        try:
+            STAMP_DEBT_BASELINE = set(saved) | {"LEDGER.md:%s" % bad}
+            cens = []
+            for spell, where in spellings:
+                f, e, st, bd = scan(spell, now, True, where)
+                cens.append((tuple(sorted(w for _, _, w in e)), len(f), bd))
+            # Captured INSIDE the patch: after the finally, the fixture key is gone again, so asserting
+            # on it there would test nothing (that was my first draft of this case).
+            raw_keys = {"./LEDGER.md:%s" % bad, "%s:%s" % (a_path, bad), "../LEDGER.md:%s" % bad}
+            anti_vacuity = (not (raw_keys & STAMP_DEBT_BASELINE)
+                            and "LEDGER.md:%s" % bad in STAMP_DEBT_BASELINE)
+        finally:
+            STAMP_DEBT_BASELINE = saved
+
+        cases = [
+            ("F-52: the fixture really puts the stamp on a continuation line (else vacuous)",
+             len([l for l in _fixture_git(["blame", "--line-porcelain", "--", "LEDGER.md"],
+                                           cwd=a, env=env).splitlines()
+                  if re.match(r"^[0-9a-f]{40} 2 2( |$)", l)]) == 1, True),
+            ("F-52: blame covers EVERY committed line, not one per group (135/261 was the bug)",
+             len(a_times) == 2, True),
+            ("F-52: the continuation-line stamp is CAUGHT (both pre-fix builds printed PASS here)",
+             len(a_find) == 1 and a_find[0][0] == 2 and "own commit" in a_find[0][2], True),
+            ("F-50: a fully committed file reports its ratio honestly: bound 1 of 1 stamped",
+             a_status == "ok" and a_bind == (1, 1), True),
+            ("F-50: and the FAILED summary carries it, so a reviewer sees what rule 2 judged",
+             rc_a == 1 and "commit-bound for 1 of 1" in out_a, True),
+            ("F-50: nothing committed -> status 'unbound', never a claim of commit-bound",
+             b_status == "unbound" and b_bind == (0, 1), True),
+            ("F-50: main() fails closed on that file (rc=2, INCOMPLETE, no '+ commit-bound')",
+             rc_b == 2 and "STAMP CHECK INCOMPLETE" in out_b and "commit-bound" not in out_b, True),
+            ("F-50: a PARTIALLY committed file is still 'ok' — no over-refusal — and says 1 of 2",
+             c_status == "ok" and c_bind == (1, 2) and "commit-bound for 1 of 2" in out_c, True),
+            ("reporting: INCOMPLETE no longer swallows FAILED — both print, rc stays 2",
+             "STAMP CHECK FAILED: 2 stamp(s)" in out_d and "STAMP CHECK INCOMPLETE" in out_d
+             and rc_d == 2, True),
+            ("F-53: an untracked file's rule-1 finding SURVIVES (used to vanish with the lists)",
+             "NEW.md:1 stamp %s is future of now" % future in out_d, True),
+            ("F-53: and it is labelled 'not in any commit yet', never 'no repository'",
+             "NEW.md: not in any commit yet" in out_d and "no repository" not in out_d, True),
+            ("F-53: a stamp-free new file is NOT incomplete — nothing needed binding",
+             sf_status == "ok" and sf_bind == (0, 0) and not sf_find and sf_refused, True),
+            ("F-53: the blame refusal reaches the operator too, not just the summary line",
+             "cannot run on" in out_d and "no such path" in out_d, True),
+            ("F-51: the four spellings give ONE census — 0 findings, grandfathered, bound 1 of 1",
+             len(set(cens)) == 1 and cens[0] == (("grandfathered",), 0, (1, 1)), True),
+            ("F-51 anti-vacuity: the raw spellings are NOT baseline keys — normalisation did the work",
+             anti_vacuity, True),
+            ("F-51 fail-safe: a path outside the repository normalises to None, never a crash",
+             repo_rel(os.path.join(tmp, "elsewhere.md"), a) is None, True),
+        ]
+        for label, got, want in cases:
+            ok = want == got
+            print("%-4s %s (got %s, want %s)" % ("ok" if ok else "FAIL", label, got, want))
+            if not ok:
+                failed += 1
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        print("FAIL F-50/F-51/F-52: the claims fixture could not be built (%s)" % exc)
         failed += 1
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -496,6 +734,7 @@ def self_test():
         if not ok:
             failed += 1
     failed += self_test_checkout_shape()
+    failed += self_test_rule2_claims()
     return 1 if failed else 0
 
 
@@ -510,7 +749,7 @@ def main(argv):
         print("self-test passed (both stamp classes detected; schedules and local refs are not)")
     paths = args or DEFAULT_FILES
     cwd = os.getcwd()
-    nogit = 0
+    incomplete = []       # files where rule 2 ran but could judge nothing, or could not run at all
     # F-49: `--git` is an explicit request for rule 2. If no repository is reachable, say so and fail
     # — a rule-1-only run must never be printable as `STAMP CHECK PASS (… + commit-bound)`.
     if use_git and git_dir(cwd) is None:
@@ -518,16 +757,19 @@ def main(argv):
               "2 cannot run. Failing closed instead of reporting a rule-1-only PASS (F-49)." % cwd)
         return 2
     total = 0
+    bound_total = stamped_total = 0
     reasons = collections.Counter()
     quoted_lines = []
     for path in paths:
-        findings, exempt, status = scan(path, datetime.now(timezone.utc), use_git, cwd)
+        findings, exempt, status, binding = scan(path, datetime.now(timezone.utc), use_git, cwd)
         if status == "missing":
             print("SKIP (not found): %s" % path)
             continue
-        if status == "nogit":
-            nogit += 1
-            continue
+        if status in ("nogit", "unbound"):
+            # NOT a `continue`: an incomplete file may still carry rule-1 findings and those must print.
+            incomplete.append((path, status))
+        bound_total += binding[0]
+        stamped_total += binding[1]
         for no, stamp, why in findings:
             print("ERROR %s:%d stamp %s is %s — a stamp labelled Z must be an instant that had "
                   "already happened when the record was written" % (path, no, stamp, why))
@@ -539,19 +781,32 @@ def main(argv):
                 quoted_lines.append("%s:%d %s" % (path, no, stamp))
         total += len(findings)
     summary = ", ".join("%s=%d" % (k, reasons[k]) for k in sorted(reasons)) or "none"
-    if nogit:
-        print("STAMP CHECK INCOMPLETE: rule 2 could not run for %d of %d file(s); reporting this as "
-              "a pass would hide that half the checker was never applied (F-49)."
-              % (nogit, len(paths)))
-        return 2
+    # F-50: the summary states the ratio rule 2 actually achieved, never a bare "+ commit-bound".
+    bound_clause = ""
+    if use_git:
+        bound_clause = " + commit-bound for %d of %d stamped line(s)" % (bound_total, stamped_total)
+    # INCOMPLETE outranks FAILED, but no longer REPLACES it (self-review of #351, minor 4): a run that
+    # found broken stamps AND could not bind half of them must show both counts, not just the second.
     if total:
-        print("STAMP CHECK FAILED: %d stamp(s) are not verifiable UTC instants (exempt: %s). Fix: "
+        print("STAMP CHECK FAILED: %d stamp(s) are not verifiable UTC instants%s (exempt: %s). Fix: "
               "take one `date -u` reading at the event, cite the artifact whose mtime proves the "
               "instant, or mark a QUOTED value with the `%s` token."
-              % (total, summary, QUOTED_TOKEN))
+              % (total, bound_clause, summary, QUOTED_TOKEN))
+    if incomplete:
+        detail = ", ".join(
+            "%s: %s" % (p, "no repository reachable for this path" if st == "nogit"
+                        else "not in any commit yet")
+            for p, st in incomplete[:4])
+        if len(incomplete) > 4:
+            detail += ", +%d more" % (len(incomplete) - 4)
+        print("STAMP CHECK INCOMPLETE: rule 2 could not run for %d of %d file(s) — %s. Reporting "
+              "this as a pass would hide that half the checker was never applied (F-49/F-50)."
+              % (len(incomplete), len(paths), detail))
+        return 2
+    if total:
         return 1
     print("STAMP CHECK PASS (%d file(s), every Z-labelled stamp is a real past instant%s; exempt: %s)"
-          % (len(paths), " + commit-bound" if use_git else "", summary))
+          % (len(paths), bound_clause, summary))
     if quoted_lines:
         print("  %s exemptions to review (each must really be a quotation, not an assertion):"
               % QUOTED_TOKEN)

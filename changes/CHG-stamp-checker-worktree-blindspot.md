@@ -185,3 +185,22 @@ not a regression introduced here.
 3. **My first finding-number probe was too narrow.** Restricting `grep` to `changes/` and
    `docs/compliance/` reported F-42 as the maximum; a repo-wide probe found F-48 in use, so this
    finding is F-49.
+
+## 18. Addendum — 2026-12-27, found while implementing the follow-up this record's review asked for
+
+The self-review of #351 reserved F-50 and F-51; implementing them exposed **F-52**, which is larger
+than F-49. It does not contradict anything above, but it bounds it: the blame parser required the
+optional group-size field that `git blame --line-porcelain` prints only on a group's FIRST line, so
+only one line per blame group ever received a commit time — 135 of 261 headers on `CHANGELOG.md` at
+`76d26eb`. Consequences for a reader of this record:
+
+- Everything in §7 and §8 was measured through a parser that judged roughly half the stamped lines.
+  The clone-versus-worktree conclusions still stand (both shapes agreed, and both were equally blind,
+  in a different way); what changes is that rule 2 was weaker than the record implies on *both* sides
+  of that comparison.
+- The §9 statement that the pre-existing 2026-11-23 row is "deliberately left red" is understated.
+  With the parser fixed, `--git` over the default corpus reports **8** violations instead of 1: seven
+  pre-existing rows that the group-size bug hid, six of them September back-fill of exactly the class
+  `STAMP_DEBT_BASELINE` exists for. They remain red here by choice, not by oversight.
+- Fix, evidence and the owner decisions queued by it: `changes/CHG-stamp-rule2-claims.md`, branch
+  `fix/stamp-rule2-claims`. This paragraph is the only change to this record; nothing above is edited.
