@@ -340,7 +340,7 @@ is unchanged here, and the corpus stays red by design.
   `rule 2 was not verifiable for N of N file(s) — …: in a shallow clone, where blame sees a graft
   boundary instead of the commit that carried the line`, and rule-1 findings still print above it. This
   is the caller-visible limb of F-61 and it is the one that decides F-44: `actions/checkout@v4` defaults
-  to depth 1, and five of the six checkout steps in `.github/workflows` do not override it, so wiring
+  to depth 1, and **19 of the 20** `actions/checkout` steps across the five workflow files do not override it — 17 SHA-pinned with an explicit `# v4` comment and 3 literal `@v4`, the only `fetch-depth: 0` being `.github/workflows/infra-validate.yml:80` — so wiring
   `--git` into CI as written would today produce rc=2 rather than the false green it produced before
   this fix (measured: the merged #351 file in a shallow clone printed rc=0 with zero findings).
 - **Partial binding still passes.** A file whose stamped lines are partly uncommitted prints
@@ -508,6 +508,17 @@ and §8's eight findings are pre-existing rows that the old parser simply never 
     `1 / 1 / 2 / 1` at `34f95a4` / `dc99f7a` / `d5654a7` / `b295456`. No new F-number: the defect is a typo inside an existing finding's family,
     and minting an id for it would inflate a taxonomy that exists to count control failures.
 
+14. **A fourth stale number, and this one was in the published ledger row: "five of the six
+    `actions/checkout@v4` steps".** It appears in §10 and in the CHANGELOG row, and it does not
+    reproduce. Walking every `uses: actions/checkout@…` in `.github/workflows/*.yml` and reading
+    the `fetch-depth` of the same step gives **20 steps in five files, 19 with no override**, the
+    single exception being `fetch-depth: 0` at `infra-validate.yml:80`. The `@v4` half of the
+    sentence was defensible — 17 pins carry an explicit `# v4` comment and 3 use the tag — but the
+    count was off by more than a factor of three, and I cannot reconstruct the method that produced
+    six, so there is no explanation to offer, only the recipe (§15) that produces the new number.
+    The consequence is unchanged and directionally the same (a CI checkout is shallow), which is
+    exactly how a wrong number survives a review: the claim around it is right.
+
 ## 15. Reproduce it
 
 ```bash
@@ -598,3 +609,25 @@ Five of the §6 swaps verbatim, so the table can be rebuilt without guessing:
 | F-55 | `except (OSError, UnicodeDecodeError) as exc:` → `return [], [], "unreadable", (0, 0)` | the bare `with open(…)` (pre-fix shape), or the same return carrying `"missing"` (status-only variant) |
 | F-56 | `% (scanned, bound_clause, summary)` | `% (len(paths), bound_clause, summary)` |
 | F-61 | `if is_shallow(cwd):` then `times = {}` / `unavailability = "shallow"` | the same guard with `and False` (graft trusted: 3 FAILs), or `if True:` (over-refusal: 11 FAILs), or `is_shallow()` returning `False` without asking git (4 FAILs, both anti-vacuity cases among them) |
+
+The checkout-depth count behind §10, because a count that has no recipe attached is a caption (F-50's
+sin, in prose):
+
+```bash
+[ "$(hostname)" = ubuntu ] || { echo "WRONG HOST: $(hostname)"; exit 1; }
+python3 - <<'PY'
+import glob, re
+n = un = 0
+for f in sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/workflows/*.yaml")):
+    t = open(f, encoding="utf-8").read()
+    for m in re.finditer(r"uses:\s*actions/checkout@\S+", t):
+        step = t[m.end():].split("\n      - ")[0]      # the rest of this step's block
+        n += 1
+        if not re.search(r"fetch-depth:", step):
+            un += 1
+print("checkout steps=%d without-fetch-depth=%d" % (n, un))
+PY
+```
+
+Printed on this branch: `checkout steps=20 without-fetch-depth=19`. The `# v4` split (17 SHA pins, 3
+tags) is the same walk counting `@11d5960a` against `@v4`.
