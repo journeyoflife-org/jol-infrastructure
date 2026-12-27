@@ -268,12 +268,41 @@ else
 fi
 
 # --- 4. Retention + integrity jobs exist -----------------------------------
+# Three states must never collapse into one another:
+#   present    — the verb answered a non-empty JSON array carrying "id" fields.
+#   absent     — the verb answered [] : the job genuinely does not exist.
+#   unverified — the verb failed, printed nothing, or returned something this parser
+#                cannot read. We do not know, and "we do not know" is not "there is none".
+# The previous form piped the verb through grep -o | wc -l under 2>/dev/null, so a failed
+# query produced the string 0 and the watchdog raised CRITICAL "no prune job on pbs-store"
+# — a confident wrong answer about retention on a backup host, and the same class of error
+# as the 68 h silent window this script exists to prevent. The GC gate above already uses
+# the correct discipline ("UNVERIFIED (not assumed scheduled)"); this brings gate 4 in line.
+classify_job_list() {
+    local verb="$1" out compact
+    CL_STATE="unverified"; CL_COUNT=0; CL_REASON="unknown"
+    out="$(proxmox-backup-manager "$verb" list --output-format json 2>/dev/null)" || out=""
+    if [[ -z "$out" ]]; then CL_REASON="$verb list failed or returned no output"; return; fi
+    compact="$(printf "%s" "$out" | tr -d "[:space:]")"
+    if [[ "$compact" == "[]" ]]; then CL_STATE="absent"; CL_REASON="$verb list is an empty array"; return; fi
+    if [[ "$compact" != "["* ]]; then CL_REASON="$verb list is not a JSON array"; return; fi
+    CL_COUNT="$(printf "%s" "$out" | grep -o "\"id\"" | wc -l | tr -d " ")"
+    if [[ "$CL_COUNT" =~ ^[0-9]+$ ]] && (( CL_COUNT > 0 )); then CL_STATE="present"; return; fi
+    CL_REASON="$verb list is non-empty but carries no id field (schema changed?)"
+}
 if have proxmox-backup-manager; then
-    PRUNE_N="$(proxmox-backup-manager prune-job list --output-format json 2>/dev/null | grep -o "\"id\"" | wc -l | tr -d ' ')"
-    VERIFY_N="$(proxmox-backup-manager verify-job list --output-format json 2>/dev/null | grep -o "\"id\"" | wc -l | tr -d ' ')"
-    info "jobs: prune=${PRUNE_N:-0} verify=${VERIFY_N:-0}"
-    (( ${PRUNE_N:-0} > 0 )) || alert "no prune job on ${DATASTORE} — snapshots accumulate until the pool fills (retention undefined)"
-    (( ${VERIFY_N:-0} > 0 )) || alert "no verify job on ${DATASTORE} — backup readability is never proven, only assumed (A.8.13)"
+    classify_job_list prune-job
+    case "$CL_STATE" in
+        present)    info "jobs: prune=${CL_COUNT}" ;;
+        absent)     alert "no prune job on ${DATASTORE} — snapshots accumulate until the pool fills (retention undefined)" ;;
+        unverified) alert "cannot read prune-job list on ${DATASTORE} — ${CL_REASON}; retention state UNVERIFIED (not assumed absent)" ;;
+    esac
+    classify_job_list verify-job
+    case "$CL_STATE" in
+        present)    info "jobs: verify=${CL_COUNT}" ;;
+        absent)     alert "no verify job on ${DATASTORE} — backup readability is never proven, only assumed (A.8.13)" ;;
+        unverified) alert "cannot read verify-job list on ${DATASTORE} — ${CL_REASON}; integrity state UNVERIFIED (not assumed absent)" ;;
+    esac
 fi
 
 # --- 5. Freshness per group (UTC from directory names) ---------------------
