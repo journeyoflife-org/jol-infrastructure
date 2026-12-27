@@ -47,7 +47,7 @@ printed `STAMP CHECK PASS (… + commit-bound)`.
 | F-59 | §9 and §11 of this record, and the review comment posted on #352, name `make lint-stamps` as a caller of the checker | record asserts an unverified fact | `grep -ci stamp Makefile` = **0** targets. The absence is itself documented: `docs/audit/self-audit-control-effectiveness-20261105.md` states "**(c) `make lint-stamps` does not exist in HEAD**", and `changes/CHG-stamp-checker-worktree-blindspot.md:139` says so correctly. Only my new text got it wrong |
 | F-60 | three evidence tables in this record did not reproduce against the code they describe | record asserts evidence it never measured | §8 cited lines `145,146,187,190,192-195` for a commit whose live output reads `146,147,188,191,193,194,195,196`; §6 claimed a 5-FAIL forced fire for F-52 — the verbatim merged pattern instead exits rc=1 with **0** FAIL lines (`IndexError: no such group`), and the semantic revert gives 6; §9 claimed a doc-claims diff of 0 lines, measured 2 |
 | F-61 | in a shallow clone rule 2 reported a clean, fully-bound verdict computed from a **grafted** history: `git blame` succeeds, attributes the line to the boundary commit, and that commit's committer-time is the instant of the fetch | false green, and this PR's own improvement made it look more verified | one commit, three checkout shapes: fresh full clone rc=1 naming 8 findings, linked worktree byte-identical, `--depth 5` clone of the same object rc=0 `STAMP CHECK PASS (8 file(s) … + commit-bound for 533 of 533 stamped line(s); exempt: quoted=5, scheduler=13, superseded=21)`. `CHANGELOG.md:146` blames to `0ae2b323` committer-time `1795436804` in the full clone, to `ed50d43a` committer-time `1798383598` in the shallow one — 45 days newer, `parents=` empty, **no boundary caret**. The merged #351 file answers rc=0 with 0 findings in the same shallow clone, so the blind spot is inherited |
-| F-62 | the `Record Stamp Integrity` hook is filtered to `files: ^(CHANGELOG\.md\|AGENTS\.md\|docs/\.\*\.(md\|txt))$`, so a commit that changes **the checker itself** does not run `--self-test` | a gate that does not run when the gate is edited | observed on this very change: with only `scripts/maintenance/check-record-stamps.py` and this record staged, `pre-commit run` printed `Record Stamp Integrity…(no files to check)Skipped` and `CHANGELOG Table Structure…(no files to check)Skipped`. Not fixed here — §11 |
+| F-62 | the `Record Stamp Integrity` hook is filtered to `files: ^(CHANGELOG\.md\|AGENTS\.md\|docs/\.\*\.(md\|txt))$`, so a commit that changes **the checker itself** does not run `--self-test` | a gate that does not run when the gate is edited | observed on this very change: with only `scripts/maintenance/check-record-stamps.py` and this record staged, `pre-commit run` printed `Record Stamp Integrity…(no files to check)Skipped` and `CHANGELOG Table Structure…(no files to check)Skipped`. Reconfirmed on `b295456`, a commit touching only `changes/`: both gates skipped it again. Not fixed here — §11 |
 
 F-50 and F-51 were raised in the author self-review of #351 (comment `8129050740`), which also
 reserved the numbers; F-52…F-54 were found while implementing them (highest number in use across the
@@ -145,7 +145,9 @@ Composition, counted by case label in that run: F-49 ×9, F-50 ×5, F-51 ×3, F-
 F-55 ×4, F-56 ×3, F-57 ×2, F-61 ×8, `reporting` ×1, F-26 ×4, F-27 ×5, and 24 cases whose label carries
 no finding id (the original class A/B/exemption table plus the sanity check). The growth is measured at
 every step rather than summed — `--self-test` printed **42** ok lines at `76d26eb`, **58** at
-`34f95a4`, **67** at this commit's own previous state and **75** now, each run rc=0 with 0 FAIL lines.
+`34f95a4`, **67** at `dc99f7a` (this commit's own previous state, re-extracted with `git show` and run
+from outside any clone, so the count is the script's and not the tree's) and **75** at `d5654a7` and here,
+each run rc=0 with 0 FAIL lines and 0 bytes of stderr.
 
 Three consecutive runs produced byte-identical stdout, zero stderr bytes and zero surviving
 `/tmp/stamp-*` directories; no fixture directory survives the `finally`. Every fixture builds real
@@ -307,7 +309,7 @@ is unchanged here, and the corpus stays red by design.
 | rule-1 output, base file in a pristine `76d26eb` clone vs this file here | differs by **one line number**: the `stamp-quoted` review list reads `CHANGELOG.md:147` there and `:148` here. Not a behaviour change — the ledger row this PR prepended moved the corpus. The previous revision blurred these two comparisons, which is the third limb of F-60 |
 | `--git` over the real corpus, three checkout shapes of one commit | fresh full clone: rc=1, 8 findings, `+ commit-bound for 533 of 533 stamped line(s)`, `exempt: grandfathered=2, quoted=5, scheduler=13, superseded=21`. Linked worktree of that clone: **byte-identical output**. `--depth 5` clone of the same commit: **before F-61** rc=0 with 0 findings and `PASS … + commit-bound for 533 of 533`; **with F-61** rc=2, `STAMP CHECK INCOMPLETE: rule 2 was not verifiable for 8 of 8 file(s)` naming the graft on every file and printing no PASS. Old vs new in the two trustworthy shapes: `diff` → 0 lines |
 | who actually calls this checker | `.pre-commit-config.yaml` hook `Record Stamp Integrity` runs `--self-test` with `pass_filenames: false`; **`make lint-stamps` does not exist** (`grep -ci stamp Makefile` = 0) — the earlier citation of it was F-59; CI runs neither `--git` nor the checker (F-44, open) |
-| `pre-commit` on the commit carrying this line | rc=0 with every applicable hook **Passed**: TruffleHog, Tracked-Artifact Secret Guard, trim trailing whitespace, fix end of files, check for merge conflicts, detect private key, don't commit to branch, check for added large files, and the two stamp gates **CHANGELOG Table Structure** and **Record Stamp Integrity** (the latter runs `--self-test`, so 75 cases ran inside the commit). Terraform/yaml/shellcheck hooks Skipped — no files to check. **F-62 observed twice in one PR**: with only this record staged in a later amend of the same commit, both stamp gates reported `(no files to check)Skipped`, so the commit that edits the checker can be the commit that never runs it |
+| `pre-commit` on the commit carrying this line | rc=0 with every applicable hook **Passed**: TruffleHog, Tracked-Artifact Secret Guard, trim trailing whitespace, fix end of files, check for merge conflicts, detect private key, don't commit to branch, check for added large files, and the two stamp gates **CHANGELOG Table Structure** and **Record Stamp Integrity** (the latter runs `--self-test`, so 75 cases ran inside the commit). Terraform/yaml/shellcheck hooks Skipped — no files to check. **F-62 observed twice in one PR**: with only this record staged in a later amend of the same commit, both stamp gates reported `(no files to check)Skipped`, so the commit that edits the checker can be the commit that never runs it. Third observation, on the published branch: the record-only follow-up commit `b295456`, which exists to repair this very table, printed verbatim `CHANGELOG Table Structure...............................(no files to check)Skipped` and `Record Stamp Integrity..................................(no files to check)Skipped` |
 | cost | `--self-test`, best of five, same machine: **0.10 s** at `76d26eb`, **0.25 s** at this commit's previous state, **0.38 s** with the F-61 fixture — the increase is fixtures that build repositories, not scans. Corpus `--git`: 0.43 s → 0.44 s (rule 2 now asks one extra git question per file), rc=1 by design in both cases |
 | git version | 2.53.0 |
 
@@ -344,7 +346,9 @@ is unchanged here, and the corpus stays red by design.
 
 ## 11. Deliberately not done
 
-- **F-44** (CI runs neither `--git` nor `make lint-stamps`): separate change class, still open.
+- **F-44** (CI runs neither `--git` nor this checker at all): separate change class, still open. The
+  original F-44 wording named `make lint-stamps` as the second caller; there is no such target, which
+  is F-59, so the finding is stated here without it.
 - **Growing `STAMP_DEBT_BASELINE`** with the six September rows: owner decision, see §12.
 - **The `--self-test` skip asymmetry** (minor 3 of the #351 review: with git absent, `--self-test`
   skips and returns 0 while `--git` fails closed). The new fixture repeats the existing skip policy
@@ -418,7 +422,8 @@ and §8's eight findings are pre-existing rows that the old parser simply never 
    (it failed loudly, rc=1, which is the right behaviour for a broken checker but was not a passing
    test); and the anti-vacuity case asserted on the patched baseline *after* the `finally` restored it,
    so it could never have been true. Both corrected; the case now captures its verdict inside the patch.
-3. **Scope grew from two findings to five, and then to eleven.** The owner asked for F-50 and F-51.
+3. **Scope grew from two findings to five, then eleven, then twelve closed and one recorded.** The
+   owner asked for F-50 and F-51; F-61 came from a deferred measurement and F-62 from running the hook.
    F-52/F-53/F-54 were found while implementing them, in the same function and the same class, and
    shipping F-50 as written would have printed a ratio produced by the F-52 parser — a new
    accurate-looking claim resting on a broken count. F-55…F-58 came from reviewing the head that scope
@@ -492,9 +497,11 @@ and §8's eight findings are pre-existing rows that the old parser simply never 
     is F-60 from the other side: an edited table can break structurally as well as numerically, and no
     rerun of a harness notices. Corrected by a follow-up commit, not an amend, because `d5654a7` is
     already this PR's published head and nothing public gets force-pushed (item 9's rule, applied in the
-    other direction). The correcting commit touches only `changes/`, so both stamp gates answer
-    `(no files to check) Skipped` for it — a second live F-62, on the commit whose subject is this
-    record's own integrity. No new F-number: the defect is a typo inside an existing finding's family,
+    other direction). The correcting commit is `b295456`; it touches only `changes/`, and its own `pre-commit` run
+    printed `CHANGELOG Table Structure...............................(no files to check)Skipped` and
+    `Record Stamp Integrity..................................(no files to check)Skipped` — a second live
+    F-62, on the commit whose subject is this record's own integrity. The per-revision counts are
+    `1 / 1 / 2 / 1` at `34f95a4` / `dc99f7a` / `d5654a7` / `b295456`. No new F-number: the defect is a typo inside an existing finding's family,
     and minting an id for it would inflate a taxonomy that exists to count control failures.
 
 ## 15. Reproduce it
