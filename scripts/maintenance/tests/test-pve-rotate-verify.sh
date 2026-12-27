@@ -151,6 +151,22 @@ expect_text 'not installed -> says cannot verify' 'cannot verify the archive pat
 expect_fail 'not installed -> fail=1' 1 "$O6"
 
 echo
+
+# Executed-count gate. An aborted assertion runs NEITHER its pass nor its
+# fail branch -- a bad expansion inside `cmd && pass "..." || fail "..."`
+# aborts the whole AND-OR list before either call -- so a vanished check
+# lowers the tally silently and the fixture still exits 0. The number below
+# is what this fixture executes today (see changes/CHG-fixture-executed-count-gates.md);
+# adding or removing an assertion must change it deliberately, and the
+# failure message names the cause rather than reporting a green run.
+EXPECTED_ASSERTIONS=15
+executed=$((pass + bad))
+if (( executed != EXPECTED_ASSERTIONS )); then
+    printf '  FAIL  vanished-assertion: %d of %d assertions executed (pass=%d fail=%d)\n' "$executed" "$EXPECTED_ASSERTIONS" "$pass" "$bad"
+    bad=$((bad + 1))
+fi
+printf 'assertions: %d/%d executed\n' "$executed" "$EXPECTED_ASSERTIONS"
+
 echo "rotate-verify fixtures: $pass passed, $bad failed"
 if (( bad > 0 )); then exit 1; fi
 exit 0

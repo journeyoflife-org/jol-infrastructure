@@ -171,6 +171,22 @@ else bad "pbs01 summary banner vanished — the fixture no longer reflects produ
 
 # -----------------------------------------------------------------------------
 echo
+
+# Executed-count gate. An aborted assertion runs NEITHER its pass nor its
+# fail branch -- a bad expansion inside `cmd && pass "..." || fail "..."`
+# aborts the whole AND-OR list before either call -- so a vanished check
+# lowers the tally silently and the fixture still exits 0. The number below
+# is what this fixture executes today (see changes/CHG-fixture-executed-count-gates.md);
+# adding or removing an assertion must change it deliberately, and the
+# failure message names the cause rather than reporting a green run.
+EXPECTED_ASSERTIONS=21
+executed=$((PASS + FAIL))
+if (( executed != EXPECTED_ASSERTIONS )); then
+    printf '  FAIL  vanished-assertion: %d of %d assertions executed (pass=%d fail=%d)\n' "$executed" "$EXPECTED_ASSERTIONS" "$PASS" "$FAIL"
+    FAIL=$((FAIL + 1))
+fi
+printf 'assertions: %d/%d executed\n' "$executed" "$EXPECTED_ASSERTIONS"
+
 printf 'test-fleet-health-pull-count: %s passed, %s failed\n' "$PASS" "$FAIL"
 (( FAIL == 0 )) || exit 1
 exit 0

@@ -308,6 +308,22 @@ check "an empty config dir reads as unset, not false" "unset" "$(auto_reboot_set
 check "and no reboot time is invented" "" "$(auto_reboot_time)"
 
 echo ""
+
+# Executed-count gate. An aborted assertion runs NEITHER its pass nor its
+# fail branch -- a bad expansion inside `cmd && pass "..." || fail "..."`
+# aborts the whole AND-OR list before either call -- so a vanished check
+# lowers the tally silently and the fixture still exits 0. The number below
+# is what this fixture executes today (see changes/CHG-fixture-executed-count-gates.md);
+# adding or removing an assertion must change it deliberately, and the
+# failure message names the cause rather than reporting a green run.
+EXPECTED_ASSERTIONS=66
+executed=$((PASS + FAILED))
+if (( executed != EXPECTED_ASSERTIONS )); then
+    printf '  FAIL  vanished-assertion: %d of %d assertions executed (pass=%d fail=%d)\n' "$executed" "$EXPECTED_ASSERTIONS" "$PASS" "$FAILED"
+    FAILED=$((FAILED + 1))
+fi
+printf 'assertions: %d/%d executed\n' "$executed" "$EXPECTED_ASSERTIONS"
+
 echo "migration fixtures: $PASS passed, $FAILED failed"
 [[ "$FAILED" -eq 0 ]] || exit 1
 exit 0

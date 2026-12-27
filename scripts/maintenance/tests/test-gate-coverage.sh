@@ -267,6 +267,22 @@ else
 fi
 
 echo
+
+# Executed-count gate. An aborted assertion runs NEITHER its pass nor its
+# fail branch -- a bad expansion inside `cmd && pass "..." || fail "..."`
+# aborts the whole AND-OR list before either call -- so a vanished check
+# lowers the tally silently and the fixture still exits 0. The number below
+# is what this fixture executes today (see changes/CHG-fixture-executed-count-gates.md);
+# adding or removing an assertion must change it deliberately, and the
+# failure message names the cause rather than reporting a green run.
+EXPECTED_ASSERTIONS=39
+executed=$((PASS + FAILED))
+if (( executed != EXPECTED_ASSERTIONS )); then
+    printf '  FAIL  vanished-assertion: %d of %d assertions executed (pass=%d fail=%d)\n' "$executed" "$EXPECTED_ASSERTIONS" "$PASS" "$FAILED"
+    FAILED=$((FAILED + 1))
+fi
+printf 'assertions: %d/%d executed\n' "$executed" "$EXPECTED_ASSERTIONS"
+
 printf 'gate-coverage fixtures: %s passed, %s failed\n' "$PASS" "$FAILED"
 if (( FAILED > 0 )); then
     exit 1

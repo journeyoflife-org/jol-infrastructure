@@ -202,6 +202,31 @@ else
 fi
 
 echo ""
+
+# Executed-count gate. An aborted assertion runs NEITHER its pass nor its
+# fail branch -- a bad expansion inside `cmd && pass "..." || fail "..."`
+# aborts the whole AND-OR list before either call -- so a vanished check
+# lowers the tally silently and the fixture still exits 0. The number below
+# is what this fixture executes today (see changes/CHG-fixture-executed-count-gates.md);
+# adding or removing an assertion must change it deliberately, and the
+# failure message names the cause rather than reporting a green run.
+# Fixture group 7 is deliberately environment-adaptive: with one live worktree
+# there is nothing to compare against, so it emits a single 'skipped' report
+# instead of the three live assertions. The expectation mirrors that predicate
+# rather than pinning one number -- both figures measured: 30 in a two-worktree
+# checkout, 28 in a fresh single-worktree clone, which is what CI sees.
+if (( ${LIVE_WT:-0} < 2 )); then
+    EXPECTED_ASSERTIONS=28
+else
+    EXPECTED_ASSERTIONS=30
+fi
+executed=$((PASS + FAILED))
+if (( executed != EXPECTED_ASSERTIONS )); then
+    printf '  FAIL  vanished-assertion: %d of %d assertions executed (pass=%d fail=%d)\n' "$executed" "$EXPECTED_ASSERTIONS" "$PASS" "$FAILED"
+    FAILED=$((FAILED + 1))
+fi
+printf 'assertions: %d/%d executed\n' "$executed" "$EXPECTED_ASSERTIONS"
+
 echo "fence fixtures: $PASS passed, $FAILED failed"
 [[ "$FAILED" -eq 0 ]] || exit 1
 exit 0
