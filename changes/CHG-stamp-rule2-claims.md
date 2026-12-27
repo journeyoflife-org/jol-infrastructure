@@ -299,8 +299,6 @@ is unchanged here, and the corpus stays red by design.
 
 | Gate | Result |
 | --- | --- |
-| Gate | Result |
-| --- | --- |
 | `--self-test` (×3 consecutive runs) | rc=0, **ok=75, fail=0, skip=0**, stderr 0 bytes, stdout byte-identical across the three runs, `/tmp/stamp-*` left behind = 0 |
 | `make test-gates` | rc=0, `gate summary: ran=18 fixture(s); failures: none` |
 | `check-changelog-table.py --self-test` / `--git CHANGELOG.md` | rc=0 / rc=0 (`NOTE: 1 grandfathered non-strict stamp(s)`, unchanged) |
@@ -481,6 +479,23 @@ and §8's eight findings are pre-existing rows that the old parser simply never 
    It is left unfixed for the same reason an earlier row of this ledger refused to bundle a Makefile
    change into a fixture change — see §11 — and because changing a `files:` filter alters what every
    commit in the repository runs, which needs its own blast-radius measurement.
+
+13. **A fourth record defect, self-inflicted and shipped: section 9 had its header twice.** At
+    `d5654a7` the line `| Gate | Result |` appears on 300 **and** 302; the same file at `34f95a4` and at
+    `dc99f7a` has it once (counted per revision with `grep -c '^| Gate | Result |$'`, not remembered).
+    Cause: the patcher that rebuilt the section pasted a table carrying its own header into a region
+    whose header sat outside the replaced span. Measured, not assumed, that nothing could have caught
+    it: `changes/` appears in no hook `files:` filter and in no workflow (grep over
+    `.pre-commit-config.yaml` and `.github/workflows/` returns 0 hits), the two stamp gates are bound to
+    `CHANGELOG.md`, `AGENTS.md` and `docs/**`, and the config's 18 hook ids include no markdown checker.
+    It reached the published PR head and was found only by reading the whole file after the push. That
+    is F-60 from the other side: an edited table can break structurally as well as numerically, and no
+    rerun of a harness notices. Corrected by a follow-up commit, not an amend, because `d5654a7` is
+    already this PR's published head and nothing public gets force-pushed (item 9's rule, applied in the
+    other direction). The correcting commit touches only `changes/`, so both stamp gates answer
+    `(no files to check) Skipped` for it — a second live F-62, on the commit whose subject is this
+    record's own integrity. No new F-number: the defect is a typo inside an existing finding's family,
+    and minting an id for it would inflate a taxonomy that exists to count control failures.
 
 ## 15. Reproduce it
 
