@@ -89,6 +89,36 @@ jobs:
             exit 1
           fi
           python3 scripts/maintenance/check-record-stamps.py --self-test
+          # Corpus assertion: the step must be reading the records, not merely a smaller list that still
+          # passes. A silent regression in discovery would otherwise show up only as a file count nobody
+          # compares, so the two numbers that define the widening are checked here and printed every run.
+          python3 - <<'PYCORPUS'
+          import importlib.util, sys
+          spec = importlib.util.spec_from_file_location("chk", "scripts/maintenance/check-record-stamps.py")
+          chk = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(chk)
+          disc = chk.discover_corpus(".")
+          recs = [p for p in disc if p.startswith("changes/")]
+          print("corpus: %d discovered, %d under changes/, %d under docs/" % (
+              len(disc), len(recs), sum(1 for p in disc if p.startswith("docs/"))))
+          if not recs or not any(p.startswith("docs/") for p in disc):
+              print("::error::discovery found no changes/ or docs/ records - rule 2 is back to reading"
+                    " only the named core, which is the F-44 gap this corpus extension closed")
+              sys.exit(1)
+          if len(disc) < 200:
+              print("::error::discovery returned %d files, far below the ~238 tracked records; check"
+                    " CORPUS_TREES and the checkout" % len(disc))
+              sys.exit(1)
+          PYCORPUS
+          # The heredoc's exit status does NOT abort the step: the recipe runs under `set -uo pipefail`
+          # without -e, so a failing command here prints an annotation and the step still ends on the last
+          # successful line. Measured: with discovery forced empty, the ::error:: appeared and rc stayed 0.
+          # Every guard in this step therefore propagates its own rc explicitly.
+          corpus_rc=$?
+          if [[ $corpus_rc -ne 0 ]]; then
+            echo "::error::corpus assertion exited $corpus_rc - refusing to report a pass over a shrunken corpus"
+            exit "$corpus_rc"
+          fi
           out="$(python3 scripts/maintenance/check-record-stamps.py --git 2>&1)"; rc=$?
           printf '%s\n' "$out"
           if [[ $rc -ne 0 ]]; then
