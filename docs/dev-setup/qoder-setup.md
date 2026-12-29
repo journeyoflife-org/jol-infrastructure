@@ -59,11 +59,25 @@ PyCharm and WebStorm, so one configuration serves both IDE tracks.
 | `terraform` | connected | terraform 0.1.0 plugin (`hashicorp/terraform-mcp-server:1.0.0`, cached locally; tag-only pin — see QD-7) |
 | **`github-jol`** | **NOT CONNECTED — target state** | specified by this page; verified absent from all three MCP configs 2026-09-17 |
 
-No user-added MCP server exists: `~/.qoder/mcp.json`,
-`~/.qoder/shared_client/mcp.json` and
-`~/.qoder/shared_client/extension/local/mcp.json` all hold
-`"mcpServers": {}`. Everything in the connected rows above is bundled by an
-installed plugin — none of it was added here.
+No user-added MCP server existed as at that 2026-09-17 verification, and the
+sentence above was true when written. It is **stale as of 2026-12-29**: measured
+on this workstation, `~/.qoder/shared_client/mcp.json` and
+`~/.qoder/shared_client/extension/local/mcp.json` each hold **five** user-scope
+entries — `Framelink MCP for Figma`, `playwright`, `postgres`, `redis`,
+`sequential-thinking` — and the runtime status view reports **all five** as
+`MCP_CONNECTION_FAILED`. `~/.qoder/mcp.json` holds **zero** entries and therefore
+cannot be the source of that loaded set. Which of the two `shared_client` files the
+settings page writes is **not established**, so neither is named as authoritative
+here.
+
+Two boundaries on that reading. It covers user-scope entries only, so the
+plugin-provided rows in the table above are unaffected and the user-scope entry
+named `playwright` is not the same object as the plugin row of the same name. And
+the user-scope `postgres` entry is the deprecated
+`@modelcontextprotocol/server-postgres` package that this page forbids further
+down; it is currently disconnected, so nothing is operating in violation, but the
+entry must not be read as an approved configuration. Everything in the connected
+rows above remains bundled by an installed plugin — none of it was added here.
 
 ### github-jol — connection procedure (operator action required)
 
