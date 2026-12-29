@@ -303,7 +303,7 @@ application root**, plus probe the backing endpoints. Both are now in this runbo
 |---|---|
 | Admin-console authentication | ✅ enforced server-side (`userId not defined` without a session) |
 | API authentication | ✅ 401 unauthenticated on all probed `/api-v2` paths |
-| **Admin-account recovery** | ⚠ **superseded 2026-12-29 — see §16: a supported reset path DOES exist** (`./server task set-password`, loopback `/manage`). The SMTP wording was also imprecise: `conf.json` holds the vendor **example** block, which the app logs as `SMTP settings are set to example in conf.json, skipping…`. With one account on a 2-seat licence, that is a lockout-to-reinstall scenario |
+| **Admin-account recovery** | ⚠ **superseded 2026-12-29 — see §16: a supported reset path DOES exist** (`./server task set-password`, loopback `/manage`). The SMTP wording was also imprecise: `conf.json` holds the vendor **example** block, which the app logs as `SMTP settings are set to example in conf.json, skipping…`. The conclusion that followed from the missing reset path — one account on a 2-seat licence equals lockout-to-reinstall — **no longer applies**; the residual risk on this row is now the world-readable `/manage` key (§16.3), not password loss |
 | `/api-json` served unauthenticated | acceptable/known — it exposes the 73-operation spec. Restricting it at nginx is a *legitimate*, low-cost rule (the SPA never needs it). Not done here; needs an owner decision |
 
 Line 5 is therefore closed **as stated** (no exposure exists) and **replaced by a narrower open item**:
