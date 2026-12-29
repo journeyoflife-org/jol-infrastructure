@@ -48,6 +48,14 @@ innocuous in a diff while breaking the service (§2).
 | `database/` | never | the whole product state lives inside `/opt/yougile/yougile` |
 | `conf.json` | JSONC edited in place with a backup, never templated | it is JSONC + CRLF; `from_json` fails on it |
 
+> **⚠ Corrected 2026-12-29 (see §16.3): the row above describes intent, not enforced state.**
+> `80_hygiene.yml`'s tightening loop lists only `license.key`, `machine.key` and
+> `webplatform.key`. `.tmp-manage-key` is named in that file's own comment header but is
+> **absent from the loop**, and it measured `0644` (world-readable, 20 bytes) on the live
+> guest. Because no task asserts it, `--check --diff` cannot report drift on this file and a
+> green line-1 result says nothing about its mode. Separately: `conf.json` measured **LF**,
+> 945 bytes, on 2026-12-29 — the CRLF note is stale for the current file.
+
 ## 3. Verification set (all read-only, run after any change)
 
 ```bash
@@ -68,7 +76,9 @@ with the anchor pinned before believing a failure.
 
 - **Licence activation** is an owner web-UI action. `license.key`/`machine.key` are host-bound; a rebuilt
   guest must re-activate. Verify by **mtime**, not by log line order.
-- **First admin account** is a web signup. Agents must not set passwords.
+- **First admin account** is a web signup. Agents must not set passwords **without an explicit
+  owner instruction**: the boxed install ships a vendor operator task that sets any user's
+  password without knowing the old one (§16). Using it is a mutation of production auth state.
 - **There is no API-key screen.** Mint with `scripts/yougile/mint-api-key.sh` on the guest (prompts, stdin
   bodies, shreds raw responses, stores `0600`, verifies with `GET /api-v2/users/me`).
 - **Revocation proof is a live `401`**, not the file — this app flushes memory to disk with lag.
@@ -102,8 +112,15 @@ artefact magic bytes — both are invalid on PBS 4.x.
 
 ```bash
 # whole-archive/whole-guest restore to a NEW vmid (never overwrite the running guest)
-qm restore remote:jol-pbs01:backup/vm/316/<snapshot> --vmid <free-vmid> --storage vmdata
+# RUNS ON pve-prod-hv02 — the verb is `qmrestore`; `qm restore` does not exist.
+qmrestore jol-pbs01:backup/vm/316/<snapshot> <free-vmid> --storage vmdata
 ```
+
+> **⚠ Corrected 2026-12-29.** The command previously published here was
+> `qm restore remote:jol-pbs01:backup/vm/316/<snapshot> --vmid … --storage vmdata`. It was
+> executed and returned `ERROR: unknown command 'qm restore'`. The §12 drill that actually
+> passed used `qmrestore`. A recovery command that fails at the moment of need is the worst
+> kind of documentation defect, so this note is deliberately loud.
 
 Hard constraints learned the expensive way:
 
@@ -146,6 +163,16 @@ client remains configured to `yougile.com`** — its stored config references
 `https://yougile.com`/`user-data.yougile.com` and its only established socket is `168.113.248.67:8443`.
 Treat the desktop app as **not yet cut over**: work entered there lands in the cloud tenant, not here.
 
+> **⚠ 2026-12-29: the same confusion reached the browser, not just the AppImage.** During the
+> credential recovery in §16 the operator was found signed in to the **public cloud** tenant
+> while believing it was the estate. Both tenants carry a company named `Journey Of Life` and
+> an `Example Project`, and the two administrator addresses differ by a single character — a
+> digit `0` in one, the letters `of` in the other. Personal addresses are deliberately not
+> reproduced here (AGENTS §1.6). Discriminate by the **host in the address bar** and by
+> project count: the estate serves five projects, including the four tenant slugs the audit
+> names, while the cloud tenant showed one. Anything entered in the cloud tab is outside
+> `jol-pbs01` and outside every control in this runbook.
+
 ## 10. Open items and stop conditions
 
 Open (see the audit for evidence): client cutover, CA-key escrow, backup-key custody, C4 **Gate 0**,
@@ -168,15 +195,23 @@ invented by the same agent reporting it.
 | 1 | `main` describes the host | `ansible-playbook … --check --diff` reports **zero diff blocks**. The `Update apt cache` verdict is excluded: it reads `changed` whenever `cache_valid_time` (3600 s) has aged, under check mode, with no diff | agent |
 | 2 | A restore has actually been performed and verified | Whole-archive restore of VMID 316 to a **new** VMID, boot it, confirm the app serves and the board data is present. File-level restore is impossible on these backups (no `catalog.pcat1.didx`) | **owner** (agent prepares and verifies) |
 | 3 | Both crown jewels are in custody with a passing rehearsal | `CA key` and `jol-pbs01 backup key` wrapped to age, sha anchors match, and each has a **serving proof** — the CA signs a throwaway CSR; the backup key completes a restore | **owner** (physical shares) |
-| 4 | VMID 316 has ≥2 backups and one is `protected` | `pvesh get /nodes/…/storage/jol-pbs01/content` shows ≥2 rows for `/vm/316/`, one with `protected: true` | **owner** (protect is GUI/API) |
+| 4 | VMID 316 has ≥2 backups and one is `protected` | `pvesh get /nodes/…/storage/jol-pbs01/content` shows ≥2 rows for `/vm/316/`, one with `protected: true` | agent or **owner** — protect is scriptable with the tenant push token (§12.1, re-verified §15.1) |
 | 5 | `/admin` is restricted **or** the exposure is recorded as accepted | Either `standaloneAdminConsole` off / nginx allowlist in place, or a dated decision naming the risk and its compensating controls | **owner decision** |
 | 6 | The board worked in daily is this estate's | AppImage server URL = `https://yougile.jol.lan`, or the AppImage is removed/disabled so no work can land in the cloud tenant | **owner** (in-app GUI step) |
+
+> **⚠ 2026-12-29: line 5's substituted open item is closed.** §13 replaced line 5 with
+> "admin-account recovery (SMTP empty)". That item no longer stands: recovery was achieved by a
+> different mechanism, and the API-key rotation it was blocking is complete. See §16.
 
 Rule attached to this list: **no further YouGile records, audits or percentages are opened unless one of
 these six lines fails or needs correcting.** Verification precedes claims; `--check` is not runnability;
 never invoke the nightly job to test anything, because its `prune-backups` clause executes immediately.
 
 ## 12. Restore drill — executed and passing, 2026-12-26 22:07Z (closes DoD line 2)
+
+> **⚠ §12.1's capability claim was re-verified TRUE on 2026-12-29 — see §15.1.** The tenant
+> push token can protect a snapshot. An earlier revision of §15.1 said otherwise; it was wrong and has
+> been retracted. The *invocation form* in §12.1 is still not reproducible on this node's client build.
 
 Ran on `pve-prod-hv02` as root against `jol-pbs01:backup/vm/316/2026-12-26T20:06:25Z`, restored to
 scratch VMID **317**, booted **with no virtual NIC**, verified, destroyed.
@@ -268,14 +303,25 @@ application root**, plus probe the backing endpoints. Both are now in this runbo
 |---|---|
 | Admin-console authentication | ✅ enforced server-side (`userId not defined` without a session) |
 | API authentication | ✅ 401 unauthenticated on all probed `/api-v2` paths |
-| **Admin-account recovery** | ❌ **open** — SMTP is empty (`No SMTP` in the log), so a lost password has **no reset path**. With one account on a 2-seat licence, that is a lockout-to-reinstall scenario |
+| **Admin-account recovery** | ⚠ **superseded 2026-12-29 — see §16: a supported reset path DOES exist** (`./server task set-password`, loopback `/manage`). The SMTP wording was also imprecise: `conf.json` holds the vendor **example** block, which the app logs as `SMTP settings are set to example in conf.json, skipping…`. The conclusion that followed from the missing reset path — one account on a 2-seat licence equals lockout-to-reinstall — **no longer applies**; the residual risk on this row is now the world-readable `/manage` key (§16.3), not password loss |
 | `/api-json` served unauthenticated | acceptable/known — it exposes the 73-operation spec. Restricting it at nginx is a *legitimate*, low-cost rule (the SPA never needs it). Not done here; needs an owner decision |
 
 Line 5 is therefore closed **as stated** (no exposure exists) and **replaced by a narrower open item**:
 admin-account recovery. Either configure an SMTP relay reference, or accept single-account lockout risk in
 writing, or record that recovery = restore from the protected backup.
 
+**None of those three options survived contact with §16.** The account is recoverable without
+mail and without the old password, and a restore recovers *data* only — it reproduces the same
+lost password hash and the same API-key registry, so "recovery = restore" conflated two
+different things and would have wasted an incident's worth of effort.
+
 ## 14. DoD line 4 closed 2026-12-26 22:35Z — two backups, one protected
+
+> **⚠ Evidence superseded 2026-12-29 — read §15 before relying on this table.** The
+> line-4 test still passes, but the second snapshot named below
+> (`2026-12-26T22:35:16Z`) **no longer exists**, and the datastore now holds four
+> snapshots rather than two. The table is retained as the record of what was measured
+> on 2026-12-26; it is not current state.
 
 | Snapshot (directory name on `pbs01`, `ns/jol-hv02/vm/316/`) | protected | crypt-mode / key |
 |---|---|---|
@@ -309,3 +355,317 @@ protected anchor survived and the directory count went **1 → 2**.
   actual reason line 3 outranks anything else remaining on this list.
 - **Protection is not off-site.** `protected` prevents prune/forget; it does not replicate anywhere
   (no sync job exists).
+
+## 15. DoD line 4 evidence decayed — §14's second backup was pruned (re-measured 2026-12-29 18:56Z)
+
+Opened under §11's own rule: a record may be raised when a done-line "fails or needs
+correcting". **Line 4 does not fail** — it still passes — but the evidence §14
+published is no longer true, and a reader following §14 would believe a snapshot
+exists that does not.
+
+Inventory read directly from the datastore on `pbs01`,
+`/backup-pool/pbs-store/ns/jol-hv02/vm/316/`, checking for the `.protected` marker
+file inside each snapshot directory:
+
+| Snapshot | `.protected` | Note |
+|---|---|---|
+| `2026-12-26T20:06:25Z` | **yes** | the §12 restore-drill anchor, 3 days old at this read |
+| `2026-12-27T02:50:00Z` | no | nightly |
+| `2026-12-28T02:50:02Z` | no | nightly |
+| `2026-12-29T02:50:11Z` | no | nightly, newest |
+| `2026-12-26T22:35:16Z` | — | **absent** — this is the row §14 published as the second backup |
+
+*The `protected` column above is the 18:56Z measurement. §15.1 records the newest nightly
+being protected at 19:41Z the same day; §15.2 records why the reported GUI action had left
+no trace on either management API.*
+
+### What removed it, and why the section that warns about it did not survive it
+
+§14 took the second snapshot with `vzdump 316 --storage jol-pbs01 --mode snapshot`
+and deliberately omitted `--prune-backups` so that invocation could delete nothing.
+That reasoning was correct and still is. What it did not cover is that the **nightly
+job** runs its own `prune-backups` clause on schedule, and a manual snapshot in the
+same group is inside its reach. This is precisely the mechanism that destroyed
+`2026-12-26T02:50:03Z`, which §14 records as a warning — the warning was right, and
+the evidence it was written to protect was later removed by the same clause.
+
+### What this changes about line 4, in both directions
+
+- **Still MET.** Four rows exist for `/vm/316/` and one carries `.protected`, which is
+  the test as written. The recorded score of 3 of 6 does not move.
+- **Improved.** §14's caveat "same-day, 2h29m apart, RPO diversity is weak" no longer
+  describes reality: three consecutive nightly points now exist, so genuine
+  time-separated recovery points arrived without anyone intervening.
+- **Worsened, and this is the actionable part.** Protection sits on the **oldest**
+  snapshot. Three of the four are unprotected and inside the prune policy. If the
+  anchor is forgotten, pruned by a retention change, or found corrupt, nothing else in
+  the group is protected at all. §14's closing claim that "protection is not off-site"
+  remains true and is now the lesser of the two problems.
+
+### Recommended follow-up — performed 2026-12-29 19:41Z
+
+The **newest** nightly (`2026-12-29T02:50:11Z`) is now `protected`, so the protected
+copy is also the freshest recovery point. Done with the tenant push token over REST
+(`PUT /admin/datastore/pbs-store/protected` → 200), read back three ways: API
+`{"data":true}`, the `.protected` marker on disk, and the `protected` column of
+`pvesh get …/storage/jol-pbs01/content`. Reversible by clearing the same flag. This
+was performed only after the owner reported having protected it in the GUI and the
+read-back came back negative — see §15.2.
+
+### 15.1 Correction: §12's "push token can protect" claim is **true** (re-measured 2026-12-29 19:41Z)
+
+**An earlier revision of this section, pushed ~75 minutes before this one, retracted that
+claim. That retraction was wrong and is withdrawn.** Protecting a snapshot **does** work
+with the tenant push token. Measured from `pve-prod-hv02` with
+`backup-jolhv02@pbs!hv02-push`, using only the credential on disk (value never printed):
+
+| Call | Result |
+|---|---|
+| `GET …/admin/datastore/pbs-store/protected?…&ns=jol-hv02` | **200** `{"data":false}` — the nightly was **not** protected |
+| `GET …/admin/datastore/pbs-store/snapshots?ns=jol-hv02…` | **200** with real rows |
+| `PUT …/protected?…&protected=true` | **200** |
+| `GET` again | **200** `{"data":true}` |
+
+Corroborated out-of-band on `pbs01`: `.protected` exists in
+`ns/jol-hv02/vm/316/2026-12-29T02:50:11Z/` (owner `backup`, mtime 21:41:14 +0200), and the
+access log carries the 200s under the tenant identity from `10.60.60.21`.
+
+#### The two errors that produced the earlier 403
+
+1. **Wrong ACL path shape.** PBS namespace grants live at
+   `/datastore/<store>/<ns>` — **not** `/datastore/<store>/ns/<ns>`. The temporary
+   principal was granted at the `ns/` form, so the grant attached to a path that no
+   permission check consults, and every call 403'd regardless of how the role was bound.
+   The 403 body names the path it actually checked (`/datastore/pbs-store/jol-hv02`);
+   reading it instead of theorising would have shown the mismatch immediately. The
+   "three grant-binding variants" were three variants of the same wrong path.
+2. **The teardown deleted a live grant.** Re-testing the tenant token at 21:37 returned
+   403, while the identical read had returned **200 at 15:47:59** the same day. The only
+   known write to `acl.cfg` in that window is this agent's teardown at **21:22:46**. The
+   `--delete` step did not remove only the temporary principal: row 4 of `acl.cfg` was
+   left holding `backup-jolhv02@pbs` alone, and because PBS applies privilege separation
+   to API tokens, a token inherits **nothing** from its user — it needs its own row.
+
+#### Production impact of error 2, and the repair
+
+The nightly push needs `Datastore.Backup` on exactly that path, so the next `vzdump`
+(04:50 Europe/Vilnius) would have **failed**. Repaired with:
+
+```bash
+proxmox-backup-manager acl update /datastore/pbs-store/jol-hv02 DatastorePowerUser \
+  --auth-id backup-jolhv02@pbs!hv02-push
+```
+
+`diff` of `acl.cfg` before/after shows **one line changed**, restoring row 4 to the shape
+the four peer tenants already use. Independent confirmation that the grant is what gated
+access: `pvesh get /nodes/pve-prod-hv02/storage/jol-pbs01/content` had failed with
+`Cannot find datastore 'pbs-store', check permissions and existence!` and now lists every
+snapshot normally.
+
+#### Claims retracted by this correction
+
+- "A separate, **pre-existing** asymmetry … not attributed to this work" — **withdrawn.**
+  The missing token row was created by the teardown above, not inherited.
+- "`pvesh get …/content` fails on this node while the other two tenant storages list
+  normally" — **no longer true** after the repair.
+- "the documented route for protecting a snapshot on this estate is the PBS GUI as
+  `root@pam`" — **withdrawn.** The push token suffices; `Datastore.Modify` comes from
+  `DatastorePowerUser`, which the token already held before it was deleted.
+- `GET /access/permissions` returning `{"data":{}}` was read as evidence of a broken
+  grant. It is not: that call reflects the *authenticated* principal's own view, so an
+  empty result from a low-privilege probe proves nothing about the target.
+
+#### What §12.1 still gets wrong — the invocation, not the capability
+
+On this node's `proxmox-backup-client` (1.0, shipped by PVE 8) §12.1's exact command form
+is **not** reproducible:
+
+- `--repository` accepts `[[auth-id@]server[:port]:]datastore` and **rejects a namespace
+  suffix** — `datastore/ns` fails `parameter verification failed - 'repository': value
+  does not match the regex pattern`. The namespace is a separate `--ns jol-hv02`.
+- `--repository` is a **subcommand option**; as a global flag before the subcommand it
+  yields `no such command '--repository'`.
+- The `snapshot …` subcommands do **not** read `PBS_AUTH`; with it exported they fail
+  `error building client for repository … - no password input mechanism available`.
+
+`§12.1` recorded rc=0 from this same client on 2026-12-26, so a working form exists and
+has not been re-derived here. Until it is, use the REST route above — it is the same
+endpoint the client calls, and it is what this correction is evidenced by.
+
+### 15.2 The GUI action reported as done never reached the server (2026-12-29 21:35)
+
+The owner reported that `2026-12-29T02:50:11Z` had been protected in the PBS GUI. It had
+not, and no part of the estate recorded the attempt:
+
+| Check | Result |
+|---|---|
+| `.protected` marker for that snapshot | **absent** at 21:35 (present at 21:41 after this work) |
+| Newest `.protected` anywhere in the datastore | 2026-12-27T00:16:04 — the §12.1 action, not a GUI one |
+| Browser-user-agent API requests to `pbs01` today | **0** of 78 807 |
+| Control: same grep on the previous log | **48 677** Firefox lines as `root@pam` from `10.10.10.51` — the probe works |
+| Browser requests to `pve-prod-hv02` (8006) today | **0** |
+| `PUT`/`POST` on the `protected` route today, before this work | only this agent's own 400/403 attempts |
+
+The control line matters: without it, "0 matches" is indistinguishable from a broken
+grep. So the action was not performed against either management API — no rejected
+attempt, no partial write. The likely explanations are a stale GUI view or a click that
+did not submit; **neither is provable from the server**, and it is recorded as
+unattributed rather than explained.
+
+This is the second time in this estate that a reported action left no server-side trace
+(the first being a `jobs.cfg` copy run on the wrong host). The standing rule it
+justifies: **a PBS/PVE action is not done until the target host's own log or filesystem
+shows it**, and the verifying probe must be run against a control that proves the probe
+can detect success.
+
+### Method note — how this was measured, and one probe that failed loudly
+
+`pvesh get /nodes/hv02/storage/jol-pbs01/content` was **not** usable in this pass: the
+`hv02` ssh alias failed name resolution from the workstation, and an earlier attempt
+returned empty output only because stderr had been discarded — an empty result from a
+broken probe is not an empty datastore. The directory listing above is therefore the
+primary source for this section, and the `.protected` marker file is the authoritative
+on-disk signal for protection.
+
+## 16. Admin-account recovery — §13's "no reset path" is **false** (2026-12-29T21:48Z)
+
+Opened under §11's rule (a record is due when a line "fails or needs correcting"). This one
+matters more than a stale table: for a full day the estate believed that a lost admin password
+meant **lockout-to-reinstall**, and that belief was load-bearing — it drove the decision not to
+revoke the disclosed API key, and it ranked a guest restore above several cheaper options. None
+of that was true.
+
+### 16.1 What the install actually ships
+
+`/opt/yougile/yougile/tasks/` is a vendor **operator CLI suite**, driven from the app directory:
+
+```bash
+# RUNS ON guest 316, as root (or via the service account)
+cd /opt/yougile/yougile && sudo -u yougile ./server task <name> [<args>…]
+```
+
+Each task POSTs to a **`/manage/` control plane on `localhost:8001`**, authenticated by
+`conf.manageKey` or the contents of `.tmp-manage-key`. The relevant verbs:
+
+| Task | Arguments | Effect |
+|---|---|---|
+| `set-password` | `<email> <new password>` | resets a user's password — **no old password, no e-mail** |
+| `add-user` | `<email> <name> <password>` | creates a user with a password directly |
+| `add-admin-to-company` | `<userId> <companyId>` | grants admin in a company |
+| `change-user` | `admin\|user <email> <companyId>` | toggles the admin flag |
+| `change-email` | `<old> <new>` | rewrites a login address |
+| `list-users`, `list-companies`, `remove-user`, `check-data`, `show-license`, `update` | — | inventory and maintenance |
+
+Proven read-only before anything was mutated:
+
+```
+cd /opt/yougile/yougile && sudo -u yougile ./server task list-companies
+  Version=2.18 ix=87 · Server time 29 Dec 23:41
+  Journey Of Life  c56123b5-2ea2-4f79-999d-55401876e154  (main)
+```
+
+The three password routes in the SPA (`/data/pass-change`, `/data/recovery-request`,
+`/data/recover`) are *not* the whole surface, and the OpenAPI document at `/api-json` does not
+describe `/manage/` at all. **Enumerating only the REST spec is how §13 concluded a capability
+was absent.** The `setPassword`/`resetPassword` strings that look like an admin console feature
+are localization entries for the reset *e-mail* — the real admin capability is the CLI above.
+
+### 16.2 What was executed, and how each step was proven
+
+| Step | Evidence used | Result |
+|---|---|---|
+| Reset the admin password | task printed `Done`; **and** `db.auth.data` (`email`, `passHash`) mtime moved | `21:48Z` → flush landed `21:49Z`, **one minute late** |
+| Prove the credential, not the banner | `POST /api-v2/auth/companies` with the new value, plus a **wrong-password control** | `200` (1 company) vs **`401`** vs `400` on empty → the endpoint does verify |
+| Mint a successor key | `POST /api-v2/auth/keys` | **`201`**, 64 chars |
+| Repoint every consumer | sops store `600`, guest `/root/yougile-api-key` `600`, `hermes-gateway` restarted, Qoder MCP respawn | all carry the successor |
+| Revoke the disclosed key | `DELETE /api-v2/auth/keys/<old>` | `200 {"result":"ok"}` |
+| **Prove revocation** | live `users/me` with the disclosed value, recovered from the leak cache by its recorded SHA-256 | **`401`** at `22:15:54Z` |
+| Prove the web login path | `POST /data/key` correct vs wrong password | `200 150 B` (session key issued) vs `200 72 B` (`Неверный e-mail или пароль`) |
+
+Two measurement traps, both of which produced a wrong verdict before being caught:
+
+1. **`db.auth.data` did not move when first read**, seconds after a successful task. §4 already
+   warns that this app flushes with lag — the same lag made `db.api-key.data` look untouched
+   after a proven `201`. **File mtime is not a gate for a credential mutation; the functional
+   probe is.**
+2. A byte-scan for the leaked token returned **zero matches** and read as "not in the cache".
+   The pattern was `[A-Za-z0-9]{64}` and the token contains `-`/`_`. Widening the class found it
+   immediately. An absence derived from a guessed charset is not an absence.
+
+### 16.3 The exposure this mechanism creates — and the role gap behind it
+
+`.tmp-manage-key` measured **`0644`, 20 bytes, `yougile:yougile`**. That key can create users, set
+any user's password, and remove users — a **broader** privilege than the API key that was the
+subject of the disclosure incident, and §2's table claims the role sets `0640` on it. It does not
+(§2 note). Compensating control: `8001` is loopback-only and ufw denies it externally, so the
+blast radius is *local accounts and processes inside the guest*, not the LAN.
+
+Required fix, deliberately **not** applied by hand (a guest-only edit is what ADR-0013 forbids):
+add `.tmp-manage-key` to the `80_hygiene.yml` loop, and make the role's own `conf.json` backup
+`0600` — the existing `conf.json.bak-*` was `0666` and contains the SMTP block.
+
+### 16.4 Cautions for reuse
+
+- `set-password` takes the password in **argv**: visible in `ps` and in shell history. Pipe it on
+  stdin and generate the value; do not type it into a chat client.
+- `/manage` calls do not appear in the nginx access log the way `/data/*` and `/api-v2/*` do, so
+  an operator cannot audit them from the web log.
+- The product supports 2FA on login (`/data/key` returns a `nextStep`). For a single-admin
+  instance, that is worth more than password length.
+- Do **not** revoke a credential before a successor is proven live in every consumer; that rule
+  reversed here only because the successor existed. See §4.
+
+## 17. Backup state re-measured 2026-12-29 — and protect is reachable through PVE
+
+### 17.1 Inventory
+
+`pbs01:/backup-pool/pbs-store/ns/jol-hv02/vm/316/`, read by directory name and by the
+`.protected` marker, cross-checked against `pvesh …/content`:
+
+| Snapshot | protected | origin |
+|---|---|---|
+| `2026-12-26T20:06:25Z` | **yes** | §12 restore-drill anchor |
+| `2026-12-27T02:50:00Z` | no | nightly |
+| `2026-12-28T02:50:02Z` | no | nightly |
+| `2026-12-29T02:50:11Z` | **yes** | nightly |
+| `2026-12-29T21:27:50Z` | **yes** | deliberate pre-recovery snapshot, this session |
+
+This supersedes §15's four-row table (measured earlier the same day) and §14's two-row table.
+
+### 17.2 Taking a snapshot that cannot delete anything
+
+```bash
+# RUNS ON pve-prod-hv02 — no --prune-backups clause, so no deletion verb exists in the command
+vzdump 316 --storage jol-pbs01 --mode snapshot
+```
+
+Measured: `rc=0`, **3 s**, dirty-bitmap incremental reused 49.36 GiB of 50.0 GiB, and
+**zero lines mentioning `prune`** in the output. The `protected` marker of the anchor was
+re-read afterwards and was intact. §14's warning about invoking the *job* still stands — the job
+carries a retention clause and runs it immediately.
+
+### 17.3 Protection does not need the PBS token
+
+```bash
+# RUNS ON pve-prod-hv02
+pvesh set "/nodes/pve-prod-hv02/storage/jol-pbs01/content/<volid>" --protected 1
+```
+
+Verified by two independent read-backs: PVE's content JSON (`protected=1`) and the on-disk
+`.protected` marker. This is a third path, alongside §12.1's tenant push token, and it handles no
+PBS credential at all. Note `drive-scsi0.img.fidx` for a fresh incremental is ~414 KB because it
+is a chunk-reference index, not the payload — do not read it as "the backup is 400 KB".
+
+### 17.4 What protection buys, and what it does not
+
+| Threat | `protected` helps? |
+|---|---|
+| Nightly `prune-backups` removing a good snapshot | **yes** — the only thing it does |
+| Loss or corruption of the `pbs-store` datastore | no — no sync job exists |
+| Loss of `priv/storage/jol-pbs01.enc` | **no** — all five become permanently unreadable |
+| Site loss | no |
+
+Three of five snapshots now depend on a single encryption key that has never had a custody
+rehearsal. That is why line 3 outranks everything else here, and no amount of protecting changes
+it. Protection is also a one-way growth commitment: server-side pruning is disabled, so protected
+rows pin their unique chunks until someone explicitly unprotects them.
