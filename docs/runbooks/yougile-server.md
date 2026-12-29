@@ -277,6 +277,12 @@ writing, or record that recovery = restore from the protected backup.
 
 ## 14. DoD line 4 closed 2026-12-26 22:35Z — two backups, one protected
 
+> **⚠ Evidence superseded 2026-12-29 — read §15 before relying on this table.** The
+> line-4 test still passes, but the second snapshot named below
+> (`2026-12-26T22:35:16Z`) **no longer exists**, and the datastore now holds four
+> snapshots rather than two. The table is retained as the record of what was measured
+> on 2026-12-26; it is not current state.
+
 | Snapshot (directory name on `pbs01`, `ns/jol-hv02/vm/316/`) | protected | crypt-mode / key |
 |---|---|---|
 | `2026-12-26T20:06:25Z` | **yes** | `encrypt` / `73:2e:82:38:a3:63:51:87` |
@@ -309,3 +315,63 @@ protected anchor survived and the directory count went **1 → 2**.
   actual reason line 3 outranks anything else remaining on this list.
 - **Protection is not off-site.** `protected` prevents prune/forget; it does not replicate anywhere
   (no sync job exists).
+
+## 15. DoD line 4 evidence decayed — §14's second backup was pruned (re-measured 2026-12-29 18:56Z)
+
+Opened under §11's own rule: a record may be raised when a done-line "fails or needs
+correcting". **Line 4 does not fail** — it still passes — but the evidence §14
+published is no longer true, and a reader following §14 would believe a snapshot
+exists that does not.
+
+Inventory read directly from the datastore on `pbs01`,
+`/backup-pool/pbs-store/ns/jol-hv02/vm/316/`, checking for the `.protected` marker
+file inside each snapshot directory:
+
+| Snapshot | `.protected` | Note |
+|---|---|---|
+| `2026-12-26T20:06:25Z` | **yes** | the §12 restore-drill anchor, 3 days old at this read |
+| `2026-12-27T02:50:00Z` | no | nightly |
+| `2026-12-28T02:50:02Z` | no | nightly |
+| `2026-12-29T02:50:11Z` | no | nightly, newest |
+| `2026-12-26T22:35:16Z` | — | **absent** — this is the row §14 published as the second backup |
+
+### What removed it, and why the section that warns about it did not survive it
+
+§14 took the second snapshot with `vzdump 316 --storage jol-pbs01 --mode snapshot`
+and deliberately omitted `--prune-backups` so that invocation could delete nothing.
+That reasoning was correct and still is. What it did not cover is that the **nightly
+job** runs its own `prune-backups` clause on schedule, and a manual snapshot in the
+same group is inside its reach. This is precisely the mechanism that destroyed
+`2026-12-26T02:50:03Z`, which §14 records as a warning — the warning was right, and
+the evidence it was written to protect was later removed by the same clause.
+
+### What this changes about line 4, in both directions
+
+- **Still MET.** Four rows exist for `/vm/316/` and one carries `.protected`, which is
+  the test as written. The recorded score of 3 of 6 does not move.
+- **Improved.** §14's caveat "same-day, 2h29m apart, RPO diversity is weak" no longer
+  describes reality: three consecutive nightly points now exist, so genuine
+  time-separated recovery points arrived without anyone intervening.
+- **Worsened, and this is the actionable part.** Protection sits on the **oldest**
+  snapshot. Three of the four are unprotected and inside the prune policy. If the
+  anchor is forgotten, pruned by a retention change, or found corrupt, nothing else in
+  the group is protected at all. §14's closing claim that "protection is not off-site"
+  remains true and is now the lesser of the two problems.
+
+### Recommended follow-up (not performed here)
+
+Protect the **newest** nightly so the protected copy is also the freshest recovery
+point. §12 established that `proxmox-backup-client snapshot protected update
+vm/316/<snap> true` works with the tenant push token and needs no GUI, and it is
+reversible by setting the flag back. This section deliberately performs no
+backup-store mutation: retention and protection changes on production backups are a
+separately approved action.
+
+### Method note — how this was measured, and one probe that failed loudly
+
+`pvesh get /nodes/hv02/storage/jol-pbs01/content` was **not** usable in this pass: the
+`hv02` ssh alias failed name resolution from the workstation, and an earlier attempt
+returned empty output only because stderr had been discarded — an empty result from a
+broken probe is not an empty datastore. The directory listing above is therefore the
+primary source for this section, and the `.protected` marker file is the authoritative
+on-disk signal for protection.
