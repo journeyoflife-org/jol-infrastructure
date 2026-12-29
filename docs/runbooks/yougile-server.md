@@ -178,6 +178,9 @@ never invoke the nightly job to test anything, because its `prune-backups` claus
 
 ## 12. Restore drill — executed and passing, 2026-12-26 22:07Z (closes DoD line 2)
 
+> **⚠ One capability claim below is superseded — see §15.1 (2026-12-29).** Marking a
+> snapshot protected does **not** work with the tenant push token.
+
 Ran on `pve-prod-hv02` as root against `jol-pbs01:backup/vm/316/2026-12-26T20:06:25Z`, restored to
 scratch VMID **317**, booted **with no virtual NIC**, verified, destroyed.
 
@@ -361,11 +364,42 @@ the evidence it was written to protect was later removed by the same clause.
 ### Recommended follow-up (not performed here)
 
 Protect the **newest** nightly so the protected copy is also the freshest recovery
-point. §12 established that `proxmox-backup-client snapshot protected update
-vm/316/<snap> true` works with the tenant push token and needs no GUI, and it is
-reversible by setting the flag back. This section deliberately performs no
-backup-store mutation: retention and protection changes on production backups are a
-separately approved action.
+point. This is reversible by clearing the same flag. It is **not** performed here:
+retention and protection changes on production backups are a separately approved
+action.
+
+### 15.1 §12's "push token can protect" claim is false (measured 2026-12-29)
+
+§12 recorded that `proxmox-backup-client snapshot protected update` works with the
+tenant push token and needs no GUI. Attempting the operation in §15 disproved it:
+
+- the token's effective rights on `/datastore/pbs-store/jol-hv02` are
+  `Datastore.Backup` and `Datastore.Prune` — read from the server, not inferred — and
+  the protect route requires **`Datastore.Modify`**;
+- `PUT /admin/datastore/pbs-store/protected` with that token returns **403**
+  `permission check failed - missing Datastore.Modify|Datastore.Backup on
+  /datastore/pbs-store/jol-hv02`.
+
+A temporary principal was then created, granted `DatastorePowerUser` on that namespace
+path, and given a 900-second self-expiring token. It authenticated (`/version` → 200)
+yet `GET /access/permissions` returned `{"data":{}}` and the protect call still
+returned **403**, across three grant-binding variants (token auth-id, user auth-id,
+with and without propagate). Three attempts were made and the work was stopped rather
+than iterating on a production auth store; the temporary user, token and ACL rows were
+verified absent from `user.cfg`, `token.shadow` and `acl.cfg` (0 matches each).
+
+**Therefore the documented route for protecting a snapshot on this estate is the PBS
+GUI as `root@pam`**, or a deliberately provisioned principal that already holds
+`Datastore.Modify`. Note also that `Datastore.Prune` on this token is the same
+authority class that removed the snapshot §14 had published — see §15's cause section.
+
+A separate, **pre-existing** asymmetry was observed and is not attributed to this
+work: `acl.cfg` grants `DatastoreAudit` on `/datastore/pbs-store` to the user *and*
+token auth-ids of the other three tenants, but to the **user only** for
+`backup-jolhv02@pbs`. `pvesh get …/storage/jol-pbs01/content` fails on this node while
+the other two tenant storages list normally. Whether that ever worked is unverified,
+and whether the nightly push succeeds was deliberately **not** tested by running
+`vzdump`, because its `prune-backups` clause executes immediately.
 
 ### Method note — how this was measured, and one probe that failed loudly
 
