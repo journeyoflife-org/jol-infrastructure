@@ -66,4 +66,85 @@ Endpoints confirmed above; each `POST /api-v2/tasks` carried the resolved Backlo
 - **Irreversibility is the real risk**, not the content: 1 board + 12 tasks cannot be removed through the API. Any future correction is UI-or-restore, so this record is the recovery anchor.
 - **Left open (owner decision):** whether `Portfolio` gets a column set (and which), display-form project renames (a write), disposition of the seeded `Example Project` demo content, and repointing the desktop client off `yougile.com`.
 
+## 6. S3 — Portfolio column set decided and applied 2026-12-29 (owner choice, agent-executed)
+
+**Owner decision (2026-12-29):** of the four options offered — the estate six-column set, a portfolio-style
+`Now/Next/Later/Done`, leaving the board column-less, or deleting the board by hand — the owner chose **the
+estate six-column set**, and separately chose to **leave the Governance boards unseeded**.
+
+### Measured pre-state (read-only, 13:46-13:47Z)
+
+- `GET /api-v2/columns?boardId=6a02e945…&includeDeleted=false` → **0 columns**, so §S1's follow-up read still
+  held six days later.
+- Instance-wide enumeration: **5 projects** (`Example Project` + the four estate slugs, matching
+  `scripts/yougile_to_github.config.json`'s mapping exactly), **11 boards**, **56 columns**, **39 tasks**
+  (12 estate + 27 demo). Only the four `Delivery → Backlog` columns held tasks (3 each); all **24 Governance
+  columns were empty**; the arithmetic `3 + 5 + (8 × 6) = 56` independently proves `Portfolio` was the only
+  board with no columns.
+- `GET /api-v2/companies` returned an **empty list** for this key, where the runbook §8 had recorded two
+  companies. Deliberately **not reconciled here** and no conclusion drawn: the runbook read those values from
+  disk, not from this endpoint, so the scopes differ.
+
+### Applied
+
+`POST /api-v2/columns` with body `{"title","boardId","idempotencyKey"}` — required fields taken from the
+instance's own `/api-json` (`CreateColumnDto`: required `title`, `boardId`), not guessed. Each
+`idempotencyKey` is derived **deterministically** as
+`uuid5(NAMESPACE_URL, "custos-arcae/portfolio/<boardId>/<title>")`, so re-running the script cannot duplicate a
+column; S2 used random keys, which only protect a retry inside a single process. Paced 1.6 s against the
+50 req/min/company limit.
+
+| Column | HTTP | id |
+|---|---|---|
+| `Backlog` | 201 | `53480f98-22a2-4a5b-9df8-1c54e2a4b855` |
+| `Ready` | 201 | `e474e2e0-3bdb-458e-9f63-31d0f4c0755a` |
+| `In progress` | 201 | `00e8f2cd-0644-4d31-afe3-0e1228f0426c` |
+| `Review` | 201 | `58e4b8f6-9117-4af4-bf65-5eeda708d35b` |
+| `Testing` | 201 | `b196d761-30c9-4270-88c9-74a86832b811` |
+| `Done` | 201 | `b2d2765b-a502-4d02-841c-b0ab6ca82104` |
+
+### Verification — read-back, not a write acknowledgement
+
+`GET /api-v2/columns?boardId=6a02e945…&includeDeleted=false&limit=200` → HTTP 200, **`paging.count = 6`**,
+titles returned in creation order `Backlog, Ready, In progress, Review, Testing, Done`. A column object carries
+**no** ordering field (`order`, `position`, `priority`, `sort` all checked in the response — none present), so
+sequence is creation order and the client renders what the API returns.
+
+`In progress` kept that exact spelling deliberately: `scripts/yougile_to_github.py` matches a column whose title
+lower-cased and de-spaced equals `inprogress`. A `Now/Next` set would have made this board permanently invisible
+to the GitHub pilot **without any error** — the same vacuous-filter class as the two §12 probe defects.
+
+## 7. §4 and §5 of this record are **wrong** about irreversibility — corrected, and proven
+
+§4 and §5 say a board, its columns and its tasks "cannot be removed through the API" and that any correction is
+UI-or-restore. That was inferred from the absence of an HTTP **DELETE verb** and it is too strong. Every
+`Update*Dto` exposes a boolean `deleted` field — `UpdateColumnDto` properties are `boardId`, `color`, `deleted`,
+`title`, described as *"Если true, значит объект удален"* — and `PUT /api-v2/columns/{id}` accepts it.
+
+Proven on this board rather than cited, using a throwaway column:
+
+1. `POST /api-v2/columns {"title":"zz-softdelete-probe", …}` → **201**, id `6333656d-519a-4731-9b29-6d5928b271e6`;
+   the visible list became 7.
+2. `PUT /api-v2/columns/6333656d…` with `{"deleted":true}` → **HTTP 200**.
+3. `GET …?includeDeleted=false` → back to **6** columns, probe absent.
+4. `GET …?includeDeleted=true` → 7 rows, the probe present with `deleted: true`.
+
+**Consequences for this change class:**
+
+- The six columns are **forward-repairable from the API**: rollback is one `PUT {"deleted":true}` per id in the
+  table above. A wrong column set no longer requires a guest restore, which changes §4's risk rating.
+- Soft-delete leaves a **tombstone** that `includeDeleted=true` still lists — hidden from the board, not purged.
+  Hard purge remains a UI-or-restore act, so the probe's tombstone is a **known residual** named here.
+- `{"archived":true}`, the remedy §4 offered for tasks, is a **different flag** and does not remove a task from
+  `task-list`. §4 named the wrong mechanism.
+
+## 8. Still open after S3 — owner-side only
+
+| Item | Why this is not agent-actionable |
+|---|---|
+| Desktop client still `ESTAB` to `168.113.248.67:8443` (`yougile.com`), re-measured 13:29Z today | in-app GUI step — DoD line 6 |
+| CA-key and backup-key custody with serving proofs | physical Shamir shares — DoD line 3 |
+| Admin-account recovery: SMTP empty, so a lost password has no reset path | owner acceptance or an SMTP relay reference — DoD line 5's replacement item |
+| Disposition of `Example Project` (27 demo tasks) and project display renames | now reversible by `PUT deleted:true`, so it is a content decision awaiting the owner, not a capability gap |
+
 - **Approver**: [[@JourneyOfLife]]  Date: ______
