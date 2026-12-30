@@ -1,6 +1,6 @@
 # ADR-012: Single-Operator Change Control (Supersedes the Enforced-Four-Eyes Claim)
 
-**Status**: Proposed
+**Status**: Accepted (2026-12-30) - see the section "Acceptance" at the foot of this file
 **Date**: 2026-12-24
 **Deciders**: the operator account `@JourneyOfLife` (org owner role)
 **Supersedes in part**: `docs/compliance/evidence/change-record-dual-account-four-eyes-20260916.md`
@@ -264,3 +264,69 @@ The account named as the four-eyes reviewer is **not enrolled in 2FA in an org t
 control is non-functional twice over: no surface demands an approval, **and** the reviewer who would give
 one is not permitted to act. This strengthens Decision 1 rather than weakening it, and it means restoring
 four-eyes requires enrolling `@IterVitae` in 2FA first — not merely flipping a ruleset number.
+
+---
+
+## Acceptance (2026-12-30)
+
+**Accepted by the owner.** `@JourneyOfLife` (org owner role - the account named in **Deciders** above)
+instructed that this record be accepted and that its own status inconsistency be closed rather than carried.
+This section is appended: **no sentence in Context, Decision, Consequences, Reversal, Alternatives considered,
+Open items or the three dated corrections has been edited**, so the reasoning as drafted on 2026-12-24 stays
+readable next to the state of the evidence at acceptance.
+
+### What was re-measured before accepting, not recalled
+
+| Item | Read on 2026-12-30 |
+|---|---|
+| Ruleset | `protect-main` id 18809087, `enforcement=active`, newest history version **64536539**, unchanged since **2026-12-24T23:38:12Z** - no configuration step has been taken since this ADR was drafted |
+| Review parameters | `required_approving_review_count=0`, `allowed_merge_methods=["squash"]`, `require_code_owner_review=false`, `required_review_thread_resolution=true`, `require_extra_approval_for_unattributed_changes=true` |
+| Bypass surface | `current_user_can_bypass=always`; classic protection exposes **no** `required_pull_request_reviews` and **no** `required_status_checks` key |
+| Merge-gate sample | five controls under that one ruleset version: plain squash **succeeded** on #360 and was **refused** on #319, #361, #362 and #363 (`rc=1`, "the base branch policy prohibits the merge", `merged=false` proven from REST each time) |
+| Override records | **4** on `main` - `owner-override-jol-pr312-20261224.md`, `-pr361-20261230.md`, `-pr362-20261230.md`, `-pr363-20261230.md`, three of them on 2026-12-30 |
+| Second reviewer | `two_factor_requirement_enabled=true` for the org with `@IterVitae` listed under `filter=2fa_disabled`, so the named reviewer cannot act |
+
+Decision 1's claim - that the org runs single-operator with admin bypass while its evidence asserted a
+dual-account control - is **more** strongly supported at acceptance than at drafting. The two measurements that
+would have falsified it have not occurred: no ruleset change, and no plain merge succeeding on a PR that
+subsequently needed `--admin`.
+
+### What acceptance changes, and what it pointedly does not
+
+- **Changes.** Decisions 1-4 become this organisation's governing record rather than a proposal, and the
+  repository's own consistency rule is satisfied: no document may describe four-eyes review as an enforced
+  control while it is not, and no record should cite an ADR as authority while its status contradicts its use.
+- **Does NOT authorise any enforcement change.** Accepting this ADR does not permit editing the ruleset,
+  branch protection, `CODEOWNERS` or any workflow. Decision 4 said so while the record was `Proposed` and says
+  so now; gate repair remains a separate change class requiring its own owner decision.
+- **Does NOT mean the gate works.** The `BLOCKED` cause remains **unexplained**: no API surface has ever named
+  the rule, and this acceptance supplies no new cause. Five data points, four candidates killed, and two
+  enabled candidates (`required_review_thread_resolution`, `require_extra_approval_for_unattributed_changes`)
+  stay **untested rather than disproved**.
+- **Does NOT relax the per-PR record requirement.** Every future bypass still needs its own dated
+  `JOL-OWNEROVR-` record committed on the branch. This acceptance is not an override and carries no merge
+  authority: landing *this* PR requires a new record under Decision 2.
+- **Does NOT endorse single-operator mode as a target state.** The drafting change record limits the claim to
+  the *current state* (`changes/CHG-org-single-operator-governance.md`: "No claim that single-operator mode is
+  *acceptable long term*"), and acceptance does not upgrade that.
+- **Does NOT close the open items.** The three `TODO(owner)` entries under "Open items (implementation-time,
+  not acceptance gates)" remain open; that heading already declared them out of scope for acceptance, and
+  accepting this record decides nothing about CodeQL, about whether `@IterVitae` is monitored, or about
+  CONTRIBUTING.md.
+- **Does NOT rewrite the dated records that said `Proposed`.** Several tracked locations still read that way and
+  remain true as of their own dates: two `CHANGELOG.md` rows (the 2026-12-24T21:49:15Z drafting row and the
+  2026-12-30T21:45:36Z row), `changes/CHG-org-single-operator-governance.md`, and
+  `docs/compliance/evidence/owner-override-jol-pr361-20261230.md` and `-pr362-20261230.md`. They are append-only
+  evidence and are left intact; this section is the forward pointer. The index row and the status line above are
+  the only places that stated the status as *current* state, and both are updated in this commit.
+- **Reversal is unchanged.** The three conditions under "Reversal" still govern a return to `Proposed`, and
+  acceptance weakens none of them. `**Review by**: 2027-06-24` is unchanged - **176 days** remain, and
+  accepting the record does not reset that clock.
+
+### Verification an auditor can re-run
+
+    gh api repos/journeyoflife-org/jol-infrastructure/rulesets/18809087/history?per_page=1 --jq '.[0].version_id'
+    gh api repos/journeyoflife-org/jol-infrastructure/rulesets/18809087 --jq '.current_user_can_bypass'
+    git show HEAD:docs/adr/ADR-012-single-operator-change-control.md | sed -n '3p'
+    git show HEAD:docs/adr/README.md | sed -n '16p'
+    git ls-tree --name-only HEAD docs/compliance/evidence/ | grep -c owner-override-
