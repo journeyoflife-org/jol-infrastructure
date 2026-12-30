@@ -273,7 +273,8 @@ Re-resolved by `grep -n '2026-10-23T19:50:00Z'` against each commit on 2026-12-3
 | --- | --- | --- |
 | `6f06f609` | **`:218`** | **still true for that revision** - nothing in the table's numbering was wrong |
 | `fae1ed9a` - `main` since PR #362 merged at 2026-12-30T20:18:55Z | **`:220`** | the word "now" has expired; two further rows (this record's own row and its merge-authorisation row) were inserted above the target |
-| head of this erratum's branch | **`:221`** | measured **after** the insert, never predicted; a squash lands this tree unchanged, so `:221` is also the target's position on `main` immediately after this correction merges - until the next row is inserted above it |
+| `ba4efa8` - branch head carrying sections 13 and 14 | **`:221`** | measured **after** the insert, never predicted; superseded one commit later by the merge-authorisation record, whose row is the fourth insertion |
+| the commit carrying this section (SHA deliberately absent - see below) | **`:222`** | measured after that row was inserted; the SHA of this commit is not written here, because a commit hash covers this file's own bytes and the row would then be false by construction - it is recorded in the PR comment instead. Note the irony this section exists to teach: the previous version of this row read "head of this erratum's branch", a deictic label of exactly the kind section 2 condemns - so it is now keyed to a named commit |
 
 **The defect was a deictic term inside a revision-indexed table.** `HEAD`, "live `main`" and "now" are
 resolved by whatever the reader has checked out, so they cannot be recorded facts. Every figure in section 2
@@ -282,17 +283,61 @@ error. The remedy for a reader is unchanged and is already stated in section 2: 
 section 10's recipes, and cite the revision you resolved against.
 
 **What this erratum deliberately does not do.** It does not rewrite any existing CHANGELOG row: exactly one
-row is appended and `git diff --numstat origin/main HEAD -- CHANGELOG.md` reports **1 0** (one insertion,
-**zero** deletions), which is the measurable distinction between appending and rewriting - the latter being
+row is appended: at head `ba4efa8` `git diff --numstat origin/main HEAD -- CHANGELOG.md` reported
+**1 0**, and at the final head it reads **`2 0`** - the added row for the merge-authorisation record is
+the difference, and **zero** deletions is the invariant that carries the argument, which is the measurable distinction between appending and rewriting - the latter being
 the act section 4 shows no gate detects. It redacts nothing, so the personal data section 1 inventory
 remains on `main` exactly as described. It does not alter section 7's recommendation, the record's
 **OPEN** status, or the determination owed by the owner, and it adds no `erasure-log.md` entry, consistent
 with section 6.
 
+---
+
+## 14. Reader convenience (2026-12-30T21:23:25Z): PR #362's pushed head, resolved to 40 characters - convenience, not correction
+
+**Nothing is being corrected here.** Section 13 corrected a phrase; this section adds a value that was never
+wrong by being absent. `owner-override-jol-pr362-20261230.md` states its position deliberately, and it is
+still the better rule for a file talking about itself:
+
+> Final head | Deliberately **not** quoted in this file: a commit hash covers this file's own bytes, so any
+> SHA written here would be false by construction. The merged head is pinned by `--match-head-commit`, named
+> in the bypass comment, and provable from the merge commit
+
+That refusal holds for the commit containing the refusal. It does **not** forbid a *later* commit from naming
+an *earlier* one, which is what this section does: `2735e6c...` is the head PR #362 was merged from, not the
+commit carrying these words. So the values below are safe to record and worth recording, because the only
+prior reference was the 7-character form in the bypass comment, and an abbreviation that is transcribed rather
+than copied can silently diverge past its prefix - one already did in a working note during this thread, where
+the tail after `2735e6c` was wrong while the prefix stayed right. A 40-character object ID cannot be half
+correct.
+
+| Item | Value | How any reader re-derives it |
+| --- | --- | --- |
+| PR #362 head ref | `2735e6ce4d7939477bd1cd300fea4c749d261770` | `git fetch origin refs/pull/362/head && git rev-parse FETCH_HEAD` |
+| PR #362 merge commit on `main` | `fae1ed9a62b805a16f1b4c62a287339b7add2afc` | `gh api repos/journeyoflife-org/jol-infrastructure/pulls/362 --jq .merge_commit_sha` |
+| Merged at | 2026-12-30T20:18:55Z | same call, `--jq .merged_at` |
+| This record at that head | `d47268097ce1b7a44534f388aca5a71449a389ec` | `git rev-parse refs/remotes/gh/362:docs/compliance/evidence/pii-exposure-operator-contact-20261230.md` |
+| `CHANGELOG.md` at that head | `93d860f4e3005eebf94422fdcf4b3653983b6caf` | `git rev-parse refs/remotes/gh/362:CHANGELOG.md` |
+| The override record at that head | `9a5c1baebb4f9b7ffec189586395f5d3c8e16ef6` | `git rev-parse refs/remotes/gh/362:docs/compliance/evidence/owner-override-jol-pr362-20261230.md` |
+
+`refs/pull/N/head` is retained by the forge after the branch itself is deleted, which is what makes the
+abbreviated form durable as well as this file's claims checkable; `git merge-base --is-ancestor` confirms the
+interim revisions that were superseded by `--force-with-lease` during that PR's rebase remain reachable
+*through that ref* rather than having vanished with the branch. Two revisions are therefore pinned here in
+full. This PR's **own** superseded head is deliberately not stated: it advances the moment this section is
+pushed, so the value is recorded in the PR comment instead - which is exactly the discipline the row
+quoted above says it follows.
+
+This section adds no personal data, names no secret, changes no determination in section 7, and does not
+modify any existing CHANGELOG row: this PR still appends exactly one row, and `git diff --numstat
+origin/main HEAD -- CHANGELOG.md` reported **1 0** at `ba4efa8` and **`2 0`** once the
+merge-authorisation record added its own row - in both cases with **zero** deletions, which is the property being asserted.
+
 ## Change History
 
 | Date | Change | Evidence |
 |------|--------|----------|
+| 2026-12-30 | Third pass on this PR, before landing: added section 14 (reader-convenience head pin, not a correction) and amended three sentences in sections 13 and 14 that the merge-authorisation record's own CHANGELOG row would otherwise falsify - the `1 0` numstat figures and the deictic `head of this erratum's branch` locator label. Superseded wording is preserved inline rather than deleted. Sections 1-12 remain verbatim. | probes h1-h7; `git diff --numstat origin/main HEAD`; `grep -n` per revision |
 | 2026-12-30 | Appended section 13 as a dated erratum. The section 2 table row for `6f06f609` paired a correct measured locator with the phrase "`main` now", which expired when PR #362 landed (`fae1ed9a`, 2026-12-30T20:18:55Z): the subject row is at `:220`, not `:218`. No earlier section was edited; the branch locator in the new table was measured after this correction's own row was inserted, because the insert moves the target by one again. | `grep -n` per revision on 2026-12-30; `git diff --numstat origin/main HEAD -- CHANGELOG.md` = `1 0`; probes e1/e2 |
 | 2026-12-30 | Re-resolved after PR #361 merged: §2's locator claim was rewritten as a per-revision table (measured `:216` / `:217` / `:218` / `:218` / `:219`) because the paragraph it replaced asserted a single live `main` position that the merge had already invalidated; §1's counts were re-verified unchanged on `6f06f609`; the branch was rebuilt onto `6f06f609` by reset-and-reapply with the record blob kept byte-identical, superseding head `0bbfeae`, and the row re-inserted by computed stamp position rather than line number. | `git merge-tree` between the two heads had already returned `rc=1 CONFLICT (content): Merge CHANGELOG.md`; locators by `grep -n 2026-10-23T19:50:00Z` per revision; `git diff --numstat origin/main HEAD -- CHANGELOG.md` = `1 0`; probes r15/r16. |
 | 2026-12-30 | Corrected two claims in this record after measuring them: the exposure window is **60 days on `main`**, not 68 — `7a7fd90` (2026-10-23) is **not an ancestor of `main`** and the row only reached `main` in `fe13218` (2026-10-31), so the draft had read the row's event stamp as its publish date, the same conflation §4 warns about; and egress IPv4 #2 occupies **2 lines in 2 files**, not 3. The withholding statement was narrowed to name its own exception (the sending domain), and §2 gained the observation that this branch's own insert moved the target row to `:217`. | `git merge-base --is-ancestor` 7a7fd90 origin/main → false; `git branch -a --contains 7a7fd90`; `git ls-remote --heads`; probes p16/p17. Also disclosed as a near-miss: an earlier pass of this record stated 143 reachable `CHANGELOG.md` blobs, typed before the counting command returned; the measured value is 191 and is what now stands — the same failure mode §4 exists to catch, reproduced here in the draft. |
