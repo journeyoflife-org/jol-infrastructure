@@ -12,7 +12,7 @@
 
 ## 1. What is exposed (measured, not assumed)
 
-All counts were taken on `origin/main` = `3754399` in a clean worktree; 216 commits are reachable from
+All counts were taken on `origin/main` = `3754399` in a clean worktree and **re-verified unchanged on `6f06f609`** after PR #361 merged (mailbox 4 lines / 3 files; egress IPv4 #1 5 / 3; IPv4 #2 2 / 2); only the locators move, and they are tabulated in §2. 216 commits are reachable from
 `main`, 379 author fields exist across all local refs, and 191 distinct `CHANGELOG.md` blob objects are reachable from them — each one a revision a reader can
 `git show`.
 
@@ -44,10 +44,25 @@ Negative measurements, so the inventory is not silently incomplete:
 
 ## 2. The locator in the task statement is stale, not wrong
 
-The request named `CHANGELOG.md:217`. On live `main` the row is **`CHANGELOG.md:216`**; it is `217`
-only on the branch of the still-open PR **#361**, which adds one row above it. The number was correct
-for the revision it was taken from. Any command copied from the task description with `217` will edit
-the wrong row once #361 merges — cite `216` against `3754399` and re-resolve after every merge. This draft demonstrates the hazard rather than only warning about it: adding one row at line 8 moved the same target to **`:217` on its own branch**, so a locator is valid only for the revision it was read from.
+The request named `CHANGELOG.md:217`. That number was valid for exactly one revision and stale for the
+one it was written against. Positions of **the same row**, re-resolved by content per revision after PR
+#361 merged (`6f06f609`, 2026-12-30T13:38:03Z) — each figure below is printed by `grep -n` against that
+commit, none of them is carried over from an earlier reading:
+
+| Revision | Locator | Why it differs |
+| --- | --- | --- |
+| `3754399` — `main` when this record was written | **`:216`** | the coordinate §1 reports |
+| `c292e8d` — PR #361 head, one row above | **`:217`** | the number in the task statement |
+| `825b90c` — PR #361 final head, two rows above | **`:218`** | the merge-authorisation record added a second row |
+| `6f06f609` — `main` now, #361 merged | **`:218`** | both #361 rows are now on `main` |
+| `HEAD` — this record's branch | **`:219`** | this record's own row is the third insertion |
+
+This is **not** a correction of the request. `217` was a true coordinate for the branch it came from, and
+`216` was true for the `main` this record was drafted against; both were simply revision-local. The finding
+is that a line number in an append-mostly table is not a durable reference at all: the only safe locator is
+by content, re-resolved per revision, which is how §10's recipes are written. The rebase that produced the
+final row above is the demonstration — and this record is itself one of the insertions that moved the
+target, so the document indicts its own numbering as much as the task statement's.
 
 ## 3. Editing these lines is not a redaction
 
@@ -235,12 +250,16 @@ from the commit preceding it, plus an appended dated section here recording what
 - hub `docs/adr/0007-repository-visibility-classification.md` §1–3 and hub
   `docs/adr/0016-self-hosted-forge-governance-gate.md` §0 **R2** — the classification test and the
   2027-02-11 expiry of the public interim.
-- `docs/compliance/evidence/erratum-admin-bypass-necessity-20261229.md` (PR #361) — why `BLOCKED` and
+- `docs/compliance/evidence/erratum-admin-bypass-necessity-20261229.md` (PR #361, merged as `6f06f609`) — why `BLOCKED` and
+- `docs/compliance/evidence/owner-override-jol-pr361-20261230.md` (`JOL-OWNEROVR-20261230-01`, same merge) — records that this
+  base was reached through an admin squash after a plain squash was refused, so a reader of §4's tolerance finding has the
+  contemporaneous authorisation trail for the revision these locators cite.
   stamp-binding statistics must be read as what they measure, not as what they imply.
 
 ## Change History
 
 | Date | Change | Evidence |
 |------|--------|----------|
+| 2026-12-30 | Re-resolved after PR #361 merged: §2's locator claim was rewritten as a per-revision table (measured `:216` / `:217` / `:218` / `:218` / `:219`) because the paragraph it replaced asserted a single live `main` position that the merge had already invalidated; §1's counts were re-verified unchanged on `6f06f609`; the branch was rebuilt onto `6f06f609` by reset-and-reapply with the record blob kept byte-identical, superseding head `0bbfeae`, and the row re-inserted by computed stamp position rather than line number. | `git merge-tree` between the two heads had already returned `rc=1 CONFLICT (content): Merge CHANGELOG.md`; locators by `grep -n 2026-10-23T19:50:00Z` per revision; `git diff --numstat origin/main HEAD -- CHANGELOG.md` = `1 0`; probes r15/r16. |
 | 2026-12-30 | Corrected two claims in this record after measuring them: the exposure window is **60 days on `main`**, not 68 — `7a7fd90` (2026-10-23) is **not an ancestor of `main`** and the row only reached `main` in `fe13218` (2026-10-31), so the draft had read the row's event stamp as its publish date, the same conflation §4 warns about; and egress IPv4 #2 occupies **2 lines in 2 files**, not 3. The withholding statement was narrowed to name its own exception (the sending domain), and §2 gained the observation that this branch's own insert moved the target row to `:217`. | `git merge-base --is-ancestor` 7a7fd90 origin/main → false; `git branch -a --contains 7a7fd90`; `git ls-remote --heads`; probes p16/p17. Also disclosed as a near-miss: an earlier pass of this record stated 143 reachable `CHANGELOG.md` blobs, typed before the counting command returned; the measured value is 191 and is what now stands — the same failure mode §4 exists to catch, reproduced here in the draft. |
 | 2026-12-30 | Record created. Measures 4 mailbox lines / 3 files and 7 public-IPv4 lines / 3 files on `origin/main` `3754399`; shows a tip-tree edit is not a redaction (`git log -S` still returns `fe13218` after the edit, and the edit adds a third commit); records the measured control gaps that `check-record-stamps.py --git` **passes** on an in-place rewrite of a historical row (bound count `1143/1145` → `1145/1145`, blame moved to `33a8376c`) and that `gitleaks` with this repository's own config reports **0 findings over 363 commits**; determines this is an Art. 5(1)(c)/(f) finding and **not** an Art. 17 register entry; recommends the ADR-0016 R2 visibility flip over redaction; rejects history rewrite. | this document; probes `p1`–`p12` on the operator workstation 2026-12-30; `git blame` / `git log -S` / `gitleaks` output transcribed in §3–§5 |
