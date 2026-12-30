@@ -256,10 +256,44 @@ from the commit preceding it, plus an appended dated section here recording what
   contemporaneous authorisation trail for the revision these locators cite.
   stamp-binding statistics must be read as what they measure, not as what they imply.
 
+---
+
+## 13. Erratum (2026-12-30T20:23:07Z): §2's "`main` now" row has expired - the revision figures were right, the word "now" was not
+
+Sections 1-12 and the existing Change History rows are left **verbatim** above, per the append-only
+precedent used by `owner-override-jol-pr312-20261224.md` section 8 and by PR #361's own correction pass.
+One statement in section 2 needs correction, and it is a statement about the **present tense**, not about a
+revision. Quoted exactly as it stands in section 2:
+
+> | `6f06f609` — `main` now, #361 merged | **`:218`** | both #361 rows are now on `main` |
+
+Re-resolved by `grep -n '2026-10-23T19:50:00Z'` against each commit on 2026-12-30T20:23:07Z:
+
+| Revision | Locator | Standing of the section-2 claim |
+| --- | --- | --- |
+| `6f06f609` | **`:218`** | **still true for that revision** - nothing in the table's numbering was wrong |
+| `fae1ed9a` - `main` since PR #362 merged at 2026-12-30T20:18:55Z | **`:220`** | the word "now" has expired; two further rows (this record's own row and its merge-authorisation row) were inserted above the target |
+| head of this erratum's branch | **`:221`** | measured **after** the insert, never predicted; a squash lands this tree unchanged, so `:221` is also the target's position on `main` immediately after this correction merges - until the next row is inserted above it |
+
+**The defect was a deictic term inside a revision-indexed table.** `HEAD`, "live `main`" and "now" are
+resolved by whatever the reader has checked out, so they cannot be recorded facts. Every figure in section 2
+was measured against a named commit and remains correct for that commit; the sentence wrapping it was the
+error. The remedy for a reader is unchanged and is already stated in section 2: resolve by **content** using
+section 10's recipes, and cite the revision you resolved against.
+
+**What this erratum deliberately does not do.** It does not rewrite any existing CHANGELOG row: exactly one
+row is appended and `git diff --numstat origin/main HEAD -- CHANGELOG.md` reports **1 0** (one insertion,
+**zero** deletions), which is the measurable distinction between appending and rewriting - the latter being
+the act section 4 shows no gate detects. It redacts nothing, so the personal data section 1 inventory
+remains on `main` exactly as described. It does not alter section 7's recommendation, the record's
+**OPEN** status, or the determination owed by the owner, and it adds no `erasure-log.md` entry, consistent
+with section 6.
+
 ## Change History
 
 | Date | Change | Evidence |
 |------|--------|----------|
+| 2026-12-30 | Appended section 13 as a dated erratum. The section 2 table row for `6f06f609` paired a correct measured locator with the phrase "`main` now", which expired when PR #362 landed (`fae1ed9a`, 2026-12-30T20:18:55Z): the subject row is at `:220`, not `:218`. No earlier section was edited; the branch locator in the new table was measured after this correction's own row was inserted, because the insert moves the target by one again. | `grep -n` per revision on 2026-12-30; `git diff --numstat origin/main HEAD -- CHANGELOG.md` = `1 0`; probes e1/e2 |
 | 2026-12-30 | Re-resolved after PR #361 merged: §2's locator claim was rewritten as a per-revision table (measured `:216` / `:217` / `:218` / `:218` / `:219`) because the paragraph it replaced asserted a single live `main` position that the merge had already invalidated; §1's counts were re-verified unchanged on `6f06f609`; the branch was rebuilt onto `6f06f609` by reset-and-reapply with the record blob kept byte-identical, superseding head `0bbfeae`, and the row re-inserted by computed stamp position rather than line number. | `git merge-tree` between the two heads had already returned `rc=1 CONFLICT (content): Merge CHANGELOG.md`; locators by `grep -n 2026-10-23T19:50:00Z` per revision; `git diff --numstat origin/main HEAD -- CHANGELOG.md` = `1 0`; probes r15/r16. |
 | 2026-12-30 | Corrected two claims in this record after measuring them: the exposure window is **60 days on `main`**, not 68 — `7a7fd90` (2026-10-23) is **not an ancestor of `main`** and the row only reached `main` in `fe13218` (2026-10-31), so the draft had read the row's event stamp as its publish date, the same conflation §4 warns about; and egress IPv4 #2 occupies **2 lines in 2 files**, not 3. The withholding statement was narrowed to name its own exception (the sending domain), and §2 gained the observation that this branch's own insert moved the target row to `:217`. | `git merge-base --is-ancestor` 7a7fd90 origin/main → false; `git branch -a --contains 7a7fd90`; `git ls-remote --heads`; probes p16/p17. Also disclosed as a near-miss: an earlier pass of this record stated 143 reachable `CHANGELOG.md` blobs, typed before the counting command returned; the measured value is 191 and is what now stands — the same failure mode §4 exists to catch, reproduced here in the draft. |
 | 2026-12-30 | Record created. Measures 4 mailbox lines / 3 files and 7 public-IPv4 lines / 3 files on `origin/main` `3754399`; shows a tip-tree edit is not a redaction (`git log -S` still returns `fe13218` after the edit, and the edit adds a third commit); records the measured control gaps that `check-record-stamps.py --git` **passes** on an in-place rewrite of a historical row (bound count `1143/1145` → `1145/1145`, blame moved to `33a8376c`) and that `gitleaks` with this repository's own config reports **0 findings over 363 commits**; determines this is an Art. 5(1)(c)/(f) finding and **not** an Art. 17 register entry; recommends the ADR-0016 R2 visibility flip over redaction; rejects history rewrite. | this document; probes `p1`–`p12` on the operator workstation 2026-12-30; `git blame` / `git log -S` / `gitleaks` output transcribed in §3–§5 |
