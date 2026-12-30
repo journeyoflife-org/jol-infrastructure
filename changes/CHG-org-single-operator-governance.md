@@ -58,3 +58,23 @@ other candidate being measured out. Confirmation is a single look at Settings â†
 `git revert` the single commit. Reverting restores the prior documentation state only; it changes no
 setting and no host. If reverted, the `BLOCKED`-means-review misreading remains live, which is the
 condition being corrected.
+
+---
+
+## 7. Status change after drafting (2026-12-30)
+
+Section 2 recorded this ADR as **Proposed**, which was correct on 2026-12-24 and is now superseded: the owner
+accepted ADR-012 on 2026-12-30, so its Status line and its `docs/adr/README.md` index row read
+**Accepted (2026-12-30)** and the ADR carries an appended `## Acceptance (2026-12-30)` section. Sections 1-6
+above are left verbatim as the drafting record.
+
+Two statements above should be read against that change. Section 4's "Changing them while a `Proposed` ADR is
+unmerged would be enforcement-by-document-draft" no longer describes the ADR's status, and its constraint now
+rests on a firmer basis: Decision 4 forbids the enforcement edit regardless of status, so gate repair remains a
+separate change class needing its own owner decision. Section 4's "No merge, no bypass, no self-approval" still
+describes *this* change record accurately; the merges that have since happened under ADR-012 are documented in
+`docs/compliance/evidence/owner-override-jol-pr361-20261230.md`, `-pr362-20261230.md` and
+`-pr363-20261230.md`.
+
+Acceptance decided none of the three `TODO(owner)` items in the ADR's Open items section; that section already
+classified them as implementation-time rather than acceptance gates.
